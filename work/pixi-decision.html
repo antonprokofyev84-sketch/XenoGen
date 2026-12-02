@@ -1,0 +1,254 @@
+<div id="pixi-decision">
+  <style>
+    #pixi-decision {
+      display: grid;
+      gap: calc(var(--font-size-base) * 1.2);
+      color: var(--foreground);
+    }
+    #pixi-decision .pd-title {
+      display: grid;
+      gap: calc(var(--font-size-base) * 0.25);
+      padding-right: 96px;
+    }
+    #pixi-decision .pd-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(260px, 0.8fr);
+      gap: calc(var(--font-size-base) * 1.4);
+      align-items: start;
+    }
+    #pixi-decision .pd-controls,
+    #pixi-decision .pd-results {
+      display: grid;
+      gap: calc(var(--font-size-base) * 0.9);
+    }
+    #pixi-decision .pd-control {
+      display: grid;
+      gap: calc(var(--font-size-base) * 0.3);
+    }
+    #pixi-decision .pd-control-head,
+    #pixi-decision .pd-score-head,
+    #pixi-decision .pd-verdict {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: calc(var(--font-size-base) * 0.75);
+    }
+    #pixi-decision .pd-score {
+      display: grid;
+      gap: calc(var(--font-size-base) * 0.35);
+    }
+    #pixi-decision .pd-track {
+      height: calc(var(--font-size-base) * 0.55);
+      background: color-mix(in srgb, var(--muted) 72%, transparent);
+      overflow: hidden;
+      border-radius: 999px;
+    }
+    #pixi-decision .pd-bar {
+      height: 100%;
+      width: 0;
+      background: var(--viz-series-1);
+      transition: width 180ms ease;
+      border-radius: inherit;
+    }
+    #pixi-decision .pd-score[data-option="pixi"] .pd-bar {
+      background: var(--viz-series-2);
+    }
+    #pixi-decision .pd-score[data-option="canvas"] .pd-bar {
+      background: var(--viz-series-3);
+    }
+    #pixi-decision .pd-reasons {
+      display: grid;
+      gap: calc(var(--font-size-base) * 0.45);
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+    #pixi-decision .pd-reasons li {
+      display: grid;
+      grid-template-columns: 18px 1fr;
+      gap: calc(var(--font-size-base) * 0.4);
+      align-items: start;
+    }
+    #pixi-decision .pd-reasons i {
+      margin-top: 2px;
+      color: var(--muted-foreground);
+    }
+    #pixi-decision .pd-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(var(--font-size-base) * 0.5);
+    }
+    #pixi-decision .pd-value {
+      white-space: nowrap;
+    }
+    @media (max-width: 650px) {
+      #pixi-decision .pd-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+
+  <div class="pd-title">
+    <h1>Порог окупаемости PixiJS</h1>
+    <p class="text-muted">Архитектурное соответствие, не benchmark производительности</p>
+  </div>
+
+  <div class="pd-presets" aria-label="Сценарии">
+    <button type="button" class="btn btn-primary" data-preset="current">Текущий концепт</button>
+    <button type="button" class="btn" data-preset="rich">Насыщенные эффекты</button>
+    <button type="button" class="btn" data-preset="large">Большая сцена</button>
+  </div>
+
+  <div class="pd-layout">
+    <section class="pd-controls" aria-label="Параметры сцены">
+      <label class="pd-control">
+        <span class="pd-control-head"><span>Одновременно движущиеся объекты</span><strong class="pd-value" data-value="objects">15</strong></span>
+        <input class="form-range" data-input="objects" type="range" min="5" max="200" step="5" value="15" />
+      </label>
+      <label class="pd-control">
+        <span class="pd-control-head"><span>Интенсивность визуальных эффектов</span><strong class="pd-value" data-value="effects">2 / 5</strong></span>
+        <input class="form-range" data-input="effects" type="range" min="0" max="5" step="1" value="2" />
+      </label>
+      <label class="pd-control">
+        <span class="pd-control-head"><span>Частицы на одно событие</span><strong class="pd-value" data-value="particles">20</strong></span>
+        <input class="form-range" data-input="particles" type="range" min="0" max="500" step="10" value="20" />
+      </label>
+      <label class="pd-control">
+        <span class="pd-control-head"><span>Камера, zoom и pan</span><strong class="pd-value" data-value="camera">1 / 3</strong></span>
+        <input class="form-range" data-input="camera" type="range" min="0" max="3" step="1" value="1" />
+      </label>
+      <label class="pd-control">
+        <span class="pd-control-head"><span>Шейдеры и полноэкранные фильтры</span><strong class="pd-value" data-value="filters">0 / 3</strong></span>
+        <input class="form-range" data-input="filters" type="range" min="0" max="3" step="1" value="0" />
+      </label>
+      <label class="pd-control">
+        <span class="pd-control-head"><span>Плотность текста и UI на сцене</span><strong class="pd-value" data-value="ui">5 / 5</strong></span>
+        <input class="form-range" data-input="ui" type="range" min="0" max="5" step="1" value="5" />
+      </label>
+    </section>
+
+    <section class="pd-results" aria-live="polite" aria-label="Сравнение вариантов">
+      <div class="card">
+        <div class="pd-verdict">
+          <span class="text-muted">Лучшее соответствие</span>
+          <strong data-verdict>DOM + SVG</strong>
+        </div>
+      </div>
+
+      <div class="pd-score" data-option="dom">
+        <div class="pd-score-head"><span>DOM + SVG + WAAPI</span><strong class="tabular-nums" data-score="dom">0</strong></div>
+        <div class="pd-track" role="progressbar" aria-label="DOM и SVG" aria-valuemin="0" aria-valuemax="100"><div class="pd-bar"></div></div>
+      </div>
+      <div class="pd-score" data-option="pixi">
+        <div class="pd-score-head"><span>PixiJS + DOM HUD</span><strong class="tabular-nums" data-score="pixi">0</strong></div>
+        <div class="pd-track" role="progressbar" aria-label="PixiJS" aria-valuemin="0" aria-valuemax="100"><div class="pd-bar"></div></div>
+      </div>
+      <div class="pd-score" data-option="canvas">
+        <div class="pd-score-head"><span>Самописный Canvas 2D</span><strong class="tabular-nums" data-score="canvas">0</strong></div>
+        <div class="pd-track" role="progressbar" aria-label="Canvas 2D" aria-valuemin="0" aria-valuemax="100"><div class="pd-bar"></div></div>
+      </div>
+
+      <hr />
+      <ul class="pd-reasons" data-reasons></ul>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.getElementById('pixi-decision');
+      const keys = ['objects', 'effects', 'particles', 'camera', 'filters', 'ui'];
+      const presets = {
+        current: { objects: 15, effects: 2, particles: 20, camera: 1, filters: 0, ui: 5 },
+        rich: { objects: 20, effects: 5, particles: 180, camera: 2, filters: 2, ui: 4 },
+        large: { objects: 120, effects: 3, particles: 80, camera: 3, filters: 1, ui: 2 },
+      };
+
+      const inputs = Object.fromEntries(
+        keys.map((key) => [key, root.querySelector(`[data-input="${key}"]`)]),
+      );
+
+      const clamp = (value) => Math.max(0, Math.min(100, Math.round(value)));
+      const read = () => Object.fromEntries(keys.map((key) => [key, Number(inputs[key].value)]));
+
+      const score = (v) => {
+        const objectPressure = Math.max(0, Math.min(1, (v.objects - 15) / 85));
+        const effects = v.effects / 5;
+        const particles = Math.min(1, v.particles / 300);
+        const camera = v.camera / 3;
+        const filters = v.filters / 3;
+        const ui = v.ui / 5;
+        return {
+          dom: clamp(82 + 10 * ui - 15 * objectPressure - 12 * effects - 18 * particles - 8 * camera - 20 * filters),
+          pixi: clamp(63 + 8 * objectPressure + 10 * effects + 12 * particles + 8 * camera + 16 * filters - 6 * ui),
+          canvas: clamp(42 + 8 * objectPressure + 8 * effects + 8 * particles + 5 * camera + 8 * filters - 4 * ui),
+        };
+      };
+
+      const reasonItems = (v, scores) => {
+        const items = [];
+        if (v.objects <= 25) items.push('Текущее число объектов не создаёт нагрузку, оправдывающую отдельный renderer.');
+        if (v.ui >= 4) items.push('Карточки, подписи и tooltips дешевле поддерживать в DOM.');
+        if (v.filters >= 2) items.push('Шейдеры и фильтры существенно сдвигают выбор в сторону PixiJS.');
+        if (v.particles >= 100) items.push('Массовые частицы проще и стабильнее реализовать через PixiJS.');
+        if (v.camera >= 2) items.push('Сложная камера усиливает пользу единого canvas scene graph.');
+        if (scores.pixi - scores.dom >= 10) items.push('PixiJS уже окупает стоимость интеграции и canvas-отладки.');
+        if (scores.dom - scores.pixi >= 10) items.push('DOM/SVG остаётся production-решением, а не временным прототипом.');
+        if (Math.abs(scores.dom - scores.pixi) < 10) items.push('Решение пограничное: нужен короткий spike на самом сложном планируемом эффекте.');
+        return items.slice(0, 4);
+      };
+
+      const render = () => {
+        const values = read();
+        const scores = score(values);
+        keys.forEach((key) => {
+          const suffix = ['effects', 'ui'].includes(key) ? ' / 5' : ['camera', 'filters'].includes(key) ? ' / 3' : '';
+          root.querySelector(`[data-value="${key}"]`).textContent = `${values[key]}${suffix}`;
+        });
+
+        Object.entries(scores).forEach(([key, value]) => {
+          root.querySelector(`[data-score="${key}"]`).textContent = value;
+          const option = root.querySelector(`[data-option="${key}"]`);
+          option.querySelector('.pd-bar').style.width = `${value}%`;
+          option.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', String(value));
+        });
+
+        const winner = scores.pixi > scores.dom ? 'PixiJS + DOM HUD' : 'DOM + SVG';
+        root.querySelector('[data-verdict]').textContent = winner;
+        const reasons = root.querySelector('[data-reasons]');
+        reasons.replaceChildren(...reasonItems(values, scores).map((label) => {
+          const item = document.createElement('li');
+          item.innerHTML = '<i data-lucide="check" aria-hidden="true"></i><span></span>';
+          item.querySelector('span').textContent = label;
+          return item;
+        }));
+        if (window.lucide) window.lucide.createIcons({ attrs: { width: 16, height: 16 } });
+
+        window.openai?.setWidgetState?.({ modelContent: { values, scores, winner } }).catch(() => {});
+      };
+
+      keys.forEach((key) => inputs[key].addEventListener('input', render));
+      root.querySelectorAll('[data-preset]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const values = presets[button.dataset.preset];
+          keys.forEach((key) => { inputs[key].value = values[key]; });
+          root.querySelectorAll('[data-preset]').forEach((candidate) => candidate.classList.toggle('btn-primary', candidate === button));
+          render();
+        });
+      });
+
+      const saved = window.openai?.widgetState?.modelContent?.values;
+      if (saved && keys.every((key) => Number.isFinite(saved[key]))) {
+        keys.forEach((key) => { inputs[key].value = saved[key]; });
+      }
+      window.addEventListener('openai:set_globals', (event) => {
+        const values = event.detail?.globals?.widgetState?.modelContent?.values;
+        if (!values) return;
+        keys.forEach((key) => {
+          if (Number.isFinite(values[key])) inputs[key].value = values[key];
+        });
+        render();
+      });
+      render();
+    })();
+  </script>
+</div>

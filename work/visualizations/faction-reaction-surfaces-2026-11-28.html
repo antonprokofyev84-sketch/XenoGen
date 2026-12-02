@@ -1,0 +1,395 @@
+<div id="faction-surfaces-1128">
+  <style>
+    #faction-surfaces-1128 {
+      color: var(--foreground);
+    }
+    #faction-surfaces-1128 .surface-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: calc(var(--font-size-base) * 0.75);
+      padding-right: 90px;
+    }
+    #faction-surfaces-1128 .surface-heading h3 {
+      flex: 1;
+      min-width: 150px;
+    }
+    #faction-surfaces-1128 .surface-chart {
+      display: block;
+      width: 100%;
+      height: 310px;
+      overflow: visible;
+    }
+    #faction-surfaces-1128 .surface-chart text {
+      fill: var(--muted-foreground);
+      font-size: var(--font-size-base);
+      font-weight: 400;
+    }
+    #faction-surfaces-1128 .surface-grid {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 1;
+    }
+    #faction-surfaces-1128 .surface-mesh {
+      fill: none;
+      stroke: var(--foreground);
+      stroke-opacity: 0.13;
+      stroke-width: 1;
+      pointer-events: none;
+    }
+    #faction-surfaces-1128 .surface-controls {
+      margin-top: calc(var(--font-size-base) * 0.5);
+    }
+    #faction-surfaces-1128 .surface-control-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: calc(var(--font-size-base) * 0.5);
+    }
+    #faction-surfaces-1128 .surface-detail {
+      margin-top: var(--font-size-base);
+    }
+  </style>
+  <div class="surface-heading">
+    <h3>Пример профиля рейдеров</h3>
+    <label class="form-label" for="fs1128-mode">
+      Поверхность
+      <select class="form-select" id="fs1128-mode">
+        <option value="chase">Погоня</option>
+        <option value="flee">Бегство</option>
+      </select>
+    </label>
+  </div>
+  <svg
+    class="surface-chart"
+    id="fs1128-chart"
+    role="img"
+    aria-labelledby="fs1128-title fs1128-desc"
+  >
+    <title id="fs1128-title">Шанс погони по репутации и соотношению сил</title>
+    <desc id="fs1128-desc">
+      Гладкая поверхность вероятности. Репутация от минус 100 до плюс 100; сила группы от четверти
+      до четырёх сил игрока. Изменяемые коэффициенты относятся к выбранной реакции.
+    </desc>
+    <g id="fs1128-geometry"></g>
+  </svg>
+  <div class="viz-controls surface-controls">
+    <label class="form-label" for="fs1128-bias">
+      <span class="surface-control-label"
+        ><span>Смещение</span
+        ><output class="tabular-nums" id="fs1128-bias-value">−0.80</output></span
+      >
+      <input
+        class="form-range"
+        id="fs1128-bias"
+        type="range"
+        min="-4"
+        max="4"
+        step="0.05"
+        value="-0.8"
+      />
+    </label>
+    <label class="form-label" for="fs1128-reputation">
+      <span class="surface-control-label"
+        ><span>Влияние репутации</span
+        ><output class="tabular-nums" id="fs1128-reputation-value">2.50</output></span
+      >
+      <input
+        class="form-range"
+        id="fs1128-reputation"
+        type="range"
+        min="0"
+        max="5"
+        step="0.05"
+        value="2.5"
+      />
+    </label>
+    <label class="form-label" for="fs1128-power">
+      <span class="surface-control-label"
+        ><span>Влияние силы</span
+        ><output class="tabular-nums" id="fs1128-power-value">1.30</output></span
+      >
+      <input
+        class="form-range"
+        id="fs1128-power"
+        type="range"
+        min="0"
+        max="4"
+        step="0.05"
+        value="1.3"
+      />
+    </label>
+  </div>
+  <div class="surface-detail text-small tabular-nums" id="fs1128-detail" aria-live="polite"></div>
+  <script>
+    (() => {
+      const root = document.getElementById('faction-surfaces-1128');
+      const select = root.querySelector('#fs1128-mode');
+      const svg = root.querySelector('#fs1128-chart');
+      const geometry = root.querySelector('#fs1128-geometry');
+      const title = root.querySelector('#fs1128-title');
+      const description = root.querySelector('#fs1128-desc');
+      const detail = root.querySelector('#fs1128-detail');
+      const names = { chase: 'Погоня', flee: 'Бегство' };
+      const defaults = {
+        chase: { bias: -0.8, reputation: 2.5, power: 1.3 },
+        flee: { bias: -1.5, reputation: 1.5, power: 1.6 },
+      };
+      const state = { mode: 'chase', chase: { ...defaults.chase }, flee: { ...defaults.flee } };
+      const fields = ['bias', 'reputation', 'power'].map((key) => ({
+        key,
+        input: root.querySelector('#fs1128-' + key),
+        output: root.querySelector('#fs1128-' + key + '-value'),
+      }));
+      let animationId = 0;
+      let previousValues = null;
+      let cachedWidth = 0;
+
+      function probabilities(reputation, ratio, coefficients) {
+        const reputationValue = reputation / 100;
+        const logRatio = Math.log(ratio);
+        const chase =
+          coefficients.chase.bias -
+          coefficients.chase.reputation * reputationValue +
+          coefficients.chase.power * logRatio;
+        const flee =
+          coefficients.flee.bias -
+          coefficients.flee.reputation * reputationValue -
+          coefficients.flee.power * logRatio;
+        const largest = Math.max(0, chase, flee);
+        const chaseWeight = Math.exp(chase - largest);
+        const fleeWeight = Math.exp(flee - largest);
+        const neutralWeight = Math.exp(-largest);
+        const total = chaseWeight + fleeWeight + neutralWeight;
+        return {
+          chase: chaseWeight / total,
+          flee: fleeWeight / total,
+          neutral: neutralWeight / total,
+        };
+      }
+
+      function restore(saved) {
+        if (!saved) return;
+        const content = saved.modelContent || saved;
+        const restored = content.factionReactionSurface;
+        if (!restored) return;
+        if (restored.mode === 'chase' || restored.mode === 'flee') state.mode = restored.mode;
+        ['chase', 'flee'].forEach((mode) => {
+          fields.forEach(({ key, input }) => {
+            const value = restored[mode] && restored[mode][key];
+            if (typeof value === 'number' && Number.isFinite(value)) {
+              state[mode][key] = Math.max(Number(input.min), Math.min(Number(input.max), value));
+            }
+          });
+        });
+      }
+
+      function persist() {
+        if (window.openai && window.openai.setWidgetState) {
+          window.openai
+            .setWidgetState({
+              modelContent: {
+                factionReactionSurface: {
+                  mode: state.mode,
+                  chase: { ...state.chase },
+                  flee: { ...state.flee },
+                },
+              },
+              privateContent: null,
+            })
+            .catch(() => {});
+        }
+      }
+
+      function updateControls() {
+        select.value = state.mode;
+        fields.forEach(({ key, input, output }) => {
+          input.value = state[state.mode][key];
+          output.textContent = Number(input.value).toFixed(2).replace('-', '−');
+        });
+      }
+
+      function dataValues() {
+        const values = [];
+        for (let y = 0; y <= 24; y++) {
+          const ratio = 0.25 + (3.75 * y) / 24;
+          const row = [];
+          for (let x = 0; x <= 24; x++) {
+            const reputation = -100 + (200 * x) / 24;
+            row.push(probabilities(reputation, ratio, state)[state.mode]);
+          }
+          values.push(row);
+        }
+        return values;
+      }
+
+      function percent(value) {
+        return (100 * value).toFixed(1).replace('.', ',') + '%';
+      }
+
+      function renderGeometry(values, width) {
+        const available = width - 92;
+        const project = (x, y, z) => [
+          48 + available * (0.75 * x + 0.25 * y),
+          235 - 28 * x - 64 * y - 126 * z,
+        ];
+        const point = (position) => position.map((n) => n.toFixed(2)).join(',');
+        const line = (a, b) =>
+          '<line class="surface-grid" x1="' +
+          a[0] +
+          '" y1="' +
+          a[1] +
+          '" x2="' +
+          b[0] +
+          '" y2="' +
+          b[1] +
+          '"/>';
+        const text = (label, position, anchor = 'middle') =>
+          '<text x="' +
+          position[0] +
+          '" y="' +
+          position[1] +
+          '" text-anchor="' +
+          anchor +
+          '">' +
+          label +
+          '</text>';
+        const parts = [];
+        for (let tick = 0; tick <= 4; tick++) {
+          parts.push(line(project(tick / 4, 0, 0), project(tick / 4, 1, 0)));
+          parts.push(line(project(0, tick / 4, 0), project(1, tick / 4, 0)));
+        }
+        parts.push(line(project(0, 0, 0), project(0, 0, 1)));
+        const series = state.mode === 'chase' ? '--viz-series-1' : '--viz-series-2';
+        for (let y = 23; y >= 0; y--) {
+          for (let x = 23; x >= 0; x--) {
+            const vertices = [
+              project(x / 24, y / 24, values[y][x]),
+              project((x + 1) / 24, y / 24, values[y][x + 1]),
+              project((x + 1) / 24, (y + 1) / 24, values[y + 1][x + 1]),
+              project(x / 24, (y + 1) / 24, values[y + 1][x]),
+            ];
+            const average =
+              (values[y][x] + values[y][x + 1] + values[y + 1][x + 1] + values[y + 1][x]) / 4;
+            const reputation = -100 + (200 * (x + 0.5)) / 24;
+            const ratio = 0.25 + (3.75 * (y + 0.5)) / 24;
+            const tooltip =
+              names[state.mode] +
+              ': ' +
+              percent(average) +
+              '; репутация ' +
+              reputation.toFixed(0) +
+              '; сила группы ' +
+              ratio.toFixed(2) +
+              '× силы игрока';
+            parts.push(
+              '<polygon points="' +
+                vertices.map(point).join(' ') +
+                '" fill="var(' +
+                series +
+                ')" fill-opacity="' +
+                (0.12 + average * 0.72).toFixed(3) +
+                '" data-tooltip="' +
+                tooltip +
+                '"></polygon>',
+            );
+          }
+        }
+        for (let row = 0; row <= 24; row += 4) {
+          const rowPoints = [];
+          const columnPoints = [];
+          for (let index = 0; index <= 24; index++) {
+            rowPoints.push(point(project(index / 24, row / 24, values[row][index])));
+            columnPoints.push(point(project(row / 24, index / 24, values[index][row])));
+          }
+          parts.push('<polyline class="surface-mesh" points="' + rowPoints.join(' ') + '"/>');
+          parts.push('<polyline class="surface-mesh" points="' + columnPoints.join(' ') + '"/>');
+        }
+        [0, 0.5, 1].forEach((z) => {
+          const position = project(0, 0, z);
+          parts.push(text(Math.round(z * 100) + '%', [position[0] - 8, position[1] + 4], 'end'));
+        });
+        [-100, 0, 100].forEach((reputation) => {
+          const position = project((reputation + 100) / 200, 0, 0);
+          parts.push(
+            text(reputation > 0 ? '+' + reputation : String(reputation).replace('-', '−'), [
+              position[0],
+              position[1] + 20,
+            ]),
+          );
+        });
+        [1, 2, 4].forEach((ratio) => {
+          const position = project(1, (ratio - 0.25) / 3.75, 0);
+          parts.push(text(ratio + '×', [position[0] + 10, position[1] + 4], 'start'));
+        });
+        parts.push(text('Шанс', [8, 85], 'start'));
+        parts.push(text('Репутация', [project(0.5, 0, 0)[0], 280]));
+        parts.push(text('Сила группы', [width - 8, 115], 'end'));
+        svg.setAttribute('viewBox', '0 0 ' + width + ' 310');
+        geometry.innerHTML = parts.join('');
+      }
+
+      function render(animate) {
+        cancelAnimationFrame(animationId);
+        const width = Math.max(280, Math.round(root.getBoundingClientRect().width));
+        const nextValues = dataValues();
+        const reference = probabilities(-50, 1, state);
+        detail.textContent =
+          'Репутация −50, равные силы: погоня ' +
+          percent(reference.chase) +
+          ' · бегство ' +
+          percent(reference.flee) +
+          ' · нейтральность ' +
+          percent(reference.neutral);
+        title.textContent = names[state.mode] + ': шанс по репутации и соотношению сил';
+        description.textContent =
+          'Репутация от минус 100 до плюс 100; сила группы от четверти до четырёх сил игрока. ' +
+          detail.textContent;
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!animate || !previousValues || reducedMotion || cachedWidth !== width) {
+          renderGeometry(nextValues, width);
+          previousValues = nextValues;
+          cachedWidth = width;
+          return;
+        }
+        const initial = previousValues;
+        const started = performance.now();
+        const tick = (now) => {
+          const progress = Math.min(1, (now - started) / 180);
+          const blend = 1 - Math.pow(1 - progress, 3);
+          const interpolated = nextValues.map((row, y) =>
+            row.map((value, x) => initial[y][x] + (value - initial[y][x]) * blend),
+          );
+          renderGeometry(interpolated, width);
+          previousValues = interpolated;
+          if (progress < 1) animationId = requestAnimationFrame(tick);
+        };
+        animationId = requestAnimationFrame(tick);
+      }
+
+      select.addEventListener('change', () => {
+        state.mode = select.value;
+        updateControls();
+        render(true);
+        persist();
+      });
+      fields.forEach(({ key, input, output }) => {
+        input.addEventListener('input', () => {
+          state[state.mode][key] = Number(input.value);
+          output.textContent = Number(input.value).toFixed(2).replace('-', '−');
+          render(true);
+        });
+        input.addEventListener('change', persist);
+      });
+      window.addEventListener('openai:set_globals', (event) => {
+        restore(event.detail && event.detail.globals && event.detail.globals.widgetState);
+        updateControls();
+        render(false);
+      });
+      restore(window.openai && window.openai.widgetState);
+      updateControls();
+      render(false);
+      new ResizeObserver(() => render(false)).observe(root);
+    })();
+  </script>
+</div>
