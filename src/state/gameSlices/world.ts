@@ -1,5 +1,4 @@
 import { DEFAULT_EXPLORATION_DURATION, STAMINA_RECOVERY_PER_HOUR, START_DATE } from '@/constants';
-import { applyEffects } from '@/systems/effects/applyEffects';
 import { TraitEffectManager } from '@/systems/effects/traitEffectManager';
 import { clearDailyInteractionMemory } from '@/systems/interaction/dailyMemory';
 import { isContextExitFrame } from '@/systems/interaction/frameIds';
@@ -8,6 +7,7 @@ import {
   finishInteractionStep,
   startPoiInteraction,
 } from '@/systems/interaction/interactionState';
+import { tickQuestTimers } from '@/systems/quest/questTimers';
 import { TravelManager } from '@/systems/travel/travelManager';
 import { bootstrapNewGame } from '@/systems/world/newGameBootstrap';
 import { resolveScoutExplorationLevel } from '@/systems/world/scouting';
@@ -24,7 +24,6 @@ import { characterDraft } from './characters';
 import { occupancyDraft } from './occupancy';
 import { partyDraft } from './party';
 import { getCurrentPoiDaysSinceLastVisit, poiDraft } from './poi';
-import { questDraft } from './quest';
 import { traitsDraft } from './traits';
 
 export interface WorldSlice {
@@ -71,7 +70,7 @@ function scoutCellDraft(
  * границы календарного дня:
  *
  * 1. дневные эффекты POI и сроки жизни;
- * 2. квестовые таймеры и собранные ими effects;
+ * 2. эффекты истёкших таймеров стадий и квестов;
  * 3. удаление помеченных POI, кроме занятого пути партии;
  * 4. очистка дневной памяти Actions и Interceptors.
  *
@@ -83,7 +82,7 @@ function runDayTickDraft(state: StoreState) {
 
   poiDraft.runDayPass(state);
 
-  applyEffects(state, questDraft.collectTimerEffects(state));
+  tickQuestTimers(state);
 
   poiDraft.sweepPendingRemovals(state);
 

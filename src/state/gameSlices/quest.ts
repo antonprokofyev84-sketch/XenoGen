@@ -6,10 +6,8 @@ import {
   removeStageBindings,
 } from '@/systems/quest/questIndexes';
 import { createInitialQuestRuntimes } from '@/systems/quest/questRuntimeFactory';
-import { collectExpiredTimerEffects } from '@/systems/quest/questTimers';
 import { resolveText } from '@/systems/text/resolveText';
 import type { QuestVarValue } from '@/types/condition.types';
-import type { Effect } from '@/types/gameEffect.types';
 import type { ActionId, InterceptorId, QuestTargetId } from '@/types/ids.types';
 import { INITIAL_QUEST_STAGE_ID } from '@/types/questContent.types';
 import type {
@@ -182,15 +180,6 @@ const finishQuestDraft = (state: StoreState, questId: string, status: 'completed
   };
 };
 
-/**
- * Уменьшает квестовые счётчики и возвращает собранные `onExpire`.
- *
- * Effects намеренно не исполняются здесь: их выполняет общий исполнитель в
- * оркестрации конца дня, уже после обоих проходов.
- */
-const collectTimerEffectsDraft = (state: StoreState): Effect[] =>
-  collectExpiredTimerEffects(state.questSlice.questsById, INITIAL_QUESTS);
-
 export const questDraft = {
   initializeQuests: initializeQuestsDraft,
   setQuestStage: setQuestStageDraft,
@@ -200,7 +189,6 @@ export const questDraft = {
   completeQuest: (state: StoreState, questId: string) =>
     finishQuestDraft(state, questId, 'completed'),
   failQuest: (state: StoreState, questId: string) => finishQuestDraft(state, questId, 'failed'),
-  collectTimerEffects: collectTimerEffectsDraft,
 };
 
 export const createQuestSlice: GameSlice<QuestSlice> = (set) => ({
