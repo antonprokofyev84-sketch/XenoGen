@@ -353,7 +353,7 @@ export function endInteraction(state: StoreState): void {
 
 /** Прибытие в другой POI начинает новое interaction с новой историей. */
 export function startPoiInteraction(state: StoreState, rng: Rng = defaultRng): void {
-  // travelToPoiDraft уже установил партию в существующий non-cell POI.
+  // Прибытие вызывает startPoiInteraction после перемещения в существующий non-cell POI.
   const poiId = state.party.currentPartyPosition;
   const poi = state.poiSlice.pois[poiId] as NonCellPoiNode;
   const rootFrameId = poi.templateId;

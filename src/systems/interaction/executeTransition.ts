@@ -1,6 +1,7 @@
 import { worldDraft } from '@/state/gameSlices/world';
 import type { StoreState } from '@/state/useGameState';
 import type { Rng } from '@/systems/rolls/rng';
+import { canEnterPoi } from '@/systems/world/poiEntry';
 import type { ActionTransition } from '@/types/action.types';
 import { isNpcContext } from '@/types/interactionRuntime.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
@@ -12,20 +13,6 @@ import {
   openFrame,
   openRootFrame,
 } from './interactionState';
-
-/** Перемещает ли переход партию: такие случаи идут через мировое действие. */
-function resolveTravelTarget(state: StoreState, transition: ActionTransition): string | undefined {
-  if (transition.type === 'poi') return transition.poiId;
-
-  if (transition.type === 'parentPoi') {
-    // Исполнитель вызван до travel: исходный interaction ещё не завершён.
-    const interaction = state.interactionSlice.currentInteraction!;
-    const poi = state.poiSlice.pois[interaction.poiId] as NonCellPoiNode;
-    return poi.parentId;
-  }
-
-  return undefined;
-}
 
 /** Применяет переход внутри interaction, не перемещая партию. */
 function applyLocalTransition(state: StoreState, transition: ActionTransition, rng: Rng): void {
@@ -77,22 +64,36 @@ export function executePendingTransition(state: StoreState, rng: Rng): void {
   // continueInteraction вызывает исполнитель только в ветке с существующим pendingTransition.
   const transition = state.interactionSlice.pendingTransition!;
   state.interactionSlice.pendingTransition = null;
-  const duration = transition.time ?? 0;
-  const travelTargetId = resolveTravelTarget(state, transition);
   const sourcePoi = state.poiSlice.pois[interaction.poiId] as NonCellPoiNode;
+  const returningToParent =
+    transition.type === 'parentPoi' ||
+    ('poiId' in transition && transition.poiId === sourcePoi.parentId);
 
   // Пометка завершает контент: сохраняется только уже выбранный выход к родителю.
-  if (sourcePoi.pendingRemoval && travelTargetId !== sourcePoi.parentId) {
+  if (sourcePoi.pendingRemoval && !returningToParent) {
     finishInteractionStep(state, rng);
     return;
   }
 
-  if (travelTargetId !== undefined) {
-    worldDraft.travelToPoi(state, travelTargetId, transition.time);
-    return;
+  const duration = transition.time;
+  switch (transition.type) {
+    case 'parentPoi':
+      worldDraft.travelToPoi(state, sourcePoi.parentId, duration);
+      return;
+    case 'poi':
+      worldDraft.travelToPoi(state, transition.poiId, duration);
+      return;
+    case 'relocateToPoi':
+      if (!returningToParent && !canEnterPoi(state, transition.poiId)) {
+        throw new Error(`Cannot relocate from ${sourcePoi.id} to ${transition.poiId}`);
+      }
+      worldDraft.relocateToPoi(state, transition.poiId, duration);
+      return;
   }
 
-  if (duration > 0) worldDraft.advanceTime(state, duration);
+  if (duration !== undefined && duration > 0) {
+    worldDraft.advanceTime(state, duration);
+  }
 
   if (sourcePoi.pendingRemoval) {
     finishInteractionStep(state, rng);

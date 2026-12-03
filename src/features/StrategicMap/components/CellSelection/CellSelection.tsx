@@ -1,5 +1,6 @@
 import { useGameState } from '@/state/useGameState';
 import { useMapInteractionStore } from '@/state/useMapInteractionStore';
+import { TravelManager } from '@/systems/travel/travelManager';
 
 interface CellSelectionProps {
   cellSize: number;
@@ -10,9 +11,12 @@ export const CellSelection = ({ cellSize, readOnly = false }: CellSelectionProps
   const focusedCellId = useMapInteractionStore((state) => state.focusedPoiId);
   const travelToPoi = useGameState((state) => state.world.actions.travelToPoi);
 
-  const handleCellSelectionClick = () => {
-    travelToPoi(focusedCellId!);
-  };
+  const canMove = useGameState(
+    (state) =>
+      !readOnly &&
+      focusedCellId !== null &&
+      TravelManager.computeTravel(state, focusedCellId).canTravel,
+  );
 
   if (!focusedCellId) {
     return null;
@@ -22,15 +26,14 @@ export const CellSelection = ({ cellSize, readOnly = false }: CellSelectionProps
   const x = col * cellSize;
   const y = row * cellSize;
 
-  //TODO add canMove logic
   return (
     <rect
-      className={`selectionFrame${readOnly ? '' : ' canMove'}`}
+      className={`selectionFrame${canMove ? ' canMove' : ''}`}
       x={x}
       y={y}
       width={cellSize}
       height={cellSize}
-      onClick={readOnly ? undefined : handleCellSelectionClick}
+      onClick={canMove ? () => travelToPoi(focusedCellId) : undefined}
     />
   );
 };

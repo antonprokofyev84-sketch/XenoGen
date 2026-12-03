@@ -114,30 +114,17 @@ function advanceTimeDraft(state: StoreState, minutes: number) {
   }
 }
 
-/**
- * Перемещение партии как единая транзакция: выход → движение → время
- * (возможны дневные тики и удаление POI) → прибытие.
- *
- * `timeOverride` — полная длительность особого перехода вместо обычного пути.
- * Стоимость времени Action к этому моменту уже оплачена отдельно.
- */
-function travelToPoiDraft(state: StoreState, targetPoiId: string, timeOverride?: number): void {
+/** Завершает посещение и открывает выбранный узел на момент прибытия. */
+function relocateToPoiDraft(state: StoreState, targetPoiId: string, durationMinutes = 0): void {
   const targetPoi = state.poiSlice.pois[targetPoiId];
-
-  const travel = TravelManager.computeTravel(state, targetPoiId);
-
-  if (!travel.canTravel) {
-    console.warn(`Can't travel from ${state.party.currentPartyPosition} to ${targetPoiId}`);
-    return;
-  }
 
   endInteraction(state);
   poiDraft.processCurrentPoiExit(state);
 
   // Позиция партии меняется до изменения времени: refreshOccupancy использует её как якорь.
-  partyDraft.moveToPoi(state, targetPoiId, travel.staminaCost);
+  partyDraft.moveToPoi(state, targetPoiId);
 
-  advanceTimeDraft(state, timeOverride ?? travel.timeCost);
+  advanceTimeDraft(state, durationMinutes);
 
   const daysPassed = getCurrentPoiDaysSinceLastVisit(state);
   poiDraft.processPoiEnter();
@@ -158,8 +145,19 @@ function travelToPoiDraft(state: StoreState, targetPoiId: string, timeOverride?:
   state.ui.currentScreen = isCellTarget ? 'strategicMap' : 'poiView';
 }
 
+function travelToPoiDraft(state: StoreState, targetPoiId: string, timeOverride?: number): void {
+  const travel = TravelManager.computeTravel(state, targetPoiId);
+  if (!travel.canTravel) {
+    throw new Error(`Cannot travel from ${state.party.currentPartyPosition} to ${targetPoiId}`);
+  }
+
+  partyDraft.changeStamina(state, -travel.staminaCost);
+  relocateToPoiDraft(state, targetPoiId, timeOverride ?? travel.timeCost);
+}
+
 export const worldDraft = {
   advanceTime: advanceTimeDraft,
+  relocateToPoi: relocateToPoiDraft,
   travelToPoi: travelToPoiDraft,
   runDayTick: runDayTickDraft,
 };

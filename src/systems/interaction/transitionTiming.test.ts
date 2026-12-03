@@ -127,10 +127,33 @@ describe('Transition duration and mandatory continuation', () => {
     expect(state().party.currentPartyPosition).toBe('fixtureOpenSite');
   });
 
+  it.each([false, true])(
+    'throws and preserves the state before blocked travel (waits for Continue: %s)',
+    (waitsForContinue) => {
+      install({
+        label: 'Leave',
+        cost: { money: 7, time: 3 },
+        result: {
+          effects: [{ type: 'setPoiEntryDisabled', poiId: 'fixtureOpenSite', isDisabled: true }],
+          narrative: waitsForContinue ? ['Leaving.'] : undefined,
+          transition: { type: 'poi', poiId: 'fixtureOpenSite' },
+        },
+      });
+      if (waitsForContinue) act();
+
+      const beforeTravel = state();
+      expect(waitsForContinue ? read : act).toThrow(
+        'Cannot travel from fixtureHub to fixtureOpenSite',
+      );
+      expect(state()).toBe(beforeTravel);
+    },
+  );
+
   it.each([undefined, 0, 240])(
     'uses %s as a POI duration override, preserving default travel when absent',
     (duration) => {
-      const normal = TravelManager.computeTravel(state(), 'fixtureOpenSite').timeCost;
+      const { timeCost, staminaCost } = TravelManager.computeTravel(state(), 'fixtureOpenSite');
+      const stamina = state().characters.byId.protagonist.stamina;
       install({
         label: 'Move',
         cost: { time: 3 },
@@ -143,7 +166,8 @@ describe('Transition duration and mandatory continuation', () => {
       act();
       expect(state().world.currentTime).toBe(time + 3 * 60000);
       read();
-      expect(state().world.currentTime).toBe(time + (3 + (duration ?? normal)) * 60000);
+      expect(state().world.currentTime).toBe(time + (3 + (duration ?? timeCost)) * 60000);
+      expect(state().characters.byId.protagonist.stamina).toBe(stamina - staminaCost);
     },
   );
 
@@ -161,6 +185,73 @@ describe('Transition duration and mandatory continuation', () => {
     expect(state().party.currentPartyPosition).toBe('fixtureOpenSite');
     expect(state().interactionSlice.pendingTransition).toBeNull();
   });
+
+  it.each([
+    ['fixtureDecaySite', 'poiView'],
+    ['1-0', 'strategicMap'],
+  ])('relocates instantly from the hub to %s without walking costs', (poiId, screen) => {
+    expect(TravelManager.computeTravel(state(), poiId).canTravel).toBe(false);
+    install({ label: 'Teleport', result: { transition: { type: 'relocateToPoi', poiId } } });
+    const before = state();
+    act();
+    expect(state().party.previousPartyPosition).toBe('fixtureHub');
+    expect(state().party.currentPartyPosition).toBe(poiId);
+    expect(state().world.currentTime).toBe(before.world.currentTime);
+    expect(state().characters.byId.protagonist.stamina).toBe(
+      before.characters.byId.protagonist.stamina,
+    );
+    expect(state().ui.currentScreen).toBe(screen);
+    if (screen === 'poiView') {
+      expect(state().interactionSlice.currentInteraction).toMatchObject({
+        poiId,
+        activeFrameId: poiId,
+        log: [],
+      });
+    } else {
+      expect(state().interactionSlice.currentInteraction).toBeNull();
+    }
+  });
+
+  it('waits for Continue before relocating to a sibling POI and resolves its schedule on arrival', () => {
+    state().world.actions.travelToPoi('fixtureOpenSite');
+    read();
+    state().world.actions.changeTime(8 * 60);
+    install({
+      label: 'A fight',
+      cost: { time: 5 },
+      result: {
+        narrative: ['Knocked out.'],
+        transition: { type: 'relocateToPoi', poiId: 'fixtureClosedSite', time: 240 },
+      },
+    });
+    const start = state().world.currentTime;
+    act();
+    expect(state().world.currentTime).toBe(start + 5 * 60000);
+    expect(state().party.currentPartyPosition).toBe('fixtureOpenSite');
+    read();
+    expect(state().party.currentPartyPosition).toBe('fixtureClosedSite');
+    expect(state().world.currentTime).toBe(start + 245 * 60000);
+    expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe('system:poiClosed');
+    expect(state().interactionSlice.pendingTransition).toBeNull();
+  });
+
+  it.each(['fixtureBlockedSite', 'fixtureTempSite'])(
+    'reports a blocked or expired relocation destination %s and preserves Continue',
+    (poiId) => {
+      install({
+        label: 'Wait for transport',
+        cost: { time: 2 * 24 * 60 },
+        result: {
+          narrative: ['Time to leave.'],
+          transition: { type: 'relocateToPoi', poiId },
+        },
+      });
+      act();
+      const beforeContinue = state();
+      expect(read).toThrow(`Cannot relocate from fixtureHub to ${poiId}`);
+      expect(state()).toBe(beforeContinue);
+    },
+  );
 
   it('continues the NPC scene when cost.time ends the NPC shift', () => {
     state().interactionSlice.actions.startNpcConversation('keeper', 'fixtureKeeper');

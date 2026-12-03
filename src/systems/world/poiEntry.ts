@@ -1,7 +1,7 @@
 import type { StoreState } from '@/state/useGameState';
 import { isPoiOpenAt } from '@/systems/world/poiSchedule';
 import type { PoiId } from '@/types/ids.types';
-import { isNonCellNode } from '@/types/worldNode.types';
+import { isCellNode } from '@/types/worldNode.types';
 import { resolveTimeOfDay } from '@/utils/timeOfDay';
 
 /**
@@ -22,7 +22,7 @@ export function resolvePoiEntryBlock(
   poiId: PoiId,
 ): PoiEntryBlockReason | undefined {
   const poi = state.poiSlice.pois[poiId];
-  if (!poi || !isNonCellNode(poi)) return undefined;
+  if (!poi || isCellNode(poi)) return undefined;
 
   if (!isPoiOpenAt(poi, resolveTimeOfDay(state.world.currentTime))) return 'closed';
   if (poi.details.isEntryDisabled) return 'entryDisabled';
@@ -39,7 +39,8 @@ export function resolvePoiEntryBlock(
  */
 export function canEnterPoi(state: StoreState, poiId: PoiId): boolean {
   const poi = state.poiSlice.pois[poiId];
-  if (!poi || !isNonCellNode(poi)) return true;
+  if (!poi) return false;
+  if (isCellNode(poi)) return true;
 
   if (poi.pendingRemoval || !poi.details.isDiscovered) return false;
 

@@ -95,10 +95,11 @@ export type ActionTransition = (
   | { type: 'currentPoi' }
   | { type: 'parentPoi' }
   | { type: 'poi'; poiId: PoiId }
+  | { type: 'relocateToPoi'; poiId: PoiId }
   | { type: 'trade' }
   | { type: 'combat' }
 ) & {
-  /** Полная длительность перехода в минутах; для POI заменяет время пути. */
+  /** Минуты перехода. По умолчанию для poi/parentPoi действует время пути, для остальных — 0. */
   time?: number;
 };
 
