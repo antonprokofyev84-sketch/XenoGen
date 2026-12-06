@@ -6,6 +6,7 @@ import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import { useGameState } from '@/state/useGameState';
 import * as conditions from '@/systems/interaction/conditions';
 import { resolveInteractionOptions } from '@/systems/interaction/resolveOptions';
+import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 import type { ActionCondition } from '@/types/condition.types';
 
@@ -149,7 +150,7 @@ describe('Action options and explanations', () => {
     before.interactionSlice.actions.performAction(actionId);
     expect(state()).toBe(before);
 
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(option()).toMatchObject({ isDisabled: false });
     expect(option()?.hints).toEqual(
       expect.arrayContaining(['Attempts left today: 3', 'Total attempts left: 2']),

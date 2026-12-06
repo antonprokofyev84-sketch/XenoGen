@@ -7,6 +7,7 @@ import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
 import { t } from '@/systems/text/i18n';
+import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
 import { resolveTimeOfDay } from '@/utils/timeOfDay';
@@ -87,6 +88,17 @@ describe('Context validity at the root boundary', () => {
     state().world.actions.travelToPoi('fixtureClosedSite');
     expect(state().party.currentPartyPosition).toBe('fixtureClosedSite');
     expect(interaction()?.currentBackground).toBeUndefined();
+  });
+
+  it('opens the POI exit when the location closes at the day boundary', () => {
+    state().world.actions.travelToPoi('fixtureClosedSite');
+    read();
+    expect(interaction()?.activeFrameId).toBe('fixtureClosedSite');
+
+    advanceToNextDay();
+
+    expect(interaction()?.activeFrameId).toBe(CONTEXT_EXIT_FRAMES.poiClosed);
+    expect(interaction()?.currentEntry?.blocks).toEqual([t('interactionUi.poiClosed')]);
   });
 
   it.each([

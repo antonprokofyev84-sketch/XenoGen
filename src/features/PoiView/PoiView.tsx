@@ -51,15 +51,13 @@ export const PoiView = () => {
           onHistory={() => setHistoryOpen(true)}
         />
         {presentation.figure && <NpcFigure figure={presentation.figure} />}
-        {presentation.showPortraits && (
-          <NpcPortraitGrid
-            key={`${interaction.poiId}/${interaction.npcId ?? ''}`}
-            slots={presentation.portraits}
-            selectedNpcId={interaction.npcId}
-            disabled={isReading || !presentation.isRoot}
-            onSelect={enterSlot}
-          />
-        )}
+        <NpcPortraitGrid
+          key={`${interaction.poiId}/${interaction.npcId ?? ''}`}
+          slots={presentation.portraits}
+          selectedNpcId={interaction.npcId}
+          disabled={isReading || !presentation.isRoot}
+          onSelect={enterSlot}
+        />
         <GameSystemMenu />
       </SceneViewport>
       {historyOpen && (

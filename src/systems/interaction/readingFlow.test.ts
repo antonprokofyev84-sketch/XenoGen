@@ -6,6 +6,7 @@ import { interactionSelectors, useGameState } from '@/state/useGameState';
 import { resolveCharacterSilhouette } from '@/systems/characters/characterImageFallback';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
+import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 
 import { resolveInteractionPresentation } from './presentation';
@@ -372,7 +373,9 @@ describe('Immediate Action costs and deferred transitions', () => {
     expect(state().interactionSlice.currentInteraction?.npcId).toBe('fixtureResident');
     const presentation = resolveInteractionPresentation(state());
     expect(presentation.figure?.imageUrl).toBe(resolveCharacterSilhouette('female'));
-    expect(presentation.showPortraits).toBe(true);
+    expect(presentation.portraits).toContainEqual(
+      expect.objectContaining({ npcId: 'fixtureResident' }),
+    );
     read();
     expect(resolveInteractionPresentation(state()).figure?.imageUrl).toBe(
       resolveCharacterSilhouette('female'),
@@ -411,14 +414,14 @@ describe('Immediate Action costs and deferred transitions', () => {
     state().world.actions.travelToPoi('fixtureTempSite');
     read();
     state().poiSlice.actions.markPoiForRemoval('fixtureTempSite');
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(state().party.currentPartyPosition).toBe('fixtureTempSite');
     expect(state().poiSlice.pois.fixtureTempSite).toBeDefined();
     read();
     state().interactionSlice.actions.performAction('system:leavePoi');
     expect(state().party.currentPartyPosition).toBe('fixtureHub');
     expect(state().interactionSlice.currentInteraction?.poiId).toBe('fixtureHub');
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(state().poiSlice.pois.fixtureTempSite).toBeUndefined();
   });
 

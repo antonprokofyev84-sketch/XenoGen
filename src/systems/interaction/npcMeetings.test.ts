@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { CONTEXT_EXIT_FRAMES } from '@/data/initial/interactionExits';
 import { useGameState } from '@/state/useGameState';
+import { advanceToNextDay } from '@/systems/world/testWorldTime';
 
 import { resolveCurrentNpcEffectiveRelation } from './effectiveRelation';
 
@@ -98,9 +99,9 @@ describe('NPC meetings at interaction boundaries', () => {
     expect(getState().npcSlice.byId.fixtureVisitorA.timesMet).toBe(1);
   });
 
-  it('counts a meeting on confirmation of the unavailable-context exit', () => {
+  it('counts a meeting on confirmation after the NPC leaves at the day boundary', () => {
     enterKeeper();
-    getState().world.actions.changeTime(12 * 60);
+    advanceToNextDay();
     expect(getState().interactionSlice.currentInteraction?.activeFrameId).toBe(
       CONTEXT_EXIT_FRAMES.npcLeft,
     );
@@ -116,7 +117,7 @@ describe('NPC meetings at interaction boundaries', () => {
     getState().poiSlice.actions.markPoiForRemoval('fixtureHub');
     expect(keeper().timesMet).toBe(0);
 
-    getState().world.actions.endDay();
+    advanceToNextDay();
     expect(getState().interactionSlice.currentInteraction?.npcId).toBe('fixtureKeeper');
     expect(keeper().timesMet).toBe(0);
     getState().interactionSlice.actions.continueInteraction();

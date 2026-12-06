@@ -108,7 +108,7 @@ describe('Transition duration and mandatory continuation', () => {
     ]);
   });
 
-  it('preserves a pending transition through inventory and blocks public reset/time/travel commands', () => {
+  it('preserves a pending transition through inventory and blocks time and travel commands', () => {
     install({
       label: 'Wait',
       result: {
@@ -123,7 +123,6 @@ describe('Transition duration and mandatory continuation', () => {
     state().world.actions.travelToPoi('0-0');
     state().world.actions.changeTime(60);
     state().world.actions.restForMinutes(60);
-    state().world.actions.endDay();
     state().ui.openCharacterDetails();
     state().ui.closeCharacterDetails();
     expect(state().interactionSlice.pendingTransition).toBe(pending);

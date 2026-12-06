@@ -8,6 +8,7 @@ import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
 import { t } from '@/systems/text/i18n';
+import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
 
@@ -51,7 +52,7 @@ describe('Marked POI interaction and daily cleanup', () => {
         if (isNonCellNode(poi)) poi.details.lifetimeDaysLeft = 1;
       }),
     );
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(state().poiSlice.pois.fixtureTempSite).toBeUndefined();
     expect(state().poiSlice.pois.fixtureHub.childPoiIds).not.toContain('fixtureTempSite');
     expect(state().party.currentPartyPosition).toBe('fixtureHub');
@@ -192,11 +193,11 @@ describe('Marked POI interaction and daily cleanup', () => {
         if (isNonCellNode(poi)) poi.details.lifetimeDaysLeft = 1;
       }),
     );
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(state().poiSlice.pois.fixtureTempSite).toMatchObject({ pendingRemoval: true });
     expect(state().party.currentPartyPosition).toBe('fixtureTempSite');
     expect(interaction()?.activeFrameId).toBe(CONTEXT_EXIT_FRAMES.poiPendingRemoval);
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(state().poiSlice.pois.fixtureTempSite).toMatchObject({ pendingRemoval: true });
     expect(state().party.currentPartyPosition).toBe('fixtureTempSite');
     read();
@@ -204,7 +205,7 @@ describe('Marked POI interaction and daily cleanup', () => {
     expect(state().party.currentPartyPosition).toBe('fixtureHub');
     expect(interaction()?.poiId).toBe('fixtureHub');
     expect(state().poiSlice.pois.fixtureTempSite).toBeDefined();
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(state().poiSlice.pois.fixtureTempSite).toBeUndefined();
   });
 
@@ -217,7 +218,7 @@ describe('Marked POI interaction and daily cleanup', () => {
     expect(state().poiSlice.pois.fixtureHub).toMatchObject({ pendingRemoval: true });
     expect(state().poiSlice.pois.fixtureTempSite).toMatchObject({ pendingRemoval: true });
     expect(interaction()?.activeFrameId).toBe(CONTEXT_EXIT_FRAMES.poiPendingRemoval);
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(state().poiSlice.pois.fixtureTempSite).toBeDefined();
     expect(state().poiSlice.pois.fixtureHub).toBeDefined();
     expect(state().poiSlice.pois.fixtureHub.childPoiIds).toContain('fixtureTempSite');
@@ -230,7 +231,7 @@ describe('Marked POI interaction and daily cleanup', () => {
     read();
     state().interactionSlice.actions.performAction('system:leavePoi');
     expect(state().party.currentPartyPosition).toBe('fixtureHub');
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(state().poiSlice.pois.fixtureTempSite).toBeUndefined();
     expect(state().inventory.containers.fixtureTempSite).toBeUndefined();
     expect(state().poiSlice.pois.fixtureHub).toBeDefined();
@@ -239,7 +240,7 @@ describe('Marked POI interaction and daily cleanup', () => {
     read();
     state().interactionSlice.actions.performAction('system:leavePoi');
     expect(state().party.currentPartyPosition).toBe('0-0');
-    state().world.actions.endDay();
+    advanceToNextDay();
     expect(state().poiSlice.pois.fixtureHub).toBeUndefined();
     expect(state().ui.currentScreen).toBe('strategicMap');
     expect(interaction()).toBeNull();

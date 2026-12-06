@@ -14,7 +14,6 @@ import type { InterceptorDefinition, InterceptorResult } from '@/types/intercept
 import { DEFAULT_INTERCEPTOR_PRIORITY } from '@/types/interceptor.types';
 import type { NarrativeBlock } from '@/types/narrativeBlock.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
-import { isNonCellNode } from '@/types/worldNode.types';
 import { resolveTimeOfDay } from '@/utils/timeOfDay';
 
 import { buildActionContext } from './actionContext';
@@ -256,8 +255,9 @@ function applyInterceptorResult(state: StoreState, result: InterceptorResult): b
     scheduleForceExitIfTense(state);
   }
 
-  const poi = state.poiSlice.pois[interaction.poiId];
-  if (poi && isNonCellNode(poi) && poi.pendingRemoval) {
+  // Effects помечают POI, а физическое удаление выполняется в дневном тике.
+  const poi = state.poiSlice.pois[interaction.poiId] as NonCellPoiNode;
+  if (poi.pendingRemoval) {
     openFrame(state, CONTEXT_EXIT_FRAMES.poiPendingRemoval);
     return true;
   }

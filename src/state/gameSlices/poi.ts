@@ -31,7 +31,6 @@ export interface PoiSlice {
     clearAllPois: () => void;
     /** Дневные эффекты POI, сроки жизни и мировые счётчики дней. */
     runDayPass: () => void;
-    processPoiEnter: () => void;
     exploreCell: (cellId: string, explorationLevel: number, explorationDaysLeft: number) => void;
     modifyCellRegionParameter: (cellId: string, param: RegionParameterKey, delta: number) => void;
   };
@@ -201,14 +200,6 @@ const processCurrentPoiExitDraft = (state: StoreState) => {
 };
 
 /**
- * Обработка входа в POI.
- * Процедурная генерация POI при входе не входит в новый контракт: содержательные
- * события входа обрабатывает очередь Interceptors. Хук сохранён как точка
- * расширения мировой логики входа.
- */
-const processPoiEnterDraft = (): void => {};
-
-/**
  * POI-часть дневного тика: дневные эффекты templates, сроки жизни POI и
  * мировые счётчики оставшихся дней.
  * Физическое удаление сюда не входит: истёкшие POI только помечаются,
@@ -280,7 +271,6 @@ export const poiDraft = {
     markPoiForRemoval(state.poiSlice.pois, poiId),
   modifyCellRegionParameter: modifyCellRegionParameterDraft,
   exploreCell: exploreCellDraft,
-  processPoiEnter: processPoiEnterDraft,
   processCurrentPoiExit: processCurrentPoiExitDraft,
   runDayPass: runDayPassDraft,
   sweepPendingRemovals: sweepPendingRemovalsDraft,
@@ -314,11 +304,6 @@ export const createPoiSlice: GameSlice<PoiSlice> = (set) => ({
     modifyCellRegionParameter: (cellId, param, delta) =>
       set((state) => {
         modifyCellRegionParameterDraft(state, cellId, param, delta);
-      }),
-
-    processPoiEnter: () =>
-      set(() => {
-        processPoiEnterDraft();
       }),
 
     runDayPass: () =>

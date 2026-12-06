@@ -98,8 +98,6 @@ export function listCurrentActionSources(state: StoreState): ActionSources {
  * Выполняется после того, как очередь событий определила фактический Frame.
  */
 export function rollVisibleAppearanceChances(state: StoreState): void {
-  const interaction = state.interactionSlice.currentInteraction;
-  if (!interaction) return;
   const actionContext = buildActionContext(state);
   const sources = listCurrentActionSources(state);
   for (const actionId of Object.values(sources).flat()) {

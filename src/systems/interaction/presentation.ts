@@ -33,7 +33,6 @@ export interface InteractionPresentation {
   name?: string;
   role?: string;
   figure?: NpcOverlay;
-  showPortraits: boolean;
   portraits: UiNpcSlot[];
   isRoot: boolean;
 }
@@ -41,7 +40,6 @@ const EMPTY: InteractionPresentation = {
   reading: { mode: 'actions' },
   title: '',
   locationTitle: '',
-  showPortraits: false,
   portraits: [],
   isRoot: false,
 };
@@ -100,7 +98,6 @@ export function resolveInteractionPresentation(state: StoreState): InteractionPr
             name: resolveNpcDisplayName(state, figureId),
             imageUrl: resolveNpcImage(figureId),
           },
-    showPortraits: true,
     portraits: resolveCurrentPoiNpcSlots(state),
     isRoot,
   };

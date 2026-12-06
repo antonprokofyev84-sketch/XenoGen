@@ -14,10 +14,10 @@ import {
   openRootFrame,
 } from './interactionState';
 
+type LocalTransition = Exclude<ActionTransition, { type: 'poi' | 'parentPoi' | 'relocateToPoi' }>;
+
 /** Применяет переход внутри interaction, не перемещая партию. */
-function applyLocalTransition(state: StoreState, transition: ActionTransition): void {
-  // Локальное ожидание сохраняет interaction; travel обрабатывается отдельно до этого вызова.
-  const interaction = state.interactionSlice.currentInteraction!;
+function applyLocalTransition(state: StoreState, transition: LocalTransition): void {
   switch (transition.type) {
     case 'frame':
       assertInnerFrameId(transition.frameId);
@@ -30,6 +30,8 @@ function applyLocalTransition(state: StoreState, transition: ActionTransition): 
 
     case 'currentPoi': {
       // Завершение разговора возвращает тот же interaction в POI root.
+      // executePendingTransition сохраняет interaction при локальном переходе.
+      const interaction = state.interactionSlice.currentInteraction!;
       if (isNpcContext(interaction)) {
         endNpcConversation(state);
       } else {
@@ -45,10 +47,10 @@ function applyLocalTransition(state: StoreState, transition: ActionTransition): 
     case 'combat':
       console.warn('combat transition находится вне текущей миграции');
       return;
-
-    default:
-      return;
   }
+
+  const unknownTransition: never = transition;
+  throw new Error(`Неизвестный локальный переход: ${JSON.stringify(unknownTransition)}`);
 }
 
 /** Извлекает обязательный переход до его исполнения, затем продолжает сценарий. */

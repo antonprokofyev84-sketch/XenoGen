@@ -38,10 +38,8 @@ export const createUISlice: GameSlice<UISlice> = (set) => ({
   closeCharacterDetails: () =>
     set((state) => {
       state.ui.currentScreen = state.ui.characterDetailsReturnScreen;
-      if (
-        state.ui.currentScreen === 'poiView' &&
-        !state.interactionSlice.currentInteraction?.currentEntry
-      ) {
+      const interaction = state.interactionSlice.currentInteraction;
+      if (state.ui.currentScreen === 'poiView' && interaction && !interaction.currentEntry) {
         rollVisibleAppearanceChances(state);
       }
     }),

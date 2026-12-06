@@ -37,10 +37,10 @@ const TENSION_RANDOM_OFFSET = 20;
 export const FORCE_EXIT_TENSION_THRESHOLD = 80;
 
 export function readCurrentInteractionTension(state: StoreState): number | undefined {
-  const interaction = state.interactionSlice.currentInteraction;
-  if (!interaction) return undefined;
+  const npcId = state.interactionSlice.currentInteraction?.npcId;
+  if (npcId === undefined) return undefined;
 
-  return state.interactionSlice.dailyMemoryBySubject[resolveSubjectKey(interaction)]?.tension;
+  return state.interactionSlice.dailyMemoryBySubject[toNpcSubjectKey(npcId)]?.tension;
 }
 
 const ensureSubjectMemory = (

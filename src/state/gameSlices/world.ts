@@ -36,7 +36,6 @@ export interface WorldSlice {
     /** Собирает мир новой игры и запускает её одной транзакцией. */
     startNewGame: () => void;
     endBattle: (combatResult: CombatResult) => Record<string, EffectLog[]>;
-    endDay: () => void;
     changeTime: (minutes: number) => void;
     scoutCell: (cellId: string, maxRollValue?: number, bonus?: number, duration?: number) => void;
     travelToPoi: (targetPoiId: string) => void;
@@ -129,7 +128,6 @@ function relocateToPoiDraft(state: StoreState, targetPoiId: string, durationMinu
   advanceTimeDraft(state, durationMinutes);
 
   const daysPassed = getCurrentPoiDaysSinceLastVisit(state);
-  poiDraft.processPoiEnter();
 
   const isCellTarget = targetPoi.parentId === null;
 
@@ -161,7 +159,6 @@ export const worldDraft = {
   advanceTime: advanceTimeDraft,
   relocateToPoi: relocateToPoiDraft,
   travelToPoi: travelToPoiDraft,
-  runDayTick: runDayTickDraft,
 };
 
 export const createWorldSlice: GameSlice<WorldSlice> = (set, get) => ({
@@ -201,15 +198,6 @@ export const createWorldSlice: GameSlice<WorldSlice> = (set, get) => ({
 
       return mergedLogs;
     },
-    endDay: () => {
-      set((state) => {
-        if (state.interactionSlice.pendingTransition) return;
-        runDayTickDraft(state);
-        occupancyDraft.refreshOccupancy(state);
-        finishInteractionStep(state);
-      });
-    },
-
     changeTime: (minutes: number) => {
       set((state) => {
         if (state.interactionSlice.pendingTransition) return;
