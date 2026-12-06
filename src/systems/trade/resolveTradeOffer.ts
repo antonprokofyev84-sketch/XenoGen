@@ -1,11 +1,10 @@
 import { PROTAGONIST_ID } from '@/constants';
 import { characterDraft } from '@/state/gameSlices/characters';
 import type { StoreState } from '@/state/useGameState';
-import type { Rng } from '@/systems/rolls/rng';
-import { defaultRng } from '@/systems/rolls/rng';
 import { rollStatCheck } from '@/systems/rolls/statRollService';
 import type { SkillKey } from '@/types/character.types';
 import type { InteractionEffectDescriptor } from '@/types/interaction.types';
+
 import { buildTradeOfferRule } from './tradeNegotiation';
 
 /**
@@ -28,14 +27,13 @@ function applySkillEffects(
 export function resolveTradeOffer(
   state: StoreState,
   params: { satisfaction: number; tradeValue: number; attempts: number },
-  rng: Rng = defaultRng,
 ): boolean {
   const rule = buildTradeOfferRule(params.satisfaction, params.tradeValue, params.attempts);
-  const { success } = rollStatCheck(
-    state,
-    { characterId: PROTAGONIST_ID, stat: 'trade', difficulty: rule.difficulty ?? 0 },
-    rng,
-  );
+  const { success } = rollStatCheck(state, {
+    characterId: PROTAGONIST_ID,
+    stat: 'trade',
+    difficulty: rule.difficulty ?? 0,
+  });
   applySkillEffects(state, success ? rule.onSuccess : rule.onFail);
   return success;
 }

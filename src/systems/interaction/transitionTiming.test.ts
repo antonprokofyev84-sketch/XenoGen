@@ -1,5 +1,5 @@
 import { produce } from 'immer';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import { createInitialDataBundle } from '@/data/initial/bundle';
@@ -7,6 +7,9 @@ import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
+import { calculateAttackResult } from '@/systems/combat/combatHelpers';
+import type { AttackForecast } from '@/systems/combat/combatHelpers';
+import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { TravelManager } from '@/systems/travel/travelManager';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
 import { resolvePoiEntryBlock } from '@/systems/world/poiEntry';
@@ -46,6 +49,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  configureGameRng({ mode: 'random' });
+  vi.restoreAllMocks();
   delete ACTION_DEFINITIONS[actionId];
   delete FRAME_DEFINITIONS[arrivalFrame];
   delete INTERCEPTOR_DEFINITIONS[sourceEvent];
@@ -342,6 +347,102 @@ describe('Transition duration and mandatory continuation', () => {
     expect(state().party.currentPartyPosition).toBe('fixtureOpenSite');
     expect(state().inventory.containers.protagonist.money).toBe(107);
     expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe('fixtureOpenSite');
+  });
+
+  it('uses the configured seed across an Action, a day boundary, arrival and a combat roll', () => {
+    state().world.actions.travelToPoi('fixtureOpenSite');
+    read();
+    const before = state();
+    const morning = getNextTimeOfDayStart(before.world.currentTime, 'morning');
+    const minutes = (morning - before.world.currentTime) / 60000;
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+
+    INTERCEPTOR_DEFINITIONS[arrivalEvent] = {
+      appearanceChance: 0.5,
+      check: {
+        type: 'chance',
+        chance: 0.6,
+        onSuccess: { effects: [{ type: 'addMoney', amount: 7 }] },
+        onFail: {},
+      },
+    };
+    POI_TEMPLATES.fixtureHub = { ...hubTemplate, interceptorIds: [arrivalEvent] };
+    install({
+      label: 'Return to the hub',
+      check: {
+        type: 'chance',
+        chance: 0.5,
+        onSuccess: {
+          effects: [{ type: 'changeRegionParameter', cellParam: 'threat', delta: 1, chance: 0.5 }],
+          narrative: ['Ready to leave.'],
+          transition: { type: 'parentPoi', time: minutes },
+        },
+        onFail: {},
+      },
+    });
+
+    const travelWithSeed = () => {
+      configureGameRng({ mode: 'seeded', seed: 72 });
+      act();
+      read();
+    };
+
+    const attack: AttackForecast = {
+      attackerId: 'protagonist',
+      targetId: 'enemy',
+      minDamage: 10,
+      maxDamage: 20,
+      armorPiercing: 0,
+      attackPerTurn: 1,
+      weaponType: 'meleeWeapon',
+      lethality: 0,
+      hitChancePercent: 50,
+      critChancePercent: 50,
+      targetDefense: 0,
+      delayPoints: 0,
+      relativeDelay: 0,
+      canKill: false,
+      averageDamage: 15,
+      effectiveDamage: 7.5,
+    };
+
+    travelWithSeed();
+    const arrived = state();
+    expect(arrived.world.currentTime).toBe(morning);
+    expect(arrived.party.currentPartyPosition).toBe('fixtureHub');
+    expect(arrived.poiSlice.pois['0-0']).toMatchObject({
+      details: { regionParameters: { threat: 151 } },
+    });
+    expect(arrived.poiSlice.pois['1-0']).toMatchObject({
+      details: { regionParameters: { contamination: 521 } },
+    });
+    expect(arrived.occupancySlice.slotOccupants.fixtureHub?.visitor).toBe('fixtureStranger');
+    expect(arrived.inventory.containers.protagonist.money).toBe(107);
+    const combatResult = calculateAttackResult(attack);
+    expect(combatResult[0]).toMatchObject({ type: 'hit', damage: 10 });
+
+    useGameState.setState(before, true);
+    travelWithSeed();
+    expect(state()).toEqual(arrived);
+    expect(calculateAttackResult(attack)).toEqual(combatResult);
+    expect(random).not.toHaveBeenCalled();
+
+    configureGameRng({ mode: 'random' });
+    state().world.actions.scoutCell('0-0', 10);
+    expect(random).toHaveBeenCalledTimes(1);
+  });
+
+  it('restarts the configured sequence when starting a new game', () => {
+    configureGameRng({ mode: 'seeded', seed: 72 });
+    const expected = createSeededRng(72);
+    expect(gameRng()).toBe(expected());
+    expect(gameRng()).toBe(expected());
+
+    state().world.actions.startNewGame();
+    const firstAfterBootstrap = gameRng();
+
+    state().world.actions.startNewGame();
+    expect(gameRng()).toBe(firstAfterBootstrap);
   });
 
   it('protects the destination during timed travel and arrives at its mandatory exit', () => {

@@ -1,5 +1,6 @@
 import { ARCHETYPES_BY_RARITY, ARCHETYPE_TEMPLATES_DB } from '@/data/archetype.templates';
 import { CHARACTER_TEMPLATES_DB } from '@/data/character.templates';
+import { gameRng, randomInt } from '@/systems/rolls/rng';
 import type {
   BaseStats,
   BaseStatsKey,
@@ -30,7 +31,7 @@ function mergeBlock<TKeys extends string>(
     const [b0, bR] = normalizeStat(base[k]);
     const [a0, aR] = normalizeStat(arch[k]);
     const tR = bR + aR;
-    const r = tR ? Math.floor(Math.random() * (tR + 1)) : 0;
+    const r = tR ? randomInt(0, tR) : 0;
     out[k] = b0 + a0 + r;
   }
   return out;
@@ -63,7 +64,7 @@ export const characterFactory = {
     }
 
     // 3. Select one random archetype
-    const selectedArchetypeId = archetypePool[Math.floor(Math.random() * archetypePool.length)];
+    const selectedArchetypeId = archetypePool[Math.floor(gameRng() * archetypePool.length)];
     const selectedArchetype = ARCHETYPE_TEMPLATES_DB[selectedArchetypeId];
     if (!selectedArchetype) {
       console.warn(`No archetype found for template "${templateId}".`);
@@ -96,9 +97,9 @@ export const characterFactory = {
       ...(selectedArchetype?.traitsPossible ?? []),
     ].filter((id) => !requiredTraits.has(id));
 
-    const numberOfRandomTraits = Math.floor(Math.random() * 4); // 0 to 3
+    const numberOfRandomTraits = randomInt(0, 3);
     for (let i = 0; i < numberOfRandomTraits && possibleTraits.length > 0; i++) {
-      const randomIndex = Math.floor(Math.random() * possibleTraits.length);
+      const randomIndex = randomInt(0, possibleTraits.length - 1);
       const randomTrait = possibleTraits.splice(randomIndex, 1)[0];
       requiredTraits.add(randomTrait);
     }

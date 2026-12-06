@@ -3,8 +3,6 @@ import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import type { StoreState } from '@/state/useGameState';
-import type { Rng } from '@/systems/rolls/rng';
-import { defaultRng } from '@/systems/rolls/rng';
 import type { ActionId, PoiId, SlotId } from '@/types/ids.types';
 import { isNpcContext } from '@/types/interactionRuntime.types';
 import type { NpcSlotDefinition } from '@/types/poiContent.types';
@@ -99,7 +97,7 @@ export function listCurrentActionSources(state: StoreState): ActionSources {
  * чистому selector: иначе результат менялся бы при каждой перерисовке.
  * Выполняется после того, как очередь событий определила фактический Frame.
  */
-export function rollVisibleAppearanceChances(state: StoreState, rng: Rng = defaultRng): void {
+export function rollVisibleAppearanceChances(state: StoreState): void {
   const interaction = state.interactionSlice.currentInteraction;
   if (!interaction) return;
   const actionContext = buildActionContext(state);
@@ -111,6 +109,6 @@ export function rollVisibleAppearanceChances(state: StoreState, rng: Rng = defau
     // Пока условия не выполнены, броска нет.
     if (!evaluateConditions(state, action.conditions, actionContext)) continue;
 
-    resolveAppearance(state, 'actions', actionId, action.appearanceChance, actionContext, rng);
+    resolveAppearance(state, 'actions', actionId, action.appearanceChance, actionContext);
   }
 }

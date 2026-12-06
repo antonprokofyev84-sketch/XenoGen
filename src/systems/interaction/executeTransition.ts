@@ -1,6 +1,5 @@
 import { worldDraft } from '@/state/gameSlices/world';
 import type { StoreState } from '@/state/useGameState';
-import type { Rng } from '@/systems/rolls/rng';
 import { TravelManager } from '@/systems/travel/travelManager';
 import { canEnterPoi } from '@/systems/world/poiEntry';
 import type { ActionTransition } from '@/types/action.types';
@@ -16,7 +15,7 @@ import {
 } from './interactionState';
 
 /** Применяет переход внутри interaction, не перемещая партию. */
-function applyLocalTransition(state: StoreState, transition: ActionTransition, rng: Rng): void {
+function applyLocalTransition(state: StoreState, transition: ActionTransition): void {
   // Локальное ожидание сохраняет interaction; travel обрабатывается отдельно до этого вызова.
   const interaction = state.interactionSlice.currentInteraction!;
   switch (transition.type) {
@@ -32,7 +31,7 @@ function applyLocalTransition(state: StoreState, transition: ActionTransition, r
     case 'currentPoi': {
       // Завершение разговора возвращает тот же interaction в POI root.
       if (isNpcContext(interaction)) {
-        endNpcConversation(state, rng);
+        endNpcConversation(state);
       } else {
         openRootFrame(state);
       }
@@ -53,7 +52,7 @@ function applyLocalTransition(state: StoreState, transition: ActionTransition, r
 }
 
 /** Извлекает обязательный переход до его исполнения, затем продолжает сценарий. */
-export function executePendingTransition(state: StoreState, rng: Rng): void {
+export function executePendingTransition(state: StoreState): void {
   // Continue продолжает исходный interaction; до исполнения перехода он сохраняется в state.
   const interaction = state.interactionSlice.currentInteraction!;
   // continueInteraction вызывает исполнитель только в ветке с существующим pendingTransition.
@@ -66,7 +65,7 @@ export function executePendingTransition(state: StoreState, rng: Rng): void {
 
   // Пометка завершает контент: сохраняется только уже выбранный выход к родителю.
   if (sourcePoi.pendingRemoval && !returningToParent) {
-    finishInteractionStep(state, rng);
+    finishInteractionStep(state);
     return;
   }
 
@@ -98,10 +97,10 @@ export function executePendingTransition(state: StoreState, rng: Rng): void {
   }
 
   if (sourcePoi.pendingRemoval) {
-    finishInteractionStep(state, rng);
+    finishInteractionStep(state);
     return;
   }
 
-  applyLocalTransition(state, transition, rng);
-  finishInteractionStep(state, rng);
+  applyLocalTransition(state, transition);
+  finishInteractionStep(state);
 }

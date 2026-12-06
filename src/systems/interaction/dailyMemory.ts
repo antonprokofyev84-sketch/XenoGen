@@ -1,6 +1,5 @@
 import type { StoreState } from '@/state/useGameState';
-import type { Rng } from '@/systems/rolls/rng';
-import { defaultRng, randomInt, rollChance } from '@/systems/rolls/rng';
+import { randomInt, rollChance } from '@/systems/rolls/rng';
 import type { ActionContext, ActionNumber, ExecutionLimit } from '@/types/action.types';
 import type {
   DailyExecutableMemory,
@@ -148,7 +147,6 @@ export function resolveAppearance(
   executableId: string,
   chance: ActionNumber | undefined,
   actionContext: ActionContext,
-  rng: Rng = defaultRng,
 ): boolean {
   if (chance === undefined) return true;
 
@@ -156,7 +154,7 @@ export function resolveAppearance(
   const stored = readDailyEntry(state, subjectKey, kind, executableId)?.appeared;
   if (stored !== undefined) return stored;
 
-  const appeared = rollChance(rng, resolveActionNumber(chance, actionContext));
+  const appeared = rollChance(resolveActionNumber(chance, actionContext));
 
   const memory = ensureSubjectMemory(state, subjectKey);
   const entry = memory[kind][executableId] ?? {};
@@ -178,7 +176,7 @@ export function resolveAppearance(
  * randomOffset — целое из [-20, 20]
  * ```
  */
-export function ensureCurrentNpcDailyTension(state: StoreState, rng: Rng = defaultRng): number {
+export function ensureCurrentNpcDailyTension(state: StoreState): number {
   // Tension разрешается только после входа в текущий NPC-разговор.
   const npcId = state.interactionSlice.currentInteraction!.npcId!;
   const subjectKey = toNpcSubjectKey(npcId);
@@ -189,7 +187,7 @@ export function ensureCurrentNpcDailyTension(state: StoreState, rng: Rng = defau
   // Текущий interaction уже содержит NPC, поэтому отношение разрешимо.
   const effectiveRelation = resolveCurrentNpcEffectiveRelation(state)!;
 
-  const randomOffset = randomInt(rng, -TENSION_RANDOM_OFFSET, TENSION_RANDOM_OFFSET);
+  const randomOffset = randomInt(-TENSION_RANDOM_OFFSET, TENSION_RANDOM_OFFSET);
   const tension = Math.min(
     TENSION_MAX,
     Math.max(TENSION_MIN, Math.round(-effectiveRelation + randomOffset)),

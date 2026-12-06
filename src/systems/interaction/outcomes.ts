@@ -1,7 +1,6 @@
 import { PROTAGONIST_ID } from '@/constants';
 import type { StoreState } from '@/state/useGameState';
-import type { Rng } from '@/systems/rolls/rng';
-import { defaultRng, pickWeighted, rollChance } from '@/systems/rolls/rng';
+import { pickWeighted, rollChance } from '@/systems/rolls/rng';
 import { rollStatCheck } from '@/systems/rolls/statRollService';
 import type {
   ActionCheckRule,
@@ -31,23 +30,18 @@ export function runCheck(
   state: StoreState,
   rule: ActionCheckRule,
   actionContext: ActionContext,
-  rng: Rng = defaultRng,
 ): boolean {
   if (rule.type === 'chance') {
-    return rollChance(rng, resolveActionNumber(rule.chance, actionContext));
+    return rollChance(resolveActionNumber(rule.chance, actionContext));
   }
 
   const stat = rule.type === 'stat' ? rule.statId : rule.skillId;
 
-  return rollStatCheck(
-    state,
-    {
-      characterId: PROTAGONIST_ID,
-      stat,
-      difficulty: resolveActionNumber(rule.difficulty, actionContext),
-    },
-    rng,
-  ).success;
+  return rollStatCheck(state, {
+    characterId: PROTAGONIST_ID,
+    stat,
+    difficulty: resolveActionNumber(rule.difficulty, actionContext),
+  }).success;
 }
 
 /**
@@ -59,12 +53,10 @@ export function runCheck(
 export function selectOutcome(
   outcome: ActionOutcome,
   actionContext: ActionContext,
-  rng: Rng = defaultRng,
 ): ActionResult | undefined {
   if (!Array.isArray(outcome)) return outcome;
 
   return pickWeighted(
-    rng,
     outcome.map((entry) => ({
       weight: resolveActionNumber(entry.weight, actionContext),
       value: entry.result,

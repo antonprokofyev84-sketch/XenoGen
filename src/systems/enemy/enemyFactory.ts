@@ -3,6 +3,7 @@ import { RARITY_RULES } from '@/data/enemy.rules';
 import { ENEMY_RARITY_CHANCE, EQUIPMENT_BY_TIER_CHANCE, TIER_UP_DELTAS } from '@/data/enemy.rules';
 import { MAX_ENEMY_TIER, MIN_ENEMY_TIER } from '@/data/enemy.rules';
 import { ENEMY_TEMPLATES_DB } from '@/data/enemy.templates';
+import { gameRng } from '@/systems/rolls/rng';
 import type { StatBlock } from '@/types/character.types';
 import type { CombatStats, CombatUnit } from '@/types/combat.types';
 import type { Rarity } from '@/types/common.types';
@@ -30,7 +31,7 @@ const getRandomKeyByWeight = (weights: Record<string, number>): string => {
     totalWeight += weight;
   }
 
-  let random = Math.random() * totalWeight;
+  let random = gameRng() * totalWeight;
   for (const [key, weight] of Object.entries(weights)) {
     if (random < weight) {
       return key;

@@ -1,3 +1,4 @@
+import { gameRng, randomInt } from '@/systems/rolls/rng';
 import type { StatBlock } from '@/types/character.types';
 import type { CombatStats, CombatUnit } from '@/types/combat.types';
 import type { WeaponSlots } from '@/types/equipment.types';
@@ -215,7 +216,7 @@ export const calculateAttackResult = (forecast: AttackForecast): AttackRollResul
   const attacks = Math.max(1, forecast.attackPerTurn ?? 1);
 
   for (let i = 0; i < attacks; i++) {
-    const didHit = Math.random() * 100 <= forecast.hitChancePercent;
+    const didHit = gameRng() * 100 <= forecast.hitChancePercent;
     if (!didHit) {
       results.push({
         attackerId: forecast.attackerId,
@@ -227,12 +228,10 @@ export const calculateAttackResult = (forecast: AttackForecast): AttackRollResul
       continue;
     }
 
-    let base =
-      Math.floor(Math.random() * (forecast.maxDamage - forecast.minDamage + 1)) +
-      forecast.minDamage;
+    let base = randomInt(forecast.minDamage, forecast.maxDamage);
 
     let armorPiercing = forecast.armorPiercing ?? 0;
-    const didCrit = Math.random() * 100 <= forecast.critChancePercent;
+    const didCrit = gameRng() * 100 <= forecast.critChancePercent;
     if (didCrit) {
       base = Math.floor(base * 1.5);
       armorPiercing = Math.floor(armorPiercing * 1.5);
@@ -274,10 +273,10 @@ export const chooseTargetForecast = (forecasts: AttackForecast[]): AttackForecas
   const totalWeight = weights.reduce((sum, w) => sum + w.weight, 0);
 
   if (totalWeight <= 0) {
-    return forecasts[Math.floor(Math.random() * forecasts.length)];
+    return forecasts[randomInt(0, forecasts.length - 1)];
   }
 
-  let roll = Math.random() * totalWeight;
+  let roll = gameRng() * totalWeight;
   for (const w of weights) {
     if (roll < w.weight) {
       const f = forecasts.find((fc) => fc.targetId === w.targetId)!;

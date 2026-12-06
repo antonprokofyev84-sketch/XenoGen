@@ -1,6 +1,7 @@
 import { characterDraft } from '@/state/gameSlices/characters';
 import { traitsDraft } from '@/state/gameSlices/traits';
 import type { StoreState } from '@/state/useGameState';
+import { gameRng } from '@/systems/rolls/rng';
 import type { MainStatKey, SkillKey } from '@/types/character.types';
 import type { EffectLog } from '@/types/logs.types';
 import type { Action, Condition, TriggerRule } from '@/types/traits.types';
@@ -16,8 +17,6 @@ type ActionOutcome = {
   log?: EffectLog;
 };
 
-const rng = Math.random;
-
 export const TraitEffectManager = {
   processTraitEffects(
     effectsByCharacter: Record<string, TriggerRule[]>,
@@ -31,10 +30,10 @@ export const TraitEffectManager = {
 
       while (queue.length) {
         const rule = queue.shift()!;
-        if (!evaluateTraitConditions(rule.if, characterId, context.state, rng)) continue;
+        if (!evaluateTraitConditions(rule.if, characterId, context.state)) continue;
 
         for (const action of rule.do ?? []) {
-          if (action.chance !== undefined && rng() > action.chance) continue;
+          if (action.chance !== undefined && gameRng() > action.chance) continue;
 
           const outcome = applyTraitAction(action, characterId, context.state);
           if (!outcome) continue;
@@ -63,7 +62,6 @@ function evaluateTraitConditions(
   conditions: Condition[] | undefined,
   actorId: string,
   state: StoreState,
-  rng: () => number,
 ): boolean {
   if (!conditions || conditions.length === 0) return true;
 
@@ -75,7 +73,7 @@ function evaluateTraitConditions(
         return list.some((trait) => trait.id === condition.id);
       }
       case 'randomChance': {
-        return rng() < condition.chance;
+        return gameRng() < condition.chance;
       }
       case 'mainStatCheck': {
         const stateVal = state.characters.byId[actorId]?.mainStats?.[condition.stat as MainStatKey];

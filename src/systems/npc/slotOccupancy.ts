@@ -1,5 +1,4 @@
-import type { Rng } from '@/systems/rolls/rng';
-import { defaultRng, pickOne, rollChance } from '@/systems/rolls/rng';
+import { pickOne, rollChance } from '@/systems/rolls/rng';
 import type { NpcId, PoiId, SlotId } from '@/types/ids.types';
 import type { NpcSlotGroup, OccupancyState, ResolvedNpcSchedule } from '@/types/occupancy.types';
 import type { NpcSlotsByGroup, RuntimeSlotAssignments } from '@/types/poiContent.types';
@@ -23,8 +22,6 @@ export interface SlotOccupancyInput {
 
   /** Занят ли NPC в другом, уже разрешённом POI текущего time slot. */
   isNpcPlaced: (npcId: NpcId) => boolean;
-
-  rng?: Rng;
 }
 
 export function resolvePoiSlotOccupancy({
@@ -33,7 +30,6 @@ export function resolvePoiSlotOccupancy({
   schedulesByNpcId,
   assignments,
   isNpcPlaced,
-  rng = defaultRng,
 }: SlotOccupancyInput): Partial<Record<SlotId, NpcId>> {
   const occupantsBySlotId: Partial<Record<SlotId, NpcId>> = {};
   const takenNpcIds = new Set<NpcId>();
@@ -71,13 +67,13 @@ export function resolvePoiSlotOccupancy({
         continue;
       }
 
-      if (!rollChance(rng, slot.chance ?? 1)) continue;
+      if (!rollChance(slot.chance ?? 1)) continue;
 
       const candidateNpcIds = slot.candidateNpcIds.filter(
         (npcId) => isCompatible(npcId, group, slot.id) && isFree(npcId),
       );
 
-      const chosenNpcId = pickOne(rng, candidateNpcIds);
+      const chosenNpcId = pickOne(candidateNpcIds);
       if (chosenNpcId === undefined) continue;
 
       occupy(slot.id, chosenNpcId);

@@ -9,6 +9,7 @@ import {
 } from '@/systems/interaction/interactionState';
 import { resolveInteractionNavigation } from '@/systems/interaction/resolveOptions';
 import { tickQuestTimers } from '@/systems/quest/questTimers';
+import { resetGameRng } from '@/systems/rolls/rng';
 import type { TravelResult } from '@/systems/travel/travelManager';
 import { TravelManager } from '@/systems/travel/travelManager';
 import { bootstrapNewGame } from '@/systems/world/newGameBootstrap';
@@ -170,6 +171,7 @@ export const createWorldSlice: GameSlice<WorldSlice> = (set, get) => ({
   actions: {
     startNewGame: () => {
       set((state) => {
+        resetGameRng();
         bootstrapNewGame(state);
       });
     },

@@ -5,6 +5,7 @@ import {
   SAME_LEVEL_CHANCE,
 } from '@/data/combat.rules';
 import { ENEMY_TEMPLATES_DB } from '@/data/enemy.templates';
+import { gameRng, randomInt } from '@/systems/rolls/rng';
 import type { EnemyTemplate } from '@/types/enemy.types';
 
 import { enemyFactory } from '../enemy/enemyFactory';
@@ -31,7 +32,7 @@ type EncounterGroupGenOptions = {
 };
 
 const pickLevel = (base: number) => {
-  const r = Math.random();
+  const r = gameRng();
   if (r < SAME_LEVEL_CHANCE) return base;
   if (r < SAME_LEVEL_CHANCE + LOWER_LEVEL_CHANCE) return base - 1;
   return base + 1;
@@ -44,7 +45,7 @@ const randomTemplateIdForLevel = (level: number, pool: EnemyTemplate[]): string 
     return tier >= 0 && tier <= 2;
   });
   if (candidates.length === 0) return null;
-  return candidates[Math.floor(Math.random() * candidates.length)].templateId;
+  return candidates[randomInt(0, candidates.length - 1)].templateId;
 };
 
 const enemyCost = (level: number) => Math.max(1, level);

@@ -21,6 +21,7 @@ import {
   addOffenseMetrics,
   blankMetric,
 } from '@/systems/combat/combatMetricHelpers';
+import { gameRng } from '@/systems/rolls/rng';
 import type { CharacterUpdates, CombatResult, CombatUnit } from '@/types/combat.types';
 import type { CombatLoot } from '@/types/combat.types';
 import type { WeaponSlots } from '@/types/equipment.types';
@@ -236,7 +237,7 @@ export const useCombatState = create<CombatStore>()(
             if (targetUnit.stats.hp <= 0) {
               targetUnit.stats.hp = 0;
 
-              if (targetUnit.faction === 'player' || Math.random() > resultsArray[0].lethality) {
+              if (targetUnit.faction === 'player' || gameRng() > resultsArray[0].lethality) {
                 targetUnit.status = 'unconscious';
               } else {
                 targetUnit.status = 'dead';

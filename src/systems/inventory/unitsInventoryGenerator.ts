@@ -2,11 +2,11 @@ import { RARITY_ORDER } from '@/constants';
 import { ENEMY_TEMPLATES_DB } from '@/data/enemy.templates';
 import { ITEMS_TEMPLATES_DB } from '@/data/items.templates';
 import { LEVEL_BONUS, LOOT_RULES_BY_TEMPLATE } from '@/data/loot.rules';
+import { gameRng, randomInt } from '@/systems/rolls/rng';
 import type { CombatUnit } from '@/types/combat.types';
 import type { Rarity } from '@/types/common.types';
 import type { InventoryContainer, InventoryItem, ItemType } from '@/types/inventory.types';
 import type { LootEntry, LootRule } from '@/types/loot.types';
-import { randomInRange } from '@/utils/utils';
 
 function getBaseLevel(templateId: string): number {
   return ENEMY_TEMPLATES_DB[templateId]?.baseLevel ?? 1;
@@ -17,7 +17,7 @@ function sampleCount(quantity: number | [number, number], quantityMultiplier: nu
     return Math.max(0, Math.floor(quantity * quantityMultiplier));
   }
   const [min, max] = quantity;
-  const roll = randomInRange(min, max);
+  const roll = randomInt(min, max);
   return Math.max(0, Math.floor(roll * quantityMultiplier));
 }
 
@@ -38,7 +38,7 @@ type SimpleLootResult = { id: string; quantity: number; type: ItemType };
 function rollRules(rules: Array<LootEntry>, quantityMultiplier: number): SimpleLootResult[] {
   const out: SimpleLootResult[] = [];
   for (const rule of rules) {
-    if (Math.random() <= rule.chance) {
+    if (gameRng() <= rule.chance) {
       const quantity = sampleCount(rule.quantity, quantityMultiplier);
       if (quantity > 0)
         out.push({

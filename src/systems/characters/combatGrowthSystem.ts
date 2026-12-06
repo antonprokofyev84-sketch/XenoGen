@@ -1,5 +1,6 @@
 import { calculateMaxHp } from '@/state/gameSlices/characters';
 import type { StoreState } from '@/state/useGameState';
+import { gameRng } from '@/systems/rolls/rng';
 import { traitsRegistry } from '@/systems/traits/traitsRegistry';
 import type { Character } from '@/types/character.types';
 import type { CharacterCombatMetrics, CombatStatus } from '@/types/combat.types';
@@ -63,7 +64,7 @@ export function tryGainCon(logs: EffectLog[], character: Character, taken: numbe
   const damageRatio = taken / maxHp;
 
   if (damageRatio >= 0.8 && taken < character.hp) {
-    if (Math.random() < 0.4) {
+    if (gameRng() < 0.4) {
       character.mainStats.con += 1;
       logs.push({
         type: 'modifyMainStat',
@@ -84,7 +85,7 @@ export function tryGainStr(
   const hits = metrics.melee?.hits ?? 0;
   const dmg = metrics.melee?.totalDamageDealt ?? 0;
 
-  if (dmg >= characterStr * 2 && hits >= 5 && Math.random() < 0.4) {
+  if (dmg >= characterStr * 2 && hits >= 5 && gameRng() < 0.4) {
     character.mainStats.str++;
     logs.push({
       type: 'modifyMainStat',
@@ -104,7 +105,7 @@ export function tryGainPer(
   const hits = metrics.range?.hits ?? 0;
   const dmg = metrics.range?.totalDamageDealt ?? 0;
 
-  if (hits >= 5 && dmg >= characterPer * 2 && Math.random() < 0.4) {
+  if (hits >= 5 && dmg >= characterPer * 2 && gameRng() < 0.4) {
     character.mainStats.per++;
     logs.push({
       type: 'modifyMainStat',
@@ -152,7 +153,7 @@ export function applyInjuryAndWill(
   character: Character,
 ) {
   // 0. Базовый шанс: 80%
-  if (Math.random() >= 0.8) return;
+  if (gameRng() >= 0.8) return;
 
   if (!state.traits.traitsByCharacterId[characterId]) {
     state.traits.traitsByCharacterId[characterId] = [];
@@ -162,7 +163,7 @@ export function applyInjuryAndWill(
   const existing = traits[existingIndex];
 
   // 1. Ролл уровня травмы
-  const roll = Math.random();
+  const roll = gameRng();
   let rolledLevel = 0;
   if (roll >= 0.95) rolledLevel = 2;
   else if (roll >= 0.85) rolledLevel = 1;
@@ -231,7 +232,7 @@ export function applyInjuryAndWill(
 
   // 4. Шанс на Willpower
   const willChance = 0.3 + rolledLevel * 0.3;
-  if (Math.random() < willChance) {
+  if (gameRng() < willChance) {
     const newWill = (character.mainStats.will ?? 0) + 1;
     character.mainStats.will = newWill;
 

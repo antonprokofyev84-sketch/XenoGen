@@ -1,5 +1,4 @@
-import type { Rng } from '@/systems/rolls/rng';
-import { defaultRng, rollChance } from '@/systems/rolls/rng';
+import { rollChance } from '@/systems/rolls/rng';
 import type { PoiTemplateMap } from '@/types/poiContent.types';
 import type { ChangeRegionParameterEffect } from '@/types/region.types';
 import { REGION_RAW_MAX, REGION_RAW_MIN } from '@/types/region.types';
@@ -31,9 +30,8 @@ import { decreaseRemainingDays, markPoiForRemoval } from './worldTree';
 export function applyChangeRegionParameter(
   cell: CellNode,
   effect: ChangeRegionParameterEffect,
-  rng: Rng = defaultRng,
 ): void {
-  if (!rollChance(rng, effect.chance ?? 1)) {
+  if (!rollChance(effect.chance ?? 1)) {
     return;
   }
 
@@ -70,11 +68,7 @@ export function applyChangeRegionParameter(
  * последний день, а помеченное поддерево дальнейшие эффекты уже не выполняет.
  * POI, созданные во время текущего тика, в начальный список не попадают.
  */
-export function runPoiDayPass(
-  nodesById: WorldNodesById,
-  templates: PoiTemplateMap,
-  rng: Rng = defaultRng,
-): void {
+export function runPoiDayPass(nodesById: WorldNodesById, templates: PoiTemplateMap): void {
   const initialPoiIds = Object.values(nodesById)
     .filter(isNonCellNode)
     .map((node) => node.id);
@@ -94,7 +88,7 @@ export function runPoiDayPass(
     if (!rootCell || !isCellNode(rootCell)) continue;
 
     for (const effect of onDayPass) {
-      applyChangeRegionParameter(rootCell, effect, rng);
+      applyChangeRegionParameter(rootCell, effect);
     }
   }
 

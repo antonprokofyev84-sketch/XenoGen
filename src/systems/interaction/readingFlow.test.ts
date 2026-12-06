@@ -1,16 +1,13 @@
-import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import { createInitialDataBundle } from '@/data/initial/bundle';
 import { interactionSelectors, useGameState } from '@/state/useGameState';
 import { resolveCharacterSilhouette } from '@/systems/characters/characterImageFallback';
+import { configureGameRng } from '@/systems/rolls/rng';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
 import type { ActionDefinition } from '@/types/action.types';
 
-import { buildActionContext } from './actionContext';
-import { resolveActionCost } from './actionCosts';
-import { performAction } from './performAction';
 import { resolveInteractionPresentation } from './presentation';
 import { resolveInteractionOptions } from './resolveOptions';
 import { performTestFrameAction } from './testFrameAction';
@@ -45,6 +42,7 @@ describe('Immediate Action costs and deferred transitions', () => {
   });
   afterEach(() => {
     delete ACTION_DEFINITIONS[testId];
+    vi.restoreAllMocks();
   });
 
   it('presents entry text before the Actions mode', () => {
@@ -144,7 +142,8 @@ describe('Immediate Action costs and deferred transitions', () => {
   it('pays all costs once before reading, then spends transition time on continue', () => {
     read();
     const cost = vi.fn(() => 7);
-    const rng = vi.fn(() => 0.1);
+    configureGameRng({ mode: 'random' });
+    const rng = vi.spyOn(Math, 'random').mockReturnValue(0.1);
     install({
       label: 'Test',
       cost: { money: cost, stamina: 2, time: 15, items: [{ itemId: 'scrap', count: 2 }] },
@@ -165,12 +164,7 @@ describe('Immediate Action costs and deferred transitions', () => {
       stamina: state().characters.byId.protagonist.stamina,
       food: count('food'),
     };
-    useGameState.setState(
-      produce(state(), (draft) => {
-        const cost = resolveActionCost(ACTION_DEFINITIONS[testId].cost, buildActionContext(draft));
-        performAction(draft, testId, cost, rng);
-      }),
-    );
+    act();
     expect(cost).toHaveBeenCalledTimes(1);
     expect(rng).toHaveBeenCalledTimes(1);
     expect(state().inventory.containers.protagonist.money).toBe(93);

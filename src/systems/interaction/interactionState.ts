@@ -6,8 +6,6 @@ import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { npcDraft } from '@/state/gameSlices/npc';
 import type { StoreState } from '@/state/useGameState';
 import { applyCurrentInteractionEffects } from '@/systems/effects/applyEffects';
-import type { Rng } from '@/systems/rolls/rng';
-import { defaultRng } from '@/systems/rolls/rng';
 import { isPoiOpenAt } from '@/systems/world/poiSchedule';
 import type { FrameId, InterceptorId, NpcId, SlotId } from '@/types/ids.types';
 import type { CurrentInteraction } from '@/types/interactionRuntime.types';
@@ -169,7 +167,7 @@ function listInterceptorIds(state: StoreState): InterceptorId[] {
  * Массив сортируется по возрастанию приоритета, потому что очередь
  * разбирается с конца.
  */
-function collectInterceptorQueue(state: StoreState, rng: Rng): void {
+function collectInterceptorQueue(state: StoreState): void {
   // Arrival или startNpcConversation уже установили текущий режим interaction.
   const interaction = state.interactionSlice.currentInteraction!;
   const actionContext = buildActionContext(state);
@@ -192,7 +190,6 @@ function collectInterceptorQueue(state: StoreState, rng: Rng): void {
         interceptorId,
         interceptor.appearanceChance,
         actionContext,
-        rng,
       )
     ) {
       continue;
@@ -230,12 +227,12 @@ function scheduleForceExit(interaction: CurrentInteraction): void {
 }
 
 /** Дневной tension на пороге или выше планирует принудительный выход. */
-export function scheduleForceExitIfTense(state: StoreState, rng: Rng): void {
+export function scheduleForceExitIfTense(state: StoreState): void {
   // Вход, Action и Interceptor выполняются внутри interaction; finishInteractionStep проверяет его.
   const interaction = state.interactionSlice.currentInteraction!;
   if (!isNpcContext(interaction)) return;
 
-  if (ensureCurrentNpcDailyTension(state, rng) >= FORCE_EXIT_TENSION_THRESHOLD) {
+  if (ensureCurrentNpcDailyTension(state) >= FORCE_EXIT_TENSION_THRESHOLD) {
     scheduleForceExit(interaction);
   }
 }
@@ -244,13 +241,13 @@ export function scheduleForceExitIfTense(state: StoreState, rng: Rng): void {
 // Исполнение очереди
 // ================================================================
 
-function applyInterceptorResult(state: StoreState, result: InterceptorResult, rng: Rng): boolean {
+function applyInterceptorResult(state: StoreState, result: InterceptorResult): boolean {
   // executeInterceptor применяет результат в interaction, чья очередь сейчас исполняется.
   const interaction = state.interactionSlice.currentInteraction!;
   applyCurrentInteractionEffects(state, result.effects);
   appendNarrative(state, result.narrative);
   if (result.effects?.some((effect) => effect.type === 'modifyTension')) {
-    scheduleForceExitIfTense(state, rng);
+    scheduleForceExitIfTense(state);
   }
 
   const poi = state.poiSlice.pois[interaction.poiId];
@@ -270,7 +267,6 @@ function executeInterceptor(
   state: StoreState,
   interceptorId: InterceptorId,
   interceptor: InterceptorDefinition,
-  rng: Rng,
 ): boolean {
   // processPendingEvents исполняет Interceptor из очереди существующего interaction.
   const actionContext = buildActionContext(state);
@@ -279,13 +275,13 @@ function executeInterceptor(
   countExecution(state, 'interceptors', interceptorId, interceptor.executionLimit);
 
   if (interceptor.check) {
-    const isSuccess = runCheck(state, interceptor.check, actionContext, rng);
+    const isSuccess = runCheck(state, interceptor.check, actionContext);
     const branch = isSuccess ? interceptor.check.onSuccess : interceptor.check.onFail;
 
-    return applyInterceptorResult(state, branch, rng);
+    return applyInterceptorResult(state, branch);
   }
 
-  return applyInterceptorResult(state, interceptor.result, rng);
+  return applyInterceptorResult(state, interceptor.result);
 }
 
 /**
@@ -295,7 +291,7 @@ function executeInterceptor(
  * проверку условий: устаревший item молча отбрасывается. Silent Interceptor
  * очередь не приостанавливает.
  */
-function processPendingEvents(state: StoreState, rng: Rng): void {
+function processPendingEvents(state: StoreState): void {
   // Вызывающий вход или finishInteractionStep уже проверил наличие interaction.
   const interaction = state.interactionSlice.currentInteraction!;
   while (true) {
@@ -312,7 +308,7 @@ function processPendingEvents(state: StoreState, rng: Rng): void {
     const actionContext = buildActionContext(state);
     if (!evaluateConditions(state, interceptor.conditions, actionContext)) continue;
 
-    if (executeInterceptor(state, event.interceptorId, interceptor, rng)) return;
+    if (executeInterceptor(state, event.interceptorId, interceptor)) return;
   }
 }
 
@@ -348,7 +344,7 @@ export function endInteraction(state: StoreState): void {
 }
 
 /** Прибытие в другой POI начинает новое interaction с новой историей. */
-export function startPoiInteraction(state: StoreState, rng: Rng = defaultRng): void {
+export function startPoiInteraction(state: StoreState): void {
   // Прибытие вызывает startPoiInteraction после перемещения в существующий non-cell POI.
   const poiId = state.party.currentPartyPosition;
   const poi = state.poiSlice.pois[poiId] as NonCellPoiNode;
@@ -366,21 +362,16 @@ export function startPoiInteraction(state: StoreState, rng: Rng = defaultRng): v
   openRootFrame(state);
   if (!isAtRoot(state)) return;
 
-  collectInterceptorQueue(state, rng);
-  processPendingEvents(state, rng);
+  collectInterceptorQueue(state);
+  processPendingEvents(state);
   if (interaction.activeFrameId === rootFrameId) {
     appendNarrative(state, FRAME_DEFINITIONS[rootFrameId].narrative);
   }
-  rollVisibleAppearanceChances(state, rng);
+  rollVisibleAppearanceChances(state);
 }
 
 /** Клик по NPC меняет собеседника внутри interaction текущего POI. */
-export function startNpcConversation(
-  state: StoreState,
-  slotId: SlotId,
-  npcId: NpcId,
-  rng: Rng = defaultRng,
-): void {
+export function startNpcConversation(state: StoreState, slotId: SlotId, npcId: NpcId): void {
   // Портрет принадлежит текущему POI interaction и доступен только в режиме Actions.
   const interaction = state.interactionSlice.currentInteraction!;
   if (interaction.slotId === slotId && interaction.npcId === npcId) return;
@@ -398,18 +389,18 @@ export function startNpcConversation(
   openRootFrame(state);
   if (!isAtRoot(state)) return;
 
-  ensureCurrentNpcDailyTension(state, rng);
-  collectInterceptorQueue(state, rng);
-  scheduleForceExitIfTense(state, rng);
-  processPendingEvents(state, rng);
+  ensureCurrentNpcDailyTension(state);
+  collectInterceptorQueue(state);
+  scheduleForceExitIfTense(state);
+  processPendingEvents(state);
   if (interaction.activeFrameId === rootFrameId) {
     appendNarrative(state, FRAME_DEFINITIONS[rootFrameId].narrative);
   }
-  rollVisibleAppearanceChances(state, rng);
+  rollVisibleAppearanceChances(state);
 }
 
 /** Завершает разговор и возвращает то же interaction в POI root. */
-export function endNpcConversation(state: StoreState, rng: Rng = defaultRng): void {
+export function endNpcConversation(state: StoreState): void {
   // Команда выхода доступна только в NPC-контексте текущего interaction.
   const interaction = state.interactionSlice.currentInteraction!;
   npcDraft.registerCurrentNpcMeeting(state);
@@ -419,11 +410,11 @@ export function endNpcConversation(state: StoreState, rng: Rng = defaultRng): vo
   state.interactionSlice.isTrading = false;
 
   openRootFrame(state);
-  if (isAtRoot(state)) rollVisibleAppearanceChances(state, rng);
+  if (isAtRoot(state)) rollVisibleAppearanceChances(state);
 }
 
 /** Завершает шаг: проверяет актуальность interaction и продолжает его очередь. */
-export function finishInteractionStep(state: StoreState, rng: Rng = defaultRng): void {
+export function finishInteractionStep(state: StoreState): void {
   if (state.interactionSlice.pendingTransition) return;
   const interaction = state.interactionSlice.currentInteraction;
   if (!interaction || interaction.currentEntry) return;
@@ -435,8 +426,8 @@ export function finishInteractionStep(state: StoreState, rng: Rng = defaultRng):
     return;
   }
 
-  scheduleForceExitIfTense(state, rng);
-  if (isAtRoot(state)) processPendingEvents(state, rng);
+  scheduleForceExitIfTense(state);
+  if (isAtRoot(state)) processPendingEvents(state);
 
-  rollVisibleAppearanceChances(state, rng);
+  rollVisibleAppearanceChances(state);
 }
