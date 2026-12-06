@@ -24,8 +24,9 @@ import {
   FORCE_EXIT_TENSION_THRESHOLD,
   countExecution,
   ensureCurrentNpcDailyTension,
-  isExecutionLimitReached,
+  readExecutionMemory,
   resolveAppearance,
+  resolveExecutionLimits,
 } from './dailyMemory';
 import {
   assertInnerFrameId,
@@ -180,8 +181,9 @@ function collectInterceptorQueue(state: StoreState): void {
 
   for (const interceptorId of listInterceptorIds(state)) {
     const interceptor = INTERCEPTOR_DEFINITIONS[interceptorId];
+    const memory = readExecutionMemory(state, 'interceptors', interceptorId);
 
-    if (isExecutionLimitReached(state, 'interceptors', interceptorId, interceptor.executionLimit)) {
+    if (resolveExecutionLimits(memory, interceptor.executionLimit).isLimitReached) {
       continue;
     }
 

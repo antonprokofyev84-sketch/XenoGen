@@ -23,6 +23,12 @@ import { resolveActionNumber } from './outcomes';
 /** Реестры Actions и Interceptors различаются, поэтому память разделена. */
 export type ExecutableKind = 'actions' | 'interceptors';
 
+interface ExecutionMemory {
+  executions: number;
+  total: number;
+  appeared: boolean | undefined;
+}
+
 const TENSION_MIN = 0;
 const TENSION_MAX = 100;
 const TENSION_RANDOM_OFFSET = 20;
@@ -71,40 +77,37 @@ const readDailyEntry = (
 ): DailyExecutableMemory | undefined =>
   state.interactionSlice.dailyMemoryBySubject[subjectKey]?.[kind][executableId];
 
-const readTotal = (
-  state: StoreState,
-  subjectKey: InteractionSubjectKey,
-  kind: ExecutableKind,
-  executableId: string,
-): number => state.interactionSlice.executionTotalsBySubject[subjectKey]?.[kind][executableId] ?? 0;
+function resolveCurrentSubjectKey(state: StoreState): InteractionSubjectKey {
+  // Actions и Interceptors читаются и исполняются только внутри текущего interaction.
+  return resolveSubjectKey(state.interactionSlice.currentInteraction!);
+}
 
-/**
- * Исчерпан ли лимит попыток.
- *
- * Засчитывается именно начатая попытка, поэтому провал `check` лимит тоже
- * расходует.
- */
-export function isExecutionLimitReached(
+export function readExecutionMemory(
   state: StoreState,
   kind: ExecutableKind,
   executableId: string,
-  limit: ExecutionLimit | undefined,
-): boolean {
-  if (!limit) return false;
-  // Actions и Interceptors проверяются только для текущего interaction.
-  const interaction = state.interactionSlice.currentInteraction!;
-  const subjectKey = resolveSubjectKey(interaction);
+): ExecutionMemory {
+  const subjectKey = resolveCurrentSubjectKey(state);
+  const daily = readDailyEntry(state, subjectKey, kind, executableId);
+  return {
+    executions: daily?.executions ?? 0,
+    total: state.interactionSlice.executionTotalsBySubject[subjectKey]?.[kind][executableId] ?? 0,
+    appeared: daily?.appeared,
+  };
+}
 
-  if (limit.perDay !== undefined) {
-    const executions = readDailyEntry(state, subjectKey, kind, executableId)?.executions ?? 0;
-    if (executions >= limit.perDay) return true;
-  }
+/** Считает остатки и признак исчерпания из одного снимка памяти. */
+export function resolveExecutionLimits(memory: ExecutionMemory, limit: ExecutionLimit | undefined) {
+  const remainingPerDay =
+    limit?.perDay === undefined ? undefined : Math.max(0, limit.perDay - memory.executions);
+  const remainingTotal =
+    limit?.total === undefined ? undefined : Math.max(0, limit.total - memory.total);
 
-  if (limit.total !== undefined) {
-    if (readTotal(state, subjectKey, kind, executableId) >= limit.total) return true;
-  }
-
-  return false;
+  return {
+    remainingPerDay,
+    remainingTotal,
+    isLimitReached: remainingPerDay === 0 || remainingTotal === 0,
+  };
 }
 
 /** Отмечает начатую попытку в обеих картах, если соответствующий лимит задан. */
@@ -115,9 +118,7 @@ export function countExecution(
   limit: ExecutionLimit | undefined,
 ): void {
   if (!limit) return;
-  // Исполнитель учитывает попытку только внутри текущего interaction.
-  const interaction = state.interactionSlice.currentInteraction!;
-  const subjectKey = resolveSubjectKey(interaction);
+  const subjectKey = resolveCurrentSubjectKey(state);
 
   if (limit.perDay !== undefined) {
     const memory = ensureSubjectMemory(state, subjectKey);
@@ -150,7 +151,7 @@ export function resolveAppearance(
 ): boolean {
   if (chance === undefined) return true;
 
-  const subjectKey = resolveSubjectKey(actionContext);
+  const subjectKey = resolveCurrentSubjectKey(state);
   const stored = readDailyEntry(state, subjectKey, kind, executableId)?.appeared;
   if (stored !== undefined) return stored;
 

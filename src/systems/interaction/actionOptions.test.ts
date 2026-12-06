@@ -126,14 +126,14 @@ describe('Action options and explanations', () => {
   );
 
   it('keeps daily and total limits distinct when a new day clears daily memory', () => {
-    install({ label: 'Limited', executionLimit: { perDay: 2, total: 7 }, result: {} });
+    install({ label: 'Limited', executionLimit: { perDay: 3, total: 7 }, result: {} });
     useGameState.setState(
       produce(state(), (draft) => {
         const memory = (draft.interactionSlice.dailyMemoryBySubject[subjectKey] ??= {
           actions: {},
           interceptors: {},
         });
-        memory.actions[actionId] = { executions: 2 };
+        memory.actions[actionId] = { executions: 3 };
         draft.interactionSlice.executionTotalsBySubject[subjectKey] = {
           actions: { [actionId]: 5 },
           interceptors: {},
@@ -152,8 +152,19 @@ describe('Action options and explanations', () => {
     state().world.actions.endDay();
     expect(option()).toMatchObject({ isDisabled: false });
     expect(option()?.hints).toEqual(
-      expect.arrayContaining(['Attempts left today: 2', 'Total attempts left: 2']),
+      expect.arrayContaining(['Attempts left today: 3', 'Total attempts left: 2']),
     );
+
+    const { performAction } = state().interactionSlice.actions;
+    performAction(actionId);
+    performAction(actionId);
+    expect(option()).toMatchObject({ isDisabled: true });
+    expect(option()?.hints).toEqual(
+      expect.arrayContaining(['Attempts left today: 1', 'Total attempts left: 0']),
+    );
+    const exhausted = state();
+    performAction(actionId);
+    expect(state()).toBe(exhausted);
   });
 
   it('explains all resource shortages without paying the previewed cost', () => {

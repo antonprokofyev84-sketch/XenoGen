@@ -102,7 +102,7 @@ export interface CurrentInteraction {
   currentEntry: InteractionLogEntry | null;
 }
 
-/** Субъект памяти interaction или собранного для него ActionContext. */
+/** Ключ памяти по ID текущего POI и NPC. */
 export const resolveSubjectKey = (subject: {
   readonly poiId: PoiId;
   readonly npcId?: NpcId;

@@ -153,11 +153,13 @@ POI и NPC по правилам выше.
 
 ## Память исполнения
 
-Ключ памяти — `subject + executableId`: subject равен `poiId` для POI либо `npcId`
-для разговора. Frames и slots не меняют адрес одной и той же записи субъекта.
+Ключ памяти — `subject + kind + executableId`. Текущий interaction определяет
+subject: `poiId` для POI либо `npcId` для разговора. `kind` разделяет Actions и
+Interceptors. Frames и slots не меняют адрес записи субъекта.
 
 - Daily memory хранит число попыток `perDay` и результат `appearanceChance`.
 - Total memory хранит общий счётчик исполнений.
+- Подсказки об оставшихся попытках и проверка лимита используют один расчёт.
 - Уход из interaction сохраняет обе памяти; конец дня очищает daily memory.
 - `appearanceChance` бросается один раз за день после выполнения conditions,
   до показа вариантов. Изменение conditions актуализирует видимость без нового
