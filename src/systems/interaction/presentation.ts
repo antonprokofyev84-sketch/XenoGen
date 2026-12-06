@@ -68,9 +68,6 @@ export function resolveInteractionPresentation(state: StoreState): InteractionPr
   const locationTitle = resolvePoiDisplayName(poi.templateId);
   const isRoot = interaction.activeFrameId === resolveCurrentRootFrameId(state);
   const mode = frame.npcDisplay ?? DEFAULT_NPC_DISPLAY_MODE;
-  if (mode === 'always' && interaction.npcId === undefined) {
-    throw new Error('npcDisplay: always requires an NPC context: ' + interaction.activeFrameId);
-  }
   const blocks = interaction.currentEntry?.blocks ?? [];
   const speaker = [...blocks]
     .reverse()

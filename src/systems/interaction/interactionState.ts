@@ -69,6 +69,10 @@ export function openFrame(state: StoreState, frameId: FrameId): void {
   const interaction = state.interactionSlice.currentInteraction!;
   const frame = FRAME_DEFINITIONS[frameId];
 
+  if (frame.npcDisplay === 'always' && interaction.npcId === undefined) {
+    throw new Error(`npcDisplay: always requires an NPC context: ${frameId}`);
+  }
+
   interaction.activeFrameId = frameId;
 
   // Отсутствие собственного фона означает «не менять текущий».

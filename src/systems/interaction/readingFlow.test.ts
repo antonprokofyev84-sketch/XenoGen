@@ -121,6 +121,59 @@ describe('Immediate Action costs and deferred transitions', () => {
     ]);
   });
 
+  it.each([false, true])(
+    'rejects an always Frame outside a conversation when opening it (deferred: %s)',
+    (deferred) => {
+      read();
+      const frameId = 'fixtureHub/keeper:inner';
+      install({
+        label: 'Open the keeper scene',
+        result: {
+          narrative: deferred ? ['Opening the door.'] : undefined,
+          transition: { type: 'frame', frameId },
+        },
+      });
+      if (deferred) act();
+      const before = state();
+
+      expect(deferred ? read : act).toThrow(
+        `npcDisplay: always requires an NPC context: ${frameId}`,
+      );
+      expect(state()).toBe(before);
+    },
+  );
+
+  it.each([
+    ['speaker', { speakerId: '$npc', text: 'Hello.' }, 'Narrative speaker $npc'],
+    ['description', '{$npc} opens the door.', 'Narrative placeholder {$npc}'],
+    ['thought', { thought: 'I should ask {$npc}.' }, 'Narrative placeholder {$npc}'],
+    [
+      'dialogue text',
+      { speakerId: 'fixtureKeeper', text: 'Ask {$npc}.' },
+      'Narrative placeholder {$npc}',
+    ],
+  ] as const)(
+    'rejects an NPC reference in %s when recording narrative outside a conversation',
+    (_, block, error) => {
+      read();
+      install({ label: 'Read the scene', result: { narrative: [block] } });
+      const before = state();
+
+      expect(act).toThrow(`${error} requires an NPC context`);
+      expect(state()).toBe(before);
+    },
+  );
+
+  it('keeps an explicitly named speaker in a POI scene', () => {
+    read();
+    const line = { speakerId: 'fixtureKeeper', text: 'Hello.' };
+    install({ label: 'Read the scene', result: { narrative: [line] } });
+
+    act();
+
+    expect(reading()).toEqual({ mode: 'narrative', blocks: [line] });
+  });
+
   it('combines the first-meeting Interceptor and root Frame into one current portion', () => {
     read();
     const poiHistory = interactionSelectors.selectInteractionLog(state());
@@ -129,6 +182,7 @@ describe('Immediate Action costs and deferred transitions', () => {
     expect(entry?.blocks).toEqual(
       expect.arrayContaining([
         { speakerId: 'fixtureKeeper', text: 'Have not seen you around before.' },
+        'Innkeeper looks up from work.',
         { speakerId: 'fixtureKeeper', text: 'Need something?' },
       ]),
     );

@@ -88,13 +88,14 @@ quest targets/lifecycle-effects, ряд диапазонов, root-дубли и
 Доведение этих проверок до полного покрытия — задача реализации, а не уже
 гарантированное свойство executor.
 
-`$npc`, `{$npc}` и `npcDisplay: always` требуют фактического NPC-контекста;
-открытие некорректного контента вызывает явную ошибку.
+`$npc`, `{$npc}` и `npcDisplay: always` требуют фактического NPC-контекста.
+Runtime проверяет `npcDisplay: always` при открытии Frame. `$npc` в `speakerId`
+и `{$npc}` в тексте проверяются при создании снимка narrative.
 Полного reachability-анализа переиспользуемых Frames в initial-валидаторе нет.
 Существующая проверка для `$npc` в speaker и `always` использует `/` в Frame ID
 как признак slot-контекста. Это более узкое ограничение реализации, чем
 [контракт именования Frames](frame-initial-data-design.md#идентификаторы),
-допускающий контентные IDs по NPC или квесту. Фактический контекст проверяют runtime guards.
+допускающий контентные IDs по NPC или квесту.
 
 Назначения `poiId + slotId → npcId`, совместимость schedule и единственное
 текущее размещение относятся к [occupancy](npc-initial-data-design.md#расписания-и-occupancy),

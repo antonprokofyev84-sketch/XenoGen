@@ -2,8 +2,7 @@ import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import type { StoreState } from '@/state/useGameState';
 import { resolveText } from '@/systems/text/resolveText';
 import type { NpcId } from '@/types/ids.types';
-import type { CurrentInteraction } from '@/types/interactionRuntime.types';
-import type { DialogueLine, NarrativeBlock, ThoughtLine } from '@/types/narrativeBlock.types';
+import type { NarrativeBlock } from '@/types/narrativeBlock.types';
 import {
   CURRENT_NPC_NAME_PLACEHOLDER,
   CURRENT_NPC_SPEAKER,
@@ -16,7 +15,7 @@ import { findSlotDefinition } from './actionSources';
 /**
  * Разрешение narrative в снимок лога.
  *
- * `$npc` и `${npc}` подставляются **один раз**, в момент записи: последующая
+ * `$npc` и `{$npc}` подставляются **один раз**, в момент записи: последующая
  * смена occupancy, роли или знакомства уже показанный текст не меняет.
  */
 
@@ -43,30 +42,34 @@ export function resolveNpcDisplayName(state: StoreState, npcId: NpcId): string {
   return findSlotDefinition(state, placement.poiId, placement.slotId)!.role;
 }
 
-const substituteName = (text: string, displayName: string | undefined): string =>
-  displayName === undefined ? text : text.split(CURRENT_NPC_NAME_PLACEHOLDER).join(displayName);
+function substituteName(text: string, displayName: string | undefined): string {
+  return text.replaceAll(CURRENT_NPC_NAME_PLACEHOLDER, () => {
+    if (displayName === undefined) {
+      throw new Error(
+        `Narrative placeholder ${CURRENT_NPC_NAME_PLACEHOLDER} requires an NPC context`,
+      );
+    }
+    return displayName;
+  });
+}
 
 function resolveBlock(
   block: NarrativeBlock,
-  interaction: CurrentInteraction,
+  npcId: NpcId | undefined,
   displayName: string | undefined,
 ): NarrativeBlock {
   if (isDialogueLine(block)) {
-    const resolved: DialogueLine = {
-      // Говорящий фиксируется конкретным ID: `$npc` в снимке не остаётся.
-      speakerId:
-        block.speakerId === CURRENT_NPC_SPEAKER && interaction.npcId !== undefined
-          ? interaction.npcId
-          : block.speakerId,
-      text: substituteName(resolveText(block.text), displayName),
-    };
-    return resolved;
+    let { speakerId } = block;
+    if (speakerId === CURRENT_NPC_SPEAKER) {
+      if (npcId === undefined) {
+        throw new Error(`Narrative speaker ${CURRENT_NPC_SPEAKER} requires an NPC context`);
+      }
+      speakerId = npcId;
+    }
+    return { speakerId, text: substituteName(resolveText(block.text), displayName) };
   }
   if (isThoughtLine(block)) {
-    const resolved: ThoughtLine = {
-      thought: substituteName(resolveText(block.thought), displayName),
-    };
-    return resolved;
+    return { thought: substituteName(resolveText(block.thought), displayName) };
   }
   return substituteName(resolveText(block), displayName);
 }
@@ -76,10 +79,8 @@ export function resolveNarrativeSnapshot(
   blocks: readonly NarrativeBlock[],
 ): NarrativeBlock[] {
   // Narrative поступает только в уже созданный текущий interaction.
-  const interaction = state.interactionSlice.currentInteraction!;
-  // `${npc}` адресуется именно NPC текущего контекста.
-  const displayName =
-    interaction.npcId === undefined ? undefined : resolveNpcDisplayName(state, interaction.npcId);
+  const { npcId } = state.interactionSlice.currentInteraction!;
+  const displayName = npcId === undefined ? undefined : resolveNpcDisplayName(state, npcId);
 
-  return blocks.map((block) => resolveBlock(block, interaction, displayName));
+  return blocks.map((block) => resolveBlock(block, npcId, displayName));
 }
