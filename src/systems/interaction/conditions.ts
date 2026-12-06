@@ -1,5 +1,5 @@
 import { PROTAGONIST_ID } from '@/constants';
-import { INITIAL_NPCS } from '@/data/initial/npcs';
+import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import { characterSelectors } from '@/state/gameSlices/characters';
 import { inventorySelectors } from '@/state/gameSlices/inventory';
 import type { StoreState } from '@/state/useGameState';
@@ -39,7 +39,7 @@ function resolveSubjectFactionId(
   actionContext: ActionContext,
 ): string | undefined {
   if (actionContext.npcId !== undefined) {
-    return INITIAL_NPCS[actionContext.npcId].faction;
+    return NPC_DEFINITIONS[actionContext.npcId].faction;
   }
 
   const poi = state.poiSlice.pois[actionContext.poiId] as NonCellPoiNode;

@@ -1,11 +1,11 @@
 import type { TimeOfDayId } from '@/constants';
 import { isPoiOpenAt } from '@/systems/world/poiSchedule';
 import type { NpcId, PoiId } from '@/types/ids.types';
-import type { InitialNpcMap } from '@/types/npcContent.types';
+import type { NpcDefinitionMap } from '@/types/npcContent.types';
 import type { RuntimeNpcMap } from '@/types/npcRuntime.types';
 import type { NpcPlacement, ResolvedNpcSchedule } from '@/types/occupancy.types';
 import type {
-  InitialNpcSlot,
+  NpcSlotDefinition,
   PoiTemplateMap,
   RuntimeSlotAssignments,
 } from '@/types/poiContent.types';
@@ -31,7 +31,7 @@ export interface NpcScheduleInput {
   npcsById: RuntimeNpcMap;
 
   /** Неизменные авторские данные, включая `baseSchedule`. */
-  npcContent: InitialNpcMap;
+  npcContent: NpcDefinitionMap;
 
   nodesById: WorldNodesById;
   templates: PoiTemplateMap;
@@ -41,7 +41,7 @@ export interface NpcScheduleInput {
 
 interface OpenWorkplace {
   poiId: PoiId;
-  workSlots: readonly InitialNpcSlot[];
+  workSlots: readonly NpcSlotDefinition[];
 }
 
 /**

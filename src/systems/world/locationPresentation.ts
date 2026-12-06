@@ -1,4 +1,4 @@
-import { INITIAL_FRAMES } from '@/data/initial/frames';
+import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import textData from '@/locales/en';
 import type { StoreState } from '@/state/useGameState';
@@ -24,7 +24,7 @@ export const POI_ENTRY_BLOCK_LABELS: Readonly<Record<PoiEntryBlockReason, string
 /** One title rule for the HUD, navigation and interaction panel. */
 export function resolvePoiDisplayName(templateId: string): string {
   return resolveText(
-    INITIAL_FRAMES[templateId]?.title ??
+    FRAME_DEFINITIONS[templateId]?.title ??
       textData.poi[templateId as keyof typeof textData.poi]?.name ??
       templateId,
   );

@@ -2,7 +2,7 @@ import type { ActionAvailability } from '@/systems/interaction/actionAvailabilit
 import { t } from '@/systems/text/i18n';
 import { describeCostShortage, describeRequirement } from '@/systems/text/interactionText';
 import { resolveText } from '@/systems/text/resolveText';
-import type { ActionCategory, InitialAction } from '@/types/action.types';
+import type { ActionCategory, ActionDefinition } from '@/types/action.types';
 import type { ActionId } from '@/types/ids.types';
 
 export interface UiAction {
@@ -18,7 +18,7 @@ export interface UiAction {
 /** Форматирует готовую оценку Action, не повторяя проверки и вычисление стоимости. */
 export function resolveActionPresentation(
   actionId: ActionId,
-  action: InitialAction,
+  action: ActionDefinition,
   availability: ActionAvailability,
   categoryOverride?: ActionCategory,
 ): UiAction {

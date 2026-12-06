@@ -1,13 +1,13 @@
-import { INITIAL_ACTIONS } from '@/data/initial/actions';
-import { INITIAL_FRAMES } from '@/data/initial/frames';
-import { INITIAL_NPCS } from '@/data/initial/npcs';
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
+import { FRAME_DEFINITIONS } from '@/data/initial/frames';
+import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import type { StoreState } from '@/state/useGameState';
 import type { Rng } from '@/systems/rolls/rng';
 import { defaultRng } from '@/systems/rolls/rng';
 import type { ActionId, PoiId, SlotId } from '@/types/ids.types';
 import { isNpcContext } from '@/types/interactionRuntime.types';
-import type { InitialNpcSlot } from '@/types/poiContent.types';
+import type { NpcSlotDefinition } from '@/types/poiContent.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 import { buildActionContext } from './actionContext';
@@ -33,14 +33,14 @@ export interface ActionSources {
 const EMPTY_SOURCES: ActionSources = { frame: [], poi: [], slot: [], personal: [], quest: [] };
 
 /** Все slots шаблона POI в порядке групп одним списком. */
-export function listSlotDefinitions(state: StoreState, poiId: PoiId): InitialNpcSlot[] {
+export function listSlotDefinitions(state: StoreState, poiId: PoiId): NpcSlotDefinition[] {
   // Callers получают poiId из interaction или runtime-placement существующего NPC.
   const poi = state.poiSlice.pois[poiId] as NonCellPoiNode;
 
   return Object.values(POI_TEMPLATES[poi.templateId].npcSlots ?? {}).flat();
 }
 
-export function listCurrentSlotDefinitions(state: StoreState): InitialNpcSlot[] {
+export function listCurrentSlotDefinitions(state: StoreState): NpcSlotDefinition[] {
   // Вызывается только при отображении существующего interaction.
   const interaction = state.interactionSlice.currentInteraction!;
   return listSlotDefinitions(state, interaction.poiId);
@@ -50,12 +50,12 @@ export function findSlotDefinition(
   state: StoreState,
   poiId: PoiId,
   slotId: SlotId,
-): InitialNpcSlot | undefined {
+): NpcSlotDefinition | undefined {
   return listSlotDefinitions(state, poiId).find((slot) => slot.id === slotId);
 }
 
 /** Definition slot текущего NPC-разговора. */
-export function findCurrentSlotDefinition(state: StoreState): InitialNpcSlot {
+export function findCurrentSlotDefinition(state: StoreState): NpcSlotDefinition {
   // startNpcConversation устанавливает slotId из портрета существующего slot.
   const interaction = state.interactionSlice.currentInteraction!;
   return findSlotDefinition(state, interaction.poiId, interaction.slotId as SlotId)!;
@@ -66,7 +66,7 @@ export function listCurrentActionSources(state: StoreState): ActionSources {
   const interaction = state.interactionSlice.currentInteraction!;
   const poi = state.poiSlice.pois[interaction.poiId] as NonCellPoiNode;
 
-  const frame = INITIAL_FRAMES[interaction.activeFrameId].actionIds ?? [];
+  const frame = FRAME_DEFINITIONS[interaction.activeFrameId].actionIds ?? [];
 
   // Внутренний Frame показывает только собственные Actions.
   if (interaction.activeFrameId !== resolveCurrentRootFrameId(state)) {
@@ -78,7 +78,7 @@ export function listCurrentActionSources(state: StoreState): ActionSources {
       frame,
       poi: [],
       slot: findCurrentSlotDefinition(state).actionIds ?? [],
-      personal: INITIAL_NPCS[interaction.npcId].actionIds ?? [],
+      personal: NPC_DEFINITIONS[interaction.npcId].actionIds ?? [],
       quest: state.questSlice.questActionIdsByTarget[interaction.npcId] ?? [],
     };
   }
@@ -105,7 +105,7 @@ export function rollVisibleAppearanceChances(state: StoreState, rng: Rng = defau
   const actionContext = buildActionContext(state);
   const sources = listCurrentActionSources(state);
   for (const actionId of Object.values(sources).flat()) {
-    const action = INITIAL_ACTIONS[actionId];
+    const action = ACTION_DEFINITIONS[actionId];
     if (action.appearanceChance === undefined) continue;
 
     // Пока условия не выполнены, броска нет.

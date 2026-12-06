@@ -4,6 +4,16 @@ import { RESERVED_FRAME_NAMES } from '@/types/frame.types';
 import type { FrameId } from '@/types/ids.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
+export function isInnerFrameId(frameId: FrameId): boolean {
+  return frameId.includes(':');
+}
+
+export function assertInnerFrameId(frameId: FrameId): void {
+  if (!isInnerFrameId(frameId)) {
+    throw new Error(`Переход frame не может открыть корневой Frame "${frameId}"`);
+  }
+}
+
 export function isContextExitFrame(frameId: FrameId): boolean {
   return (
     frameId === CONTEXT_EXIT_FRAMES.poiClosed ||

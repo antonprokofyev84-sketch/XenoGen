@@ -2,16 +2,16 @@ import type { MainStatKey, SkillKey } from './character.types';
 import type { LocalizedText } from './common.types';
 import type { ActionCondition, QuestVarValue } from './condition.types';
 import type { Effect } from './gameEffect.types';
-import type { FrameId, ItemId, NpcId, PoiId, QuestId, SlotId } from './ids.types';
+import type { ActionId, FrameId, ItemId, NpcId, PoiId, QuestId, SlotId } from './ids.types';
 import type { NarrativeBlock } from './narrativeBlock.types';
 import type { ResolvedRegionLevels } from './region.types';
 
 /**
  * Контракт авторских Actions.
  *
- * Action описывает выбор игрока и его результат. Initial Action не содержит
- * счётчиков выполнений, сохранённых бросков, текущего Frame или NPC: всё это
- * принадлежит runtime-памяти. Функции Action не мутируют store.
+ * Action описывает выбор игрока и его результат. Во время игры счётчики выполнений
+ * и сохранённые броски хранятся отдельно в runtime-памяти.
+ * Функции Action не мутируют store.
  */
 
 // ============================================================
@@ -147,7 +147,7 @@ export type ActionCheck = ActionCheckRule & {
 // Action
 // ============================================================
 
-export interface InitialActionBase {
+export interface ActionDefinitionBase {
   label: LocalizedText;
   category?: ActionCategory;
 
@@ -165,7 +165,7 @@ export interface InitialActionBase {
 }
 
 /** Action имеет либо прямой `result`, либо `check` с ветками, но не оба сразу. */
-export type InitialAction = InitialActionBase &
+export type ActionDefinition = ActionDefinitionBase &
   ({ result: ActionOutcome; check?: never } | { check: ActionCheck; result?: never });
 
-export type InitialActionMap = Record<string, InitialAction>;
+export type ActionDefinitionMap = Record<ActionId, ActionDefinition>;

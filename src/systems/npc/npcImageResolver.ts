@@ -1,4 +1,4 @@
-import { INITIAL_NPCS } from '@/data/initial/npcs';
+import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import { resolveCharacterSilhouette } from '@/systems/characters/characterImageFallback';
 import type { NpcId } from '@/types/ids.types';
 
@@ -35,7 +35,7 @@ function indexImagesByNpcId(images: Record<string, string>): Readonly<Record<str
 const imageByNpcId = indexImagesByNpcId(npcImages);
 
 export function resolveNpcSilhouette(npcId: NpcId): string {
-  return resolveCharacterSilhouette(INITIAL_NPCS[npcId]?.gender);
+  return resolveCharacterSilhouette(NPC_DEFINITIONS[npcId]?.gender);
 }
 
 /** Нет индивидуальной фигуры — показываем подходящий силуэт. */

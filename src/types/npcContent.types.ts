@@ -1,7 +1,7 @@
 import type { TimeOfDayId } from '@/constants';
 
 import type { CharacterGender } from './character.types';
-import type { ActionId, FactionId, InterceptorId } from './ids.types';
+import type { ActionId, FactionId, InterceptorId, NpcId } from './ids.types';
 
 /**
  * Контракт авторских NPC.
@@ -27,7 +27,7 @@ export type NpcBaseSchedule = Record<TimeOfDayId, NpcBaseScheduleState>;
 /** Фракция NPC вне сюжетных групп; её репутация к игроку не меняется. */
 export const INDEPENDENTS_FACTION_ID: FactionId = 'independents';
 
-export interface InitialNpc {
+export interface NpcDefinition {
   name: string;
   /** Пол NPC; также выбирает силуэт. Immutable, не копируется в runtime. */
   gender: CharacterGender;
@@ -38,10 +38,10 @@ export interface InitialNpc {
    */
   faction: FactionId;
 
-  /** Отношение к игроку. Отсутствие означает `0`; рабочий диапазон `-100..100`. */
+  /** Отношение к игроку в начале игры. По умолчанию `0`, диапазон `-100..100`. */
   affection?: number;
 
-  /** Отсутствие означает `0`. Заменяет отдельный флаг знакомства. */
+  /** Число встреч до начала игры. По умолчанию `0`. */
   timesMet?: number;
 
   baseSchedule: NpcBaseSchedule;
@@ -53,4 +53,4 @@ export interface InitialNpc {
   interceptorIds?: InterceptorId[];
 }
 
-export type InitialNpcMap = Record<string, InitialNpc>;
+export type NpcDefinitionMap = Record<NpcId, NpcDefinition>;

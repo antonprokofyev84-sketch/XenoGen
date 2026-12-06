@@ -46,7 +46,7 @@ Vite формирует URL с хешем и production base. `public/` подх
 `src/assets/characters/fallbacks/male-185-v2.png` и `female-170-v2.png` —
 обезличенные тёмные фигуры в простой одежде с мягким объёмом и тёплым контурным светом.
 Они изображают примерно 185 и 170 см в общем масштабе.
-`InitialNpc.gender` выбирает вариант. У legacy `Character` без gender используется мужской.
+`NpcDefinition.gender` выбирает вариант. У legacy `Character` без gender используется мужской.
 Resolver подставляет fallback при отсутствии фигуры; ошибка загрузки также переключает
 UI на него с защитой от повторного onError. Для отсутствующего портрета применяется иконка.
 

@@ -1,4 +1,4 @@
-import type { InitialInterceptorMap } from '@/types/interceptor.types';
+import type { InterceptorDefinitionMap } from '@/types/interceptor.types';
 
 import { FIXTURE_INTERCEPTORS } from './fixtures/interceptors.fixture';
 
@@ -8,4 +8,4 @@ import { FIXTURE_INTERCEPTORS } from './fixtures/interceptors.fixture';
  * Interceptors собираются отдельно от Actions и не появляются в списке кнопок.
  * System `forceExit` не является authored definition и в реестре отсутствует.
  */
-export const INITIAL_INTERCEPTORS: InitialInterceptorMap = { ...FIXTURE_INTERCEPTORS };
+export const INTERCEPTOR_DEFINITIONS: InterceptorDefinitionMap = { ...FIXTURE_INTERCEPTORS };

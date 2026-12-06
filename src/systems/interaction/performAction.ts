@@ -1,4 +1,4 @@
-import { INITIAL_ACTIONS } from '@/data/initial/actions';
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import { worldDraft } from '@/state/gameSlices/world';
 import type { StoreState } from '@/state/useGameState';
 import { applyCurrentInteractionEffects } from '@/systems/effects/applyEffects';
@@ -7,7 +7,8 @@ import { defaultRng } from '@/systems/rolls/rng';
 import type { ActionOutcome, ActionResult } from '@/types/action.types';
 
 import { buildActionContext } from './actionContext';
-import { canAffordCost, payResolvedCost, resolveActionCost } from './actionCosts';
+import type { ResolvedActionCost } from './actionCosts';
+import { payResolvedCost } from './actionCosts';
 import { countExecution } from './dailyMemory';
 import { executePendingTransition } from './executeTransition';
 import {
@@ -23,30 +24,25 @@ import { runCheck, selectOutcome } from './outcomes';
  *
  * Порядок зафиксирован контрактом:
  *
- * 1. разрешить динамическую стоимость **один раз**, списать аванс и засчитать
- *    начатую попытку;
+ * 1. списать проверенную командой стоимость и засчитать начатую попытку;
  * 2. выполнить `check` и выбрать результат;
  * 3. применить `effects` и собрать текущую порцию narrative **исходного** контекста;
  * 4. провести cost.time и мировые последствия;
  * 5. исполнить transition сразу либо после подтверждения текста результата.
  *
  * Эффекты самого Action завершаются до общих последствий перемещения и
- * изменения времени. Повторной проверки видимости и `requirements` здесь нет:
- * недоступный Action уже был disabled.
+ * изменения времени. Команда до вызова проверяет доступность Action.
  */
 
-export function performAction(state: StoreState, actionId: string, rng: Rng = defaultRng): void {
-  // ActionList отправляет команду из Actions текущего interaction; без него экран не показан.
+export function performAction(
+  state: StoreState,
+  actionId: string,
+  cost: ResolvedActionCost,
+  rng: Rng = defaultRng,
+): void {
+  // Публичная команда уже проверила, что текущий interaction принимает этот Action.
   const interaction = state.interactionSlice.currentInteraction!;
-  const action = INITIAL_ACTIONS[actionId];
-
-  // 1. Стоимость разрешается один раз и дальше используется как есть.
-  const cost = resolveActionCost(action.cost, buildActionContext(state));
-
-  if (!canAffordCost(state, cost)) {
-    console.warn(`performAction: недостаточно ресурсов для "${actionId}"`);
-    return;
-  }
+  const action = ACTION_DEFINITIONS[actionId];
 
   payResolvedCost(state, cost);
   countExecution(state, 'actions', actionId, action.executionLimit);

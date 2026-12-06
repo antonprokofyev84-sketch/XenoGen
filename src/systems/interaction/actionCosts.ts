@@ -55,11 +55,6 @@ export function resolveActionCost(
   };
 }
 
-/** Время здесь не проверяется: оно всегда доступно и списывается позже. */
-export function canAffordCost(state: StoreState, cost: ResolvedActionCost): boolean {
-  return resolveCostShortages(state, cost).length === 0;
-}
-
 export type CostShortage =
   | { type: 'money' | 'stamina'; available: number; required: number }
   | { type: 'item'; itemId: string; available: number; required: number };

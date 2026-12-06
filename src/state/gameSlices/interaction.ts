@@ -1,6 +1,14 @@
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import type { StoreState } from '@/state/useGameState';
-import { isContextExitFrame } from '@/systems/interaction/frameIds';
-import { endNpcConversation, startNpcConversation } from '@/systems/interaction/interactionState';
+import { resolveActionAvailability } from '@/systems/interaction/actionAvailability';
+import { buildActionContext } from '@/systems/interaction/actionContext';
+import { listCurrentActionSources } from '@/systems/interaction/actionSources';
+import {
+  endNpcConversation,
+  getInteractionForPlayerChoice,
+  isAtRoot,
+  startNpcConversation,
+} from '@/systems/interaction/interactionState';
 import { continueInteraction, performAction } from '@/systems/interaction/performAction';
 import { resolveInteractionPresentation } from '@/systems/interaction/presentation';
 import { resolveInteractionOptions } from '@/systems/interaction/resolveOptions';
@@ -12,8 +20,10 @@ import type {
   ExecutionTotalsBySubject,
   InteractionLogEntry,
 } from '@/types/interactionRuntime.types';
+import { isNpcContext } from '@/types/interactionRuntime.types';
 
 import type { GameSlice } from '../types';
+import { occupancySelectors } from './occupancy';
 
 /**
  * Состояние взаимодействия.
@@ -44,7 +54,7 @@ export interface InteractionSlice {
     endNpcConversation: () => void;
     performAction: (actionId: string) => void;
     continueInteraction: () => void;
-    setTrading: (isTrading: boolean) => void;
+    closeTrade: () => void;
     /** Торговля сохранена как есть до утверждения её собственного `scope`. */
     resolveTradeOffer: (satisfaction: number, tradeValue: number, attempts: number) => boolean;
   };
@@ -118,23 +128,36 @@ export const createInteractionSlice: GameSlice<InteractionSlice> = (set) => ({
   actions: {
     startNpcConversation: (slotId, npcId) =>
       set((state) => {
-        // Команда доступна только из Actions существующего interaction.
-        const interaction = state.interactionSlice.currentInteraction!;
-        if (isContextExitFrame(interaction.activeFrameId)) return;
+        const interaction = getInteractionForPlayerChoice(state);
+        if (!interaction || !isAtRoot(state)) return;
+        const occupant = occupancySelectors.selectSlotOccupant(interaction.poiId, slotId)(state);
+        if (occupant === undefined || occupant !== npcId) return;
         startNpcConversation(state, slotId, npcId);
       }),
 
     endNpcConversation: () =>
       set((state) => {
-        // Команда доступна только внутри текущего NPC-разговора.
-        const interaction = state.interactionSlice.currentInteraction!;
-        if (isContextExitFrame(interaction.activeFrameId)) return;
+        const interaction = getInteractionForPlayerChoice(state);
+        if (!interaction || !isNpcContext(interaction) || !isAtRoot(state)) return;
         endNpcConversation(state);
       }),
 
     performAction: (actionId) =>
       set((state) => {
-        performAction(state, actionId);
+        if (!getInteractionForPlayerChoice(state)) return;
+        const sources = listCurrentActionSources(state);
+        if (!Object.values(sources).some((ids) => ids.includes(actionId))) return;
+
+        const action = ACTION_DEFINITIONS[actionId];
+        const availability = resolveActionAvailability(
+          state,
+          actionId,
+          action,
+          buildActionContext(state),
+        );
+        if (!availability || availability.isDisabled) return;
+
+        performAction(state, actionId, availability.cost);
       }),
 
     continueInteraction: () =>
@@ -146,15 +169,16 @@ export const createInteractionSlice: GameSlice<InteractionSlice> = (set) => ({
         continueInteraction(state);
       }),
 
-    setTrading: (isTrading) =>
+    closeTrade: () =>
       set((state) => {
-        state.interactionSlice.isTrading = isTrading;
+        state.interactionSlice.isTrading = false;
       }),
 
     resolveTradeOffer: (satisfaction, tradeValue, attempts) => {
       let isAccepted = false;
 
       set((state) => {
+        if (!state.interactionSlice.isTrading) return;
         isAccepted = resolveTradeOffer(state, { satisfaction, tradeValue, attempts });
       });
 

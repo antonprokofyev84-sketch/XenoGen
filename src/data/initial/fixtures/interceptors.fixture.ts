@@ -1,4 +1,4 @@
-import type { InitialInterceptorMap } from '@/types/interceptor.types';
+import type { InterceptorDefinitionMap } from '@/types/interceptor.types';
 
 /**
  * Технические фикстуры Interceptors.
@@ -9,7 +9,7 @@ import type { InitialInterceptorMap } from '@/types/interceptor.types';
  * System `forceExit` сюда не входит: он не является authored definition и в
  * реестре отсутствует. Его Frame задан как `fixtureHub/keeper:forceExit`.
  */
-export const FIXTURE_INTERCEPTORS: InitialInterceptorMap = {
+export const FIXTURE_INTERCEPTORS: InterceptorDefinitionMap = {
   /**
    * silent-событие: применяет эффект и сразу продолжает очередь.
    * Высокий приоритет — выполняется первым.

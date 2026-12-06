@@ -106,7 +106,7 @@ export const TradeModal = () => {
 
   // --- Store selectors ---
   const interaction = useGameState((s) => s.interactionSlice.currentInteraction);
-  const setTrading = useGameState((s) => s.interactionSlice.actions.setTrading);
+  const closeTrade = useGameState((s) => s.interactionSlice.actions.closeTrade);
   const resolveTradeOffer = useGameState((s) => s.interactionSlice.actions.resolveTradeOffer);
   const effectiveRelation = useGameState((s) => resolveCurrentNpcEffectiveRelation(s) ?? 0);
   const tension = useGameState((s) => readCurrentInteractionTension(s) ?? 0);
@@ -122,8 +122,6 @@ export const TradeModal = () => {
   const addItemsAction = useGameState((s) => s.inventory.actions.addItems);
   const removeItemsAction = useGameState((s) => s.inventory.actions.removeItems);
   const modifyMoneyAction = useGameState((s) => s.inventory.actions.modifyMoney);
-
-  const closeTrade = useCallback(() => setTrading(false), [setTrading]);
 
   const buyMultiplier = getBuyMultiplier(effectiveRelation, tension);
   const sellMultiplier = getSellMultiplier(effectiveRelation, tension);

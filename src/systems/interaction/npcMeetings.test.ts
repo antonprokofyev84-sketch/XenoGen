@@ -66,11 +66,20 @@ describe('NPC meetings at interaction boundaries', () => {
     expect(keeper().timesMet).toBe(2);
   });
 
-  it('counts a meeting when leaving the POI through the world command', () => {
+  it('allows public travel only after the player ends the conversation', () => {
     enterKeeper();
+    const conversation = getState();
+    getState().world.actions.travelToPoi('0-0');
+    expect(getState()).toBe(conversation);
+
+    getState().interactionSlice.actions.endNpcConversation();
     getState().world.actions.travelToPoi('0-0');
     expect(keeper().timesMet).toBe(1);
     expect(getState().interactionSlice.currentInteraction).toBeNull();
+
+    const map = getState();
+    map.world.actions.travelToPoi('fixtureOpenSite');
+    expect(getState()).toBe(map);
   });
 
   it('counts the NPC being left when switching directly to another occupied slot', () => {

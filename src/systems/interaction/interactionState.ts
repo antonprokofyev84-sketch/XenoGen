@@ -1,7 +1,7 @@
-import { INITIAL_FRAMES } from '@/data/initial/frames';
+import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import { CONTEXT_EXIT_FRAMES } from '@/data/initial/interactionExits';
-import { INITIAL_INTERCEPTORS } from '@/data/initial/interceptors';
-import { INITIAL_NPCS } from '@/data/initial/npcs';
+import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
+import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { npcDraft } from '@/state/gameSlices/npc';
 import type { StoreState } from '@/state/useGameState';
@@ -12,7 +12,7 @@ import { isPoiOpenAt } from '@/systems/world/poiSchedule';
 import type { FrameId, InterceptorId, NpcId, SlotId } from '@/types/ids.types';
 import type { CurrentInteraction } from '@/types/interactionRuntime.types';
 import { isNpcContext } from '@/types/interactionRuntime.types';
-import type { InitialInterceptor, InterceptorResult } from '@/types/interceptor.types';
+import type { InterceptorDefinition, InterceptorResult } from '@/types/interceptor.types';
 import { DEFAULT_INTERCEPTOR_PRIORITY } from '@/types/interceptor.types';
 import type { NarrativeBlock } from '@/types/narrativeBlock.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
@@ -30,7 +30,9 @@ import {
   resolveAppearance,
 } from './dailyMemory';
 import {
+  assertInnerFrameId,
   isContextExitFrame,
+  isInnerFrameId,
   resolveCurrentForceExitFrameId,
   resolveCurrentRootFrameId,
 } from './frameIds';
@@ -63,18 +65,11 @@ export function appendNarrative(
   interaction.currentEntry.blocks.push(...resolved);
 }
 
-/**
- * Открывает Frame: меняет активный ID, наследует или заменяет фон и
- * добавляет narrative в текущую порцию текста.
- */
-export function openFrame(
-  state: StoreState,
-  frameId: FrameId,
-  options: { readNarrative?: boolean } = {},
-): void {
+/** Вступление root добавляется после входной очереди POI или NPC. */
+export function openFrame(state: StoreState, frameId: FrameId): void {
   // Arrival создал interaction; все последующие Frames открываются внутри него.
   const interaction = state.interactionSlice.currentInteraction!;
-  const frame = INITIAL_FRAMES[frameId];
+  const frame = FRAME_DEFINITIONS[frameId];
 
   interaction.activeFrameId = frameId;
 
@@ -83,13 +78,24 @@ export function openFrame(
     interaction.currentBackground = frame.background;
   }
 
-  if (options.readNarrative !== false) appendNarrative(state, frame.narrative);
+  if (isInnerFrameId(frameId)) {
+    appendNarrative(state, frame.narrative);
+  }
 }
 
-function isAtRoot(state: StoreState): boolean {
+export function isAtRoot(state: StoreState): boolean {
   // Вызывающий сценарий уже установил или проверил текущий interaction.
   const interaction = state.interactionSlice.currentInteraction!;
   return interaction.activeFrameId === resolveCurrentRootFrameId(state);
+}
+
+/** Контекст, из которого игрок сейчас может выбрать новый вариант. */
+export function getInteractionForPlayerChoice(state: StoreState): CurrentInteraction | null {
+  const { currentInteraction, pendingTransition, isTrading } = state.interactionSlice;
+  if (!currentInteraction || currentInteraction.currentEntry || pendingTransition || isTrading) {
+    return null;
+  }
+  return currentInteraction;
 }
 
 /** Обязательный выход из текущего состояния interaction. Состояние не меняет. */
@@ -116,18 +122,12 @@ function resolveInteractionExitFrame(state: StoreState): FrameId | undefined {
   return undefined;
 }
 
-/** Возврат в root проверяет расписания до его текста и входной очереди. */
-export function openRootFrame(state: StoreState, options: { readNarrative?: boolean } = {}): void {
-  const rootFrameId = resolveCurrentRootFrameId(state);
-  openFrame(state, rootFrameId, { readNarrative: false });
+/** При открытии root недоступный контекст показывает системный Frame выхода. */
+export function openRootFrame(state: StoreState): void {
+  openFrame(state, resolveCurrentRootFrameId(state));
   const exitFrameId = resolveInteractionExitFrame(state);
   if (exitFrameId !== undefined) {
     openFrame(state, exitFrameId);
-    return;
-  }
-
-  if (options.readNarrative !== false) {
-    appendNarrative(state, INITIAL_FRAMES[rootFrameId].narrative);
   }
 }
 
@@ -151,7 +151,7 @@ function listInterceptorIds(state: StoreState): InterceptorId[] {
 
   return [
     ...(slot.interceptorIds ?? []),
-    ...(INITIAL_NPCS[interaction.npcId].interceptorIds ?? []),
+    ...(NPC_DEFINITIONS[interaction.npcId].interceptorIds ?? []),
     ...(state.questSlice.questInterceptorIdsByTarget[interaction.npcId] ?? []),
   ];
 }
@@ -177,7 +177,7 @@ function collectInterceptorQueue(state: StoreState, rng: Rng): void {
   const candidates: { interceptorId: InterceptorId; priority: number }[] = [];
 
   for (const interceptorId of listInterceptorIds(state)) {
-    const interceptor = INITIAL_INTERCEPTORS[interceptorId];
+    const interceptor = INTERCEPTOR_DEFINITIONS[interceptorId];
 
     if (isExecutionLimitReached(state, 'interceptors', interceptorId, interceptor.executionLimit)) {
       continue;
@@ -261,19 +261,15 @@ function applyInterceptorResult(state: StoreState, result: InterceptorResult, rn
 
   if (!result.transition) return false;
 
-  const rootFrameId = resolveCurrentRootFrameId(state);
-  if (result.transition.frameId === rootFrameId) {
-    openRootFrame(state);
-  } else {
-    openFrame(state, result.transition.frameId);
-  }
+  assertInnerFrameId(result.transition.frameId);
+  openFrame(state, result.transition.frameId);
   return true;
 }
 
 function executeInterceptor(
   state: StoreState,
   interceptorId: InterceptorId,
-  interceptor: InitialInterceptor,
+  interceptor: InterceptorDefinition,
   rng: Rng,
 ): boolean {
   // processPendingEvents исполняет Interceptor из очереди существующего interaction.
@@ -311,7 +307,7 @@ function processPendingEvents(state: StoreState, rng: Rng): void {
       return;
     }
 
-    const interceptor = INITIAL_INTERCEPTORS[event.interceptorId];
+    const interceptor = INTERCEPTOR_DEFINITIONS[event.interceptorId];
 
     const actionContext = buildActionContext(state);
     if (!evaluateConditions(state, interceptor.conditions, actionContext)) continue;
@@ -329,7 +325,7 @@ function processPendingEvents(state: StoreState, rng: Rng): void {
 function executeForceExit(state: StoreState): void {
   const forceExitFrameId = resolveCurrentForceExitFrameId(state);
 
-  if (INITIAL_FRAMES[forceExitFrameId]) {
+  if (FRAME_DEFINITIONS[forceExitFrameId]) {
     openFrame(state, forceExitFrameId);
     return;
   }
@@ -367,13 +363,13 @@ export function startPoiInteraction(state: StoreState, rng: Rng = defaultRng): v
   state.interactionSlice.currentInteraction = interaction;
   state.interactionSlice.isTrading = false;
 
-  openRootFrame(state, { readNarrative: false });
+  openRootFrame(state);
   if (!isAtRoot(state)) return;
 
   collectInterceptorQueue(state, rng);
   processPendingEvents(state, rng);
   if (interaction.activeFrameId === rootFrameId) {
-    appendNarrative(state, INITIAL_FRAMES[rootFrameId].narrative);
+    appendNarrative(state, FRAME_DEFINITIONS[rootFrameId].narrative);
   }
   rollVisibleAppearanceChances(state, rng);
 }
@@ -399,7 +395,7 @@ export function startNpcConversation(
   state.interactionSlice.isTrading = false;
 
   const rootFrameId = resolveCurrentRootFrameId(state);
-  openRootFrame(state, { readNarrative: false });
+  openRootFrame(state);
   if (!isAtRoot(state)) return;
 
   ensureCurrentNpcDailyTension(state, rng);
@@ -407,7 +403,7 @@ export function startNpcConversation(
   scheduleForceExitIfTense(state, rng);
   processPendingEvents(state, rng);
   if (interaction.activeFrameId === rootFrameId) {
-    appendNarrative(state, INITIAL_FRAMES[rootFrameId].narrative);
+    appendNarrative(state, FRAME_DEFINITIONS[rootFrameId].narrative);
   }
   rollVisibleAppearanceChances(state, rng);
 }

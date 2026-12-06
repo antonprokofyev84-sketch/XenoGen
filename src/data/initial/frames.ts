@@ -1,4 +1,4 @@
-import type { InitialFrameMap } from '@/types/frame.types';
+import type { FrameDefinitionMap } from '@/types/frame.types';
 
 import { FIXTURE_FRAMES } from './fixtures/frames.fixture';
 import { CONTEXT_EXIT_FRAME_DEFINITIONS } from './interactionExits';
@@ -18,7 +18,7 @@ import { CONTEXT_EXIT_FRAME_DEFINITIONS } from './interactionExits';
  * другой Frame = contextId:framePath
  * ```
  */
-export const INITIAL_FRAMES: InitialFrameMap = {
+export const FRAME_DEFINITIONS: FrameDefinitionMap = {
   ...FIXTURE_FRAMES,
   ...CONTEXT_EXIT_FRAME_DEFINITIONS,
 };

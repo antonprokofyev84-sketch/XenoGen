@@ -1,7 +1,7 @@
 import type { ActionCheckRule, ActionNumber, ExecutionLimit } from './action.types';
 import type { ActionCondition } from './condition.types';
 import type { Effect } from './gameEffect.types';
-import type { FrameId } from './ids.types';
+import type { FrameId, InterceptorId } from './ids.types';
 import type { NarrativeBlock } from './narrativeBlock.types';
 
 /**
@@ -44,7 +44,7 @@ export type InterceptorCheck = ActionCheckRule & {
 /** Приоритет по умолчанию, если `priority` не задан. */
 export const DEFAULT_INTERCEPTOR_PRIORITY = 100;
 
-export interface InitialInterceptorBase {
+export interface InterceptorDefinitionBase {
   /**
    * Определяет участие Interceptor в текущем входе. Если хотя бы одно условие
    * не выполнено, он не включается в снимок очереди.
@@ -61,7 +61,7 @@ export interface InitialInterceptorBase {
 }
 
 /** Interceptor содержит либо прямой `result`, либо `check` с ветками. */
-export type InitialInterceptor = InitialInterceptorBase &
+export type InterceptorDefinition = InterceptorDefinitionBase &
   ({ result: InterceptorResult; check?: never } | { check: InterceptorCheck; result?: never });
 
-export type InitialInterceptorMap = Record<string, InitialInterceptor>;
+export type InterceptorDefinitionMap = Record<InterceptorId, InterceptorDefinition>;

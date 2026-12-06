@@ -1,5 +1,5 @@
 import tavernBackground from '@/assets/backgrounds/poi-demo/tavern.png';
-import type { InitialFrameMap } from '@/types/frame.types';
+import type { FrameDefinitionMap } from '@/types/frame.types';
 
 /**
  * Технические фикстуры Frames.
@@ -12,7 +12,7 @@ import type { InitialFrameMap } from '@/types/frame.types';
  * Таверна — техническая визуальная демонстрация POI UI. Background подключён
  * статическим import; это не утверждённый production-сюжет или баланс.
  */
-export const FIXTURE_FRAMES: InitialFrameMap = {
+export const FIXTURE_FRAMES: FrameDefinitionMap = {
   // ------------------------------------------------------------
   // POI root и внутренние Frames
   // ------------------------------------------------------------

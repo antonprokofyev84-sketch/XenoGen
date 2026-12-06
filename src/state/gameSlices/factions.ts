@@ -19,7 +19,7 @@ const calculateStatus = (factionId: string, reputation: number): FactionStatus =
 export interface FactionsSlice {
   reputationById: Record<string, number>;
   actions: {
-    initializeFactions: (initialData: Record<string, number>) => void;
+    initializeFactions: (reputationById: Record<string, number>) => void;
     changeReputation: (factionId: string, delta: number) => void;
   };
 }
@@ -34,8 +34,11 @@ const changeReputationDraft = (state: StoreState, factionId: string, delta: numb
   return { type: 'modifyReputation', factionId, delta } as const;
 };
 
-const initializeFactionsDraft = (state: StoreState, initialData: Record<string, number>): void => {
-  state.factions.reputationById = initialData;
+const initializeFactionsDraft = (
+  state: StoreState,
+  reputationById: Record<string, number>,
+): void => {
+  state.factions.reputationById = reputationById;
 };
 
 export const factionsDraft = {
@@ -68,9 +71,9 @@ export const createFactionsSlice: GameSlice<FactionsSlice> = (set) => ({
     mutants: -50,
   },
   actions: {
-    initializeFactions: (initialData: Record<string, number>) =>
+    initializeFactions: (reputationById: Record<string, number>) =>
       set((state) => {
-        initializeFactionsDraft(state, initialData);
+        initializeFactionsDraft(state, reputationById);
       }),
     changeReputation: (factionId, delta) =>
       set((state) => {

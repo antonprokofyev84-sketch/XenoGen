@@ -1,4 +1,4 @@
-import type { InitialQuestMap } from '@/types/questContent.types';
+import type { QuestDefinitionMap } from '@/types/questContent.types';
 
 /**
  * Технические фикстуры квестов.
@@ -9,7 +9,7 @@ import type { InitialQuestMap } from '@/types/questContent.types';
  *
  * Тексты нейтральные и не задают production-нарратив.
  */
-export const FIXTURE_QUESTS: InitialQuestMap = {
+export const FIXTURE_QUESTS: QuestDefinitionMap = {
   fixtureQuest: {
     name: 'A small errand',
     description: 'Complete an errand for the keeper.',

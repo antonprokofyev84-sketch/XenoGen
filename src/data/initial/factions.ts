@@ -1,6 +1,6 @@
-import type {} from '@/types/factions.types';
+import type { FactionId } from '@/types/ids.types';
 
-export const INITIAL_FACTIONS: Record<string, number> = {
+export const INITIAL_FACTION_REPUTATION: Record<FactionId, number> = {
   scavengers: -10,
   mercenarys: -10,
   raiders: -50,

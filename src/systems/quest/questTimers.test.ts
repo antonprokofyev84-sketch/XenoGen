@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { INITIAL_QUESTS } from '@/data/initial/quests';
+import { QUEST_DEFINITIONS } from '@/data/initial/quests';
 import { useGameState } from '@/state/useGameState';
 import type { Effect, SetQuestStageEffect } from '@/types/gameEffect.types';
-import type { InitialQuest, QuestTimeLimit } from '@/types/questContent.types';
+import type { QuestDefinition, QuestTimeLimit } from '@/types/questContent.types';
 
 import { EXPIRED_TIMER_JOURNAL_ENTRY } from './questTimers';
 
@@ -22,8 +22,8 @@ const oneDay = (...onExpire: Effect[]): QuestTimeLimit => ({
   onExpire,
 });
 
-function startDelivery(stages: InitialQuest['stages'], timeLimit: QuestTimeLimit) {
-  INITIAL_QUESTS[questId] = {
+function startDelivery(stages: QuestDefinition['stages'], timeLimit: QuestTimeLimit) {
+  QUEST_DEFINITIONS[questId] = {
     name: 'Timed delivery',
     description: 'Deliver the parcel.',
     stages: { initialStage: { timeLimit: oneDay(setStage('deliver')) }, ...stages },
@@ -38,8 +38,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete INITIAL_QUESTS[questId];
-  delete INITIAL_QUESTS.courierOffer;
+  delete QUEST_DEFINITIONS[questId];
+  delete QUEST_DEFINITIONS.courierOffer;
 });
 
 describe('Quest timers at the day boundary', () => {
@@ -104,7 +104,7 @@ describe('Quest timers at the day boundary', () => {
   });
 
   it('discards an expired stage if another quest replaces it before its turn', () => {
-    INITIAL_QUESTS.courierOffer = {
+    QUEST_DEFINITIONS.courierOffer = {
       name: 'Courier offer',
       description: 'Offer a different job.',
       stages: { initialStage: { timeLimit: oneDay(setStage('report')) } },

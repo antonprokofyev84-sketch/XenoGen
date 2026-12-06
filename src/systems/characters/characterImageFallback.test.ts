@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createInitialDataBundle } from '@/data/initial/bundle';
-import { INITIAL_NPCS } from '@/data/initial/npcs';
+import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import { resolveNpcImage, resolveNpcSilhouette } from '@/systems/npc/npcImageResolver';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
-import type { InitialNpc } from '@/types/npcContent.types';
+import type { NpcDefinition } from '@/types/npcContent.types';
 
 import { resolveCharacterSilhouette } from './characterImageFallback';
 
 const fallbackNpcId = 'silhouetteTestNpc';
 afterEach(() => {
-  delete INITIAL_NPCS[fallbackNpcId];
+  delete NPC_DEFINITIONS[fallbackNpcId];
 });
 
 describe('character silhouette fallback', () => {
@@ -24,7 +24,7 @@ describe('character silhouette fallback', () => {
   });
 
   it('uses authored NPC gender when there is no individual image', () => {
-    INITIAL_NPCS[fallbackNpcId] = { ...INITIAL_NPCS.fixtureKeeper, gender: 'female' };
+    NPC_DEFINITIONS[fallbackNpcId] = { ...NPC_DEFINITIONS.fixtureKeeper, gender: 'female' };
     expect(resolveNpcImage(fallbackNpcId)).toBe(resolveCharacterSilhouette('female'));
   });
 
@@ -37,14 +37,14 @@ describe('character silhouette fallback', () => {
     (gender) => {
       const bundle = createInitialDataBundle();
       const invalidNpc = {
-        ...INITIAL_NPCS.fixtureKeeper,
-        gender: gender as unknown as InitialNpc['gender'],
+        ...NPC_DEFINITIONS.fixtureKeeper,
+        gender: gender as unknown as NpcDefinition['gender'],
       };
       const issues = validateInitialData({
         ...bundle,
         npcs: { ...bundle.npcs, invalidGenderNpc: invalidNpc },
       });
-      expect(issues.some((issue) => issue.path === 'INITIAL_NPCS.invalidGenderNpc.gender')).toBe(
+      expect(issues.some((issue) => issue.path === 'NPC_DEFINITIONS.invalidGenderNpc.gender')).toBe(
         true,
       );
     },

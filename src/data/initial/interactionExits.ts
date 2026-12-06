@@ -1,6 +1,6 @@
 import { t } from '@/systems/text/i18n';
-import type { InitialActionMap } from '@/types/action.types';
-import type { InitialFrameMap } from '@/types/frame.types';
+import type { ActionDefinitionMap } from '@/types/action.types';
+import type { FrameDefinitionMap } from '@/types/frame.types';
 
 export const CONTEXT_EXIT_FRAMES = {
   poiClosed: 'system:poiClosed',
@@ -8,7 +8,7 @@ export const CONTEXT_EXIT_FRAMES = {
   poiPendingRemoval: 'system:poiPendingRemoval',
 } as const;
 
-export const CONTEXT_EXIT_ACTIONS: InitialActionMap = {
+export const CONTEXT_EXIT_ACTIONS: ActionDefinitionMap = {
   'system:leavePoi': {
     label: t('interactionUi.leave'),
     result: { transition: { type: 'parentPoi' } },
@@ -19,7 +19,7 @@ export const CONTEXT_EXIT_ACTIONS: InitialActionMap = {
   },
 };
 
-export const CONTEXT_EXIT_FRAME_DEFINITIONS: InitialFrameMap = {
+export const CONTEXT_EXIT_FRAME_DEFINITIONS: FrameDefinitionMap = {
   [CONTEXT_EXIT_FRAMES.poiClosed]: {
     npcDisplay: 'none',
     narrative: [t('interactionUi.poiClosed')],

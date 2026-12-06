@@ -15,7 +15,7 @@ Action задаёт `label` и один из вариантов:
 Результат содержит `narrative`, `effects` и `transition`. Пустой результат `{}`
 допустим. `category` определяет иконку: `dialogue`, `quest`, `trade`, `rest`,
 `interaction`; default — `interaction`, квестовый источник получает `quest`.
-ID Action — ключ `INITIAL_ACTIONS`; один definition можно использовать в разных Frames.
+ID Action — ключ `ACTION_DEFINITIONS`; один definition можно использовать в разных Frames.
 Registry можно собирать из модулей по POI, NPC или квестам. Definition остаётся
 immutable, а лимиты и результаты появления хранятся в runtime.
 Background и `npcDisplay` выбирает открываемый Frame.
@@ -95,7 +95,7 @@ encounter может появляться случайно либо быть п�
 
 | Transition      | Назначение                                                    |
 | --------------- | ------------------------------------------------------------- |
-| `frame`         | Открыть `frameId` в текущем контексте                         |
+| `frame`         | Открыть внутренний Frame по его ID в текущем контексте        |
 | `root`          | Вернуться в root текущего контекста                           |
 | `currentPoi`    | Завершить NPC-контекст и открыть root текущего POI без travel |
 | `parentPoi`     | Перейти к родителю текущего POI                               |

@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { GameHud, GameSystemMenu } from '@/components/GameHud/GameHud';
 import { GameScene } from '@/components/GameHud/GameScene';
 import { GameTooltip } from '@/components/GameHud/GameTooltip';
-import { INITIAL_FRAMES } from '@/data/initial/frames';
+import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import text from '@/locales/en';
 import { poiSelectors, useGameState } from '@/state/useGameState';
 import { useMapInteractionStore } from '@/state/useMapInteractionStore';
@@ -30,7 +30,7 @@ function RegionDestinations({ cellId }: { cellId: string }) {
         {pois.map((poi) => {
           const name = resolvePoiDisplayName(poi.templateId);
           const reason = resolvePoiEntryBlock({ poiSlice, world }, poi.id);
-          const intro = INITIAL_FRAMES[poi.templateId]?.narrative?.find(
+          const intro = FRAME_DEFINITIONS[poi.templateId]?.narrative?.find(
             (block) => typeof block === 'string',
           );
           return (

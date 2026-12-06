@@ -3,7 +3,7 @@ import { resolveActionCost, resolveCostShortages } from '@/systems/interaction/a
 import type { CostShortage, ResolvedActionCost } from '@/systems/interaction/actionCosts';
 import { evaluateCondition, evaluateConditions } from '@/systems/interaction/conditions';
 import { isExecutionLimitReached } from '@/systems/interaction/dailyMemory';
-import type { ActionContext, InitialAction } from '@/types/action.types';
+import type { ActionContext, ActionDefinition } from '@/types/action.types';
 import type { ActionCondition } from '@/types/condition.types';
 import type { ActionId } from '@/types/ids.types';
 import { resolveSubjectKey } from '@/types/interactionRuntime.types';
@@ -22,7 +22,7 @@ export interface ActionAvailability {
 export function resolveActionAvailability(
   state: StoreState,
   actionId: ActionId,
-  action: InitialAction,
+  action: ActionDefinition,
   actionContext: ActionContext,
 ): ActionAvailability | null {
   if (!evaluateConditions(state, action.conditions, actionContext)) return null;

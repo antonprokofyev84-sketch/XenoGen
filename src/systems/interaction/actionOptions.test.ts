@@ -1,21 +1,21 @@
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { INITIAL_ACTIONS } from '@/data/initial/actions';
-import { INITIAL_FRAMES } from '@/data/initial/frames';
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
+import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import { useGameState } from '@/state/useGameState';
 import * as conditions from '@/systems/interaction/conditions';
 import { resolveInteractionOptions } from '@/systems/interaction/resolveOptions';
-import type { InitialAction } from '@/types/action.types';
+import type { ActionDefinition } from '@/types/action.types';
 import type { ActionCondition } from '@/types/condition.types';
 
 const state = () => useGameState.getState();
 const actionId = 'optionsTest:action';
 const subjectKey = 'poi:fixtureHub';
-const rootFrame = INITIAL_FRAMES.fixtureHub;
-const install = (action: InitialAction) => {
-  INITIAL_ACTIONS[actionId] = action;
-  INITIAL_FRAMES.fixtureHub = {
+const rootFrame = FRAME_DEFINITIONS.fixtureHub;
+const install = (action: ActionDefinition) => {
+  ACTION_DEFINITIONS[actionId] = action;
+  FRAME_DEFINITIONS.fixtureHub = {
     ...rootFrame,
     actionIds: [...(rootFrame.actionIds ?? []), actionId],
   };
@@ -40,8 +40,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete INITIAL_ACTIONS[actionId];
-  INITIAL_FRAMES.fixtureHub = rootFrame;
+  delete ACTION_DEFINITIONS[actionId];
+  FRAME_DEFINITIONS.fixtureHub = rootFrame;
   vi.restoreAllMocks();
 });
 
@@ -72,6 +72,10 @@ describe('Action options and explanations', () => {
     expect(resolved?.hints.some((line) => line.includes('Willpower'))).toBe(false);
     expect(resolved?.hints.filter((line) => line.includes('Strength'))).toHaveLength(1);
     expect(state().inventory.containers.protagonist.money).toBe(100);
+
+    const before = state();
+    before.interactionSlice.actions.performAction(actionId);
+    expect(state()).toBe(before);
   });
 
   it('shows one explanation for parallel quest requirements with identical descriptions', () => {
@@ -114,6 +118,9 @@ describe('Action options and explanations', () => {
       }
 
       expect(option()).toBeUndefined();
+      const before = state();
+      before.interactionSlice.actions.performAction(actionId);
+      expect(state()).toBe(before);
       expect(money).not.toHaveBeenCalled();
     },
   );
@@ -138,6 +145,10 @@ describe('Action options and explanations', () => {
     expect(option()?.hints).toEqual(
       expect.arrayContaining(['Attempts left today: 0', 'Total attempts left: 2']),
     );
+    const before = state();
+    before.interactionSlice.actions.performAction(actionId);
+    expect(state()).toBe(before);
+
     state().world.actions.endDay();
     expect(option()).toMatchObject({ isDisabled: false });
     expect(option()?.hints).toEqual(
@@ -154,10 +165,28 @@ describe('Action options and explanations', () => {
     const resolved = option();
     expect(resolved).toMatchObject({ moneyCost: 150, isDisabled: true });
     expect(resolved?.disabledReasons).toHaveLength(3);
+    const before = state();
+    before.interactionSlice.actions.performAction(actionId);
+    expect(state()).toBe(before);
     expect(state().inventory.containers.protagonist.money).toBe(100);
     expect(
       state().inventory.containers.protagonist.items.find((item) => item.templateId === 'scrap')
         ?.quantity,
     ).toBe(5);
+  });
+
+  it('requires an Action source and pays the cost resolved by the command once', () => {
+    const money = vi.fn(() => 7);
+    ACTION_DEFINITIONS[actionId] = { label: 'Test', cost: { money }, result: {} };
+    const before = state();
+    before.interactionSlice.actions.performAction(actionId);
+    before.interactionSlice.actions.performAction('unknownAction');
+    expect(state()).toBe(before);
+    expect(money).not.toHaveBeenCalled();
+
+    install(ACTION_DEFINITIONS[actionId]);
+    state().interactionSlice.actions.performAction(actionId);
+    expect(money).toHaveBeenCalledTimes(1);
+    expect(state().inventory.containers.protagonist.money).toBe(93);
   });
 });

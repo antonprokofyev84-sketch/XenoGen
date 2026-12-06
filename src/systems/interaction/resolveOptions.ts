@@ -1,4 +1,4 @@
-import { INITIAL_ACTIONS } from '@/data/initial/actions';
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import type { StoreState } from '@/state/useGameState';
 import { resolveActionAvailability } from '@/systems/interaction/actionAvailability';
 import { resolveActionPresentation } from '@/systems/interaction/actionPresentation';
@@ -14,7 +14,7 @@ import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 import { buildActionContext } from './actionContext';
 import { listCurrentActionSources } from './actionSources';
-import { resolveCurrentRootFrameId } from './frameIds';
+import { isAtRoot } from './interactionState';
 
 /**
  * Сборка вариантов экрана.
@@ -48,9 +48,14 @@ export interface ResolvedInteractionOptions {
   };
 }
 
+const emptyNavigation = (): ResolvedInteractionOptions['navigation'] => ({
+  canReturnToPoi: false,
+  poiTransitions: [],
+});
+
 const emptyOptions = (): ResolvedInteractionOptions => ({
   actions: { frame: [], poi: [], slot: [], personal: [], quest: [] },
-  navigation: { canReturnToPoi: false, poiTransitions: [] },
+  navigation: emptyNavigation(),
 });
 
 /** Собирает видимые Actions одной группы в исходном порядке. */
@@ -65,7 +70,7 @@ function buildGroup(
   const options: UiAction[] = [];
 
   for (const actionId of actionIds) {
-    const action = INITIAL_ACTIONS[actionId];
+    const action = ACTION_DEFINITIONS[actionId];
 
     const availability = resolveActionAvailability(state, actionId, action, actionContext);
     if (!availability) continue;
@@ -76,11 +81,12 @@ function buildGroup(
   return options;
 }
 
-/** Навигация выводится из состояния мира, а не из авторских Actions. */
-function buildNavigation(state: StoreState): ResolvedInteractionOptions['navigation'] {
-  // Navigation строится только для существующего interaction текущего экрана.
-  const interaction = state.interactionSlice.currentInteraction!;
-  const poi = state.poiSlice.pois[interaction.poiId] as NonCellPoiNode;
+/** Навигацию даёт только root: выход из внутреннего Frame — авторский Action. */
+export function resolveInteractionNavigation(
+  state: StoreState,
+): ResolvedInteractionOptions['navigation'] {
+  const interaction = state.interactionSlice.currentInteraction;
+  if (!interaction || !isAtRoot(state)) return emptyNavigation();
 
   if (isNpcContext(interaction)) {
     return {
@@ -89,6 +95,7 @@ function buildNavigation(state: StoreState): ResolvedInteractionOptions['navigat
     };
   }
 
+  const poi = state.poiSlice.pois[interaction.poiId] as NonCellPoiNode;
   const poiTransitions: UiPoiTransition[] = [
     {
       poiId: poi.parentId,
@@ -132,10 +139,7 @@ export function resolveInteractionOptions(state: StoreState): ResolvedInteractio
   options.actions.personal = buildGroup(state, sources.personal, actionContext);
   options.actions.quest = buildGroup(state, sources.quest, actionContext, 'quest');
 
-  // Навигацию даёт только root: выход из внутреннего Frame — авторский Action.
-  if (interaction.activeFrameId === resolveCurrentRootFrameId(state)) {
-    options.navigation = buildNavigation(state);
-  }
+  options.navigation = resolveInteractionNavigation(state);
 
   return options;
 }

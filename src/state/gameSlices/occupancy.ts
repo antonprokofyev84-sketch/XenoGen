@@ -1,4 +1,4 @@
-import { INITIAL_NPCS } from '@/data/initial/npcs';
+import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import type { StoreState } from '@/state/useGameState';
 import { resolveNpcSchedules } from '@/systems/npc/npcSchedule';
@@ -62,7 +62,7 @@ const clearResolvedOccupancyDraft = (state: StoreState) => {
 const resolveSchedulesDraft = (state: StoreState) => {
   state.occupancySlice.schedulesByNpcId = resolveNpcSchedules({
     npcsById: state.npcSlice.byId,
-    npcContent: INITIAL_NPCS,
+    npcContent: NPC_DEFINITIONS,
     nodesById: state.poiSlice.pois,
     templates: POI_TEMPLATES,
     assignments: state.occupancySlice.assignments,

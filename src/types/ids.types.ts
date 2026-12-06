@@ -30,7 +30,7 @@ export type ItemId = string;
 export type EnemyTypeId = string;
 
 /**
- * Ключ в `INITIAL_FRAMES`.
+ * Ключ в `FRAME_DEFINITIONS`.
  *
  * Грамматика: `templateId[/slotId][:framePath]`, поэтому `/` и `:` не
  * используются внутри `templateId`, `slotId` и сегментов `framePath`.

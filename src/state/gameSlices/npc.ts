@@ -1,6 +1,6 @@
 import type { StoreState } from '@/state/useGameState';
 import type { NpcId } from '@/types/ids.types';
-import type { InitialNpc, InitialNpcMap } from '@/types/npcContent.types';
+import type { NpcDefinition, NpcDefinitionMap } from '@/types/npcContent.types';
 import type { RuntimeNpc, RuntimeNpcMap } from '@/types/npcRuntime.types';
 import { diffCalendarDays } from '@/utils/diffCalendarDays';
 
@@ -10,7 +10,7 @@ import type { GameSlice } from '../types';
  * Изменяемое состояние NPC: отношения и история встреч.
  *
  * Неизменные данные личности сюда не копируются: они читаются из
- * `INITIAL_NPCS` по тому же ключу. Текущее место NPC принадлежит occupancy,
+ * `NPC_DEFINITIONS` по тому же ключу. Текущее место NPC принадлежит occupancy,
  * а характеристики и боевой билд — отдельным character/stat templates.
  */
 export interface NpcSlice {
@@ -18,7 +18,7 @@ export interface NpcSlice {
 
   actions: {
     /** Создаёт runtime-записи для всех авторских NPC. */
-    initializeNpcs: (npcs: InitialNpcMap) => void;
+    initializeNpcs: (npcs: NpcDefinitionMap) => void;
     clearAllNpcs: () => void;
     setNpcAffection: (npcId: string, affection: number) => void;
   };
@@ -31,14 +31,14 @@ export const npcSelectors = {
       state.npcSlice.byId[npcId],
 };
 
-const createRuntimeNpc = (npcId: NpcId, initial: InitialNpc): RuntimeNpc => ({
+const createRuntimeNpc = (npcId: NpcId, definition: NpcDefinition): RuntimeNpc => ({
   id: npcId,
-  affection: initial.affection ?? 0,
-  timesMet: initial.timesMet ?? 0,
+  affection: definition.affection ?? 0,
+  timesMet: definition.timesMet ?? 0,
   lastDateMet: null,
 });
 
-const initializeNpcsDraft = (state: StoreState, npcs: InitialNpcMap) => {
+const initializeNpcsDraft = (state: StoreState, npcs: NpcDefinitionMap) => {
   state.npcSlice.byId = Object.fromEntries(
     Object.entries(npcs).map(([npcId, npc]) => [npcId, createRuntimeNpc(npcId, npc)]),
   );

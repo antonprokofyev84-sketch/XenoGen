@@ -1,16 +1,19 @@
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { INITIAL_ACTIONS } from '@/data/initial/actions';
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import { createInitialDataBundle } from '@/data/initial/bundle';
 import { interactionSelectors, useGameState } from '@/state/useGameState';
 import { resolveCharacterSilhouette } from '@/systems/characters/characterImageFallback';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
-import type { InitialAction } from '@/types/action.types';
+import type { ActionDefinition } from '@/types/action.types';
 
+import { buildActionContext } from './actionContext';
+import { resolveActionCost } from './actionCosts';
 import { performAction } from './performAction';
 import { resolveInteractionPresentation } from './presentation';
 import { resolveInteractionOptions } from './resolveOptions';
+import { performTestFrameAction } from './testFrameAction';
 
 const state = () => useGameState.getState();
 const read = () => state().interactionSlice.actions.continueInteraction();
@@ -20,10 +23,10 @@ const count = (id: string) =>
     .inventory.containers.protagonist.items.filter((item) => item.templateId === id)
     .reduce((sum, item) => sum + item.quantity, 0);
 const testId = 'readingTest:action';
-const install = (action: InitialAction) => {
-  INITIAL_ACTIONS[testId] = action;
+const install = (action: ActionDefinition) => {
+  ACTION_DEFINITIONS[testId] = action;
 };
-const act = () => state().interactionSlice.actions.performAction(testId);
+const act = () => performTestFrameAction(testId);
 
 describe('Immediate Action costs and deferred transitions', () => {
   beforeEach(() => {
@@ -41,7 +44,7 @@ describe('Immediate Action costs and deferred transitions', () => {
     state().world.actions.travelToPoi('fixtureHub');
   });
   afterEach(() => {
-    delete INITIAL_ACTIONS[testId];
+    delete ACTION_DEFINITIONS[testId];
   });
 
   it('presents entry text before the Actions mode', () => {
@@ -51,6 +54,49 @@ describe('Immediate Action costs and deferred transitions', () => {
     expect(state().world.currentTime).toBe(time);
     read();
     expect(reading().mode).toBe('actions');
+  });
+
+  it('rejects choices while reading and checks the current NPC slot and Frame', () => {
+    const before = state();
+    const { actions } = before.interactionSlice;
+    actions.performAction('fixture:openInnerFrame');
+    actions.startNpcConversation('keeper', 'fixtureKeeper');
+    before.world.actions.travelToPoi('fixtureOpenSite');
+    expect(state()).toBe(before);
+
+    read();
+    const root = state();
+    actions.startNpcConversation('keeper', 'fixtureVisitorA');
+    actions.endNpcConversation();
+    root.world.actions.travelToPoi('fixtureHiddenSite');
+    expect(state()).toBe(root);
+
+    actions.startNpcConversation('keeper', 'fixtureKeeper');
+    expect(state().interactionSlice.currentInteraction?.npcId).toBe('fixtureKeeper');
+    read();
+    actions.performAction('fixture:openKeeperInner');
+    read();
+    const inner = state();
+    actions.endNpcConversation();
+    actions.startNpcConversation('keeper', 'fixtureKeeper');
+    expect(state()).toBe(inner);
+  });
+
+  it('opens and closes trade through the interaction flow', () => {
+    read();
+    const before = state();
+    const { actions } = before.interactionSlice;
+    expect(actions.resolveTradeOffer(100, 10, 0)).toBe(false);
+    expect(state()).toBe(before);
+
+    actions.performAction('fixture:openTrade');
+    expect(state().interactionSlice.isTrading).toBe(true);
+    const trading = state();
+    actions.performAction('fixture:openInnerFrame');
+    expect(state()).toBe(trading);
+
+    actions.closeTrade();
+    expect(state().interactionSlice.isTrading).toBe(false);
   });
 
   it('keeps current text out of history and archives each portion exactly once on Continue', () => {
@@ -121,7 +167,8 @@ describe('Immediate Action costs and deferred transitions', () => {
     };
     useGameState.setState(
       produce(state(), (draft) => {
-        performAction(draft, testId, rng);
+        const cost = resolveActionCost(ACTION_DEFINITIONS[testId].cost, buildActionContext(draft));
+        performAction(draft, testId, cost, rng);
       }),
     );
     expect(cost).toHaveBeenCalledTimes(1);

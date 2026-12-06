@@ -1,4 +1,4 @@
-import { INITIAL_NPCS } from '@/data/initial/npcs';
+import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import type { StoreState } from '@/state/useGameState';
 import { resolveText } from '@/systems/text/resolveText';
 import type { NpcId } from '@/types/ids.types';
@@ -31,7 +31,7 @@ import { findSlotDefinition } from './actionSources';
  * и показывается именем.
  */
 export function resolveNpcDisplayName(state: StoreState, npcId: NpcId): string {
-  const authoredName = INITIAL_NPCS[npcId].name;
+  const authoredName = NPC_DEFINITIONS[npcId].name;
   const isKnown = state.npcSlice.byId[npcId].timesMet > 0;
 
   if (isKnown) return authoredName;

@@ -1,5 +1,5 @@
 import type { LocalizedText } from './common.types';
-import type { ActionId } from './ids.types';
+import type { ActionId, FrameId } from './ids.types';
 import type { NarrativeBlock } from './narrativeBlock.types';
 
 /**
@@ -29,7 +29,7 @@ export const RESERVED_FRAME_NAMES = {
   forceExit: 'forceExit',
 } as const;
 
-export interface InitialFrame {
+export interface FrameDefinition {
   title?: LocalizedText;
   /**
    * Разрешённый Vite URL изображения.
@@ -47,4 +47,4 @@ export interface InitialFrame {
   actionIds?: ActionId[];
 }
 
-export type InitialFrameMap = Record<string, InitialFrame>;
+export type FrameDefinitionMap = Record<FrameId, FrameDefinition>;

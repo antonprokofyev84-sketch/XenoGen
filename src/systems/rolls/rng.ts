@@ -5,7 +5,7 @@
  * `Math.random()`. Это делает domain-логику воспроизводимой в тестах и
  * является обязательным условием детерминированных сценариев миграции:
  * `appearanceChance`, `check.chance`, stat/skill rolls, веса `ActionOutcome[]`,
- * `InitialNpcSlot.chance` и выбор candidate, `onDayPass.chance`,
+ * `NpcSlotDefinition.chance` и выбор candidate, `onDayPass.chance`,
  * случайное отклонение дневного `tension`.
  */
 

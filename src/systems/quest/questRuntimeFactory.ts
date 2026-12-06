@@ -1,5 +1,5 @@
 import { resolveText } from '@/systems/text/resolveText';
-import type { InitialQuest, InitialQuestMap } from '@/types/questContent.types';
+import type { QuestDefinition, QuestDefinitionMap } from '@/types/questContent.types';
 import { INITIAL_QUEST_STAGE_ID } from '@/types/questContent.types';
 import type { QuestRuntimeMap, RunningQuestRuntime } from '@/types/questRuntime.types';
 
@@ -10,7 +10,7 @@ import type { QuestRuntimeMap, RunningQuestRuntime } from '@/types/questRuntime.
  * пока его `status` равен `initial`. Глобальный счётчик создаётся здесь же,
  * хотя уменьшается начнёт только после перехода в рабочую стадию.
  */
-export function createQuestRuntime(definition: InitialQuest): RunningQuestRuntime {
+export function createQuestRuntime(definition: QuestDefinition): RunningQuestRuntime {
   const initialStage = definition.stages[INITIAL_QUEST_STAGE_ID];
 
   return {
@@ -24,7 +24,7 @@ export function createQuestRuntime(definition: InitialQuest): RunningQuestRuntim
   };
 }
 
-export function createInitialQuestRuntimes(definitions: InitialQuestMap): QuestRuntimeMap {
+export function createInitialQuestRuntimes(definitions: QuestDefinitionMap): QuestRuntimeMap {
   return Object.fromEntries(
     Object.entries(definitions).map(([questId, definition]) => [
       questId,

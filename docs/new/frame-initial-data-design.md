@@ -4,7 +4,7 @@
 [narrativeBlock.types.ts](../../src/types/narrativeBlock.types.ts).
 Реестр: `src/data/initial/frames.ts`.
 `FrameId` — ключ общего плоского registry. Definitions можно группировать
-в файлах по месту, квесту или encounter, затем объединять в `INITIAL_FRAMES`.
+в файлах по месту, квесту или encounter, затем объединять в `FRAME_DEFINITIONS`.
 
 ## Идентификаторы
 
@@ -19,6 +19,12 @@
 Эти разделители не используются внутри `templateId`, `slotId` и отдельного
 сегмента `framePath`. Slot root относится к template и роли, поэтому его имя
 сохраняется при смене occupant.
+
+Переход `frame` у Action или Interceptor принимает только ID внутреннего Frame,
+например `redBoar/keeper:question`. Для возврата Action использует `root`
+(текущий контекст) или `currentPoi` (текущий POI). Interceptor без перехода
+оставляет игрока в root и продолжает входную очередь.
+
 Frame ID адресует definition; конкретные `poiId`, `slotId`, `npcId` и цели effects
 задаются runtime-контекстом. Открытие `bob:question` само по себе не выбирает Боба собеседником.
 Ограничение текущего validator на имена NPC-Frames описано в

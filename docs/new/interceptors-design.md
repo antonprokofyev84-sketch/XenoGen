@@ -19,9 +19,9 @@ Interceptor — автоматическое событие при входе в
 
 У Interceptor есть `conditions`, `appearanceChance`, `executionLimit`, `priority`
 и один вариант `result` / `check`. Результат содержит narrative, effects и
-необязательный переход во Frame. Все conditions должны выполняться; неподходящее
-событие пропускается. Условия появления и проверки используют
-[общий контракт Actions](action-initial-data-design.md).
+необязательный переход во [внутренний Frame](frame-initial-data-design.md#идентификаторы).
+Все conditions должны выполняться. Неподходящее событие пропускается.
+Условия появления и проверки используют [общий контракт Actions](action-initial-data-design.md).
 
 `label`, `requirements` и `cost` относятся к выбираемым игроком Actions.
 Например, Interceptor открывает сцену охранника, а оплату прохода описывает Action

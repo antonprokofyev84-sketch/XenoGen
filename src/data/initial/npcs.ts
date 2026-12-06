@@ -1,9 +1,9 @@
-import type { InitialNpcMap } from '@/types/npcContent.types';
+import type { NpcDefinitionMap } from '@/types/npcContent.types';
 
 import { FIXTURE_NPCS } from './fixtures/npcs.fixture';
 
 /**
- * Initial NPC.
+ * Определения NPC и начальные значения отношений с игроком.
  *
  * Defaults:
  * - `faction` обязательна; NPC вне сюжетных фракций — `independents`
@@ -11,4 +11,4 @@ import { FIXTURE_NPCS } from './fixtures/npcs.fixture';
  * - `timesMet` отсутствует → 0
  * - `actionIds` / `interceptorIds` отсутствуют → персональных записей нет
  */
-export const INITIAL_NPCS: InitialNpcMap = { ...FIXTURE_NPCS };
+export const NPC_DEFINITIONS: NpcDefinitionMap = { ...FIXTURE_NPCS };

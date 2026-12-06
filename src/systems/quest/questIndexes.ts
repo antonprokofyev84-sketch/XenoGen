@@ -1,4 +1,4 @@
-import type { InitialQuestMap, InitialQuestStage } from '@/types/questContent.types';
+import type { QuestDefinitionMap, QuestStageDefinition } from '@/types/questContent.types';
 import type { QuestIndexes, QuestRuntimeMap } from '@/types/questRuntime.types';
 import { isRunningQuest } from '@/types/questRuntime.types';
 
@@ -49,16 +49,16 @@ function removeBindings(index: BindingMap, bindings: BindingMap | undefined): vo
     }
   }
 }
-export function addStageBindings(indexes: QuestIndexes, stage: InitialQuestStage): void {
+export function addStageBindings(indexes: QuestIndexes, stage: QuestStageDefinition): void {
   addBindings(indexes.actionIdsByTarget, stage.actionIdsByTarget);
   addBindings(indexes.interceptorIdsByTarget, stage.interceptorIdsByTarget);
 }
-export function removeStageBindings(indexes: QuestIndexes, stage: InitialQuestStage): void {
+export function removeStageBindings(indexes: QuestIndexes, stage: QuestStageDefinition): void {
   removeBindings(indexes.actionIdsByTarget, stage.actionIdsByTarget);
   removeBindings(indexes.interceptorIdsByTarget, stage.interceptorIdsByTarget);
 }
 export function buildQuestIndexes(
-  definitions: InitialQuestMap,
+  definitions: QuestDefinitionMap,
   questsById: QuestRuntimeMap,
 ): QuestIndexes {
   const indexes: QuestIndexes = { actionIdsByTarget: {}, interceptorIdsByTarget: {} };

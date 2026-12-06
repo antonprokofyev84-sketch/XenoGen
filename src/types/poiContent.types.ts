@@ -92,7 +92,7 @@ export type PoiSchedule = Record<TimeOfDayId, PoiScheduleState>;
 // NPC slots
 // ============================================================
 
-export interface InitialNpcSlot {
+export interface NpcSlotDefinition {
   /** Локальный ID slot внутри POI. */
   id: SlotId;
 
@@ -116,10 +116,10 @@ export interface InitialNpcSlot {
 }
 
 /** Пустые группы не указываются. Приоритет размещения: work → freeTime → home. */
-export interface InitialNpcSlots {
-  work?: InitialNpcSlot[];
-  freeTime?: InitialNpcSlot[];
-  home?: InitialNpcSlot[];
+export interface NpcSlotsByGroup {
+  work?: NpcSlotDefinition[];
+  freeTime?: NpcSlotDefinition[];
+  home?: NpcSlotDefinition[];
 }
 
 /**
@@ -152,7 +152,7 @@ export interface PoiTemplateDefinition {
   /** Базовые автоматические события входа в этот POI. */
   interceptorIds?: InterceptorId[];
 
-  npcSlots?: InitialNpcSlots;
+  npcSlots?: NpcSlotsByGroup;
 
   /** Целые уровни `0..9`, заменяющие уровень root cell для параметра. */
   regionLevelOverrides?: RegionLevels;

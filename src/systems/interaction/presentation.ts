@@ -1,4 +1,4 @@
-import { INITIAL_FRAMES } from '@/data/initial/frames';
+import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import type { StoreState } from '@/state/useGameState';
 import { resolveNpcImage } from '@/systems/npc/npcImageResolver';
 import { resolveText } from '@/systems/text/resolveText';
@@ -64,7 +64,7 @@ export function resolveInteractionPresentation(state: StoreState): InteractionPr
   const interaction = state.interactionSlice.currentInteraction;
   if (!interaction) return EMPTY;
   const poi = state.poiSlice.pois[interaction.poiId] as NonCellPoiNode;
-  const frame = INITIAL_FRAMES[interaction.activeFrameId];
+  const frame = FRAME_DEFINITIONS[interaction.activeFrameId];
   const locationTitle = resolvePoiDisplayName(poi.templateId);
   const isRoot = interaction.activeFrameId === resolveCurrentRootFrameId(state);
   const mode = frame.npcDisplay ?? DEFAULT_NPC_DISPLAY_MODE;

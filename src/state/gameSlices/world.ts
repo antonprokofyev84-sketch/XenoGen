@@ -1,13 +1,15 @@
 import { DEFAULT_EXPLORATION_DURATION, STAMINA_RECOVERY_PER_HOUR, START_DATE } from '@/constants';
 import { TraitEffectManager } from '@/systems/effects/traitEffectManager';
 import { clearDailyInteractionMemory } from '@/systems/interaction/dailyMemory';
-import { isContextExitFrame } from '@/systems/interaction/frameIds';
 import {
   endInteraction,
   finishInteractionStep,
+  getInteractionForPlayerChoice,
   startPoiInteraction,
 } from '@/systems/interaction/interactionState';
+import { resolveInteractionNavigation } from '@/systems/interaction/resolveOptions';
 import { tickQuestTimers } from '@/systems/quest/questTimers';
+import type { TravelResult } from '@/systems/travel/travelManager';
 import { TravelManager } from '@/systems/travel/travelManager';
 import { bootstrapNewGame } from '@/systems/world/newGameBootstrap';
 import { resolveScoutExplorationLevel } from '@/systems/world/scouting';
@@ -144,12 +146,12 @@ function relocateToPoiDraft(state: StoreState, targetPoiId: string, durationMinu
   state.ui.currentScreen = isCellTarget ? 'strategicMap' : 'poiView';
 }
 
-function travelToPoiDraft(state: StoreState, targetPoiId: string, timeOverride?: number): void {
-  const travel = TravelManager.computeTravel(state, targetPoiId);
-  if (!travel.canTravel) {
-    throw new Error(`Cannot travel from ${state.party.currentPartyPosition} to ${targetPoiId}`);
-  }
-
+function travelToPoiDraft(
+  state: StoreState,
+  targetPoiId: string,
+  travel: TravelResult,
+  timeOverride?: number,
+): void {
   partyDraft.changeStamina(state, -travel.staminaCost);
   relocateToPoiDraft(state, targetPoiId, timeOverride ?? travel.timeCost);
 }
@@ -223,10 +225,16 @@ export const createWorldSlice: GameSlice<WorldSlice> = (set, get) => ({
 
     travelToPoi: (targetPoiId) => {
       set((state) => {
-        if (state.interactionSlice.pendingTransition) return;
-        const interaction = state.interactionSlice.currentInteraction;
-        if (interaction && isContextExitFrame(interaction.activeFrameId)) return;
-        travelToPoiDraft(state, targetPoiId);
+        if (state.interactionSlice.currentInteraction) {
+          if (!getInteractionForPlayerChoice(state)) return;
+          const { poiTransitions } = resolveInteractionNavigation(state);
+          const route = poiTransitions.find((option) => option.poiId === targetPoiId);
+          if (!route || route.isDisabled) return;
+        }
+
+        const travel = TravelManager.computeTravel(state, targetPoiId);
+        if (!travel.canTravel) return;
+        travelToPoiDraft(state, targetPoiId, travel);
       });
     },
 

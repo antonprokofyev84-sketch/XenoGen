@@ -1,12 +1,13 @@
 import { worldDraft } from '@/state/gameSlices/world';
 import type { StoreState } from '@/state/useGameState';
 import type { Rng } from '@/systems/rolls/rng';
+import { TravelManager } from '@/systems/travel/travelManager';
 import { canEnterPoi } from '@/systems/world/poiEntry';
 import type { ActionTransition } from '@/types/action.types';
 import { isNpcContext } from '@/types/interactionRuntime.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
-import { resolveCurrentRootFrameId } from './frameIds';
+import { assertInnerFrameId } from './frameIds';
 import {
   endNpcConversation,
   finishInteractionStep,
@@ -19,27 +20,21 @@ function applyLocalTransition(state: StoreState, transition: ActionTransition, r
   // Локальное ожидание сохраняет interaction; travel обрабатывается отдельно до этого вызова.
   const interaction = state.interactionSlice.currentInteraction!;
   switch (transition.type) {
-    case 'frame': {
-      const rootFrameId = resolveCurrentRootFrameId(state);
-      if (transition.frameId === rootFrameId) {
-        openRootFrame(state);
-      } else {
-        openFrame(state, transition.frameId);
-      }
+    case 'frame':
+      assertInnerFrameId(transition.frameId);
+      openFrame(state, transition.frameId);
       return;
-    }
 
-    case 'root': {
-      openRootFrame(state, { readNarrative: false });
+    case 'root':
+      openRootFrame(state);
       return;
-    }
 
     case 'currentPoi': {
       // Завершение разговора возвращает тот же interaction в POI root.
       if (isNpcContext(interaction)) {
         endNpcConversation(state, rng);
       } else {
-        openRootFrame(state, { readNarrative: false });
+        openRootFrame(state);
       }
       return;
     }
@@ -75,14 +70,21 @@ export function executePendingTransition(state: StoreState, rng: Rng): void {
     return;
   }
 
+  // Ошибка при перемещении через Continue восстанавливает текст и pendingTransition.
+  // Пока переход ожидается, игрок не может уйти или продвинуть время. Если вход
+  // закрыт по расписанию или цель уже удалена, повторное Continue оставляет игрока в тупике.
   const duration = transition.time;
   switch (transition.type) {
     case 'parentPoi':
-      worldDraft.travelToPoi(state, sourcePoi.parentId, duration);
+    case 'poi': {
+      const targetPoiId = transition.type === 'parentPoi' ? sourcePoi.parentId : transition.poiId;
+      const travel = TravelManager.computeTravel(state, targetPoiId);
+      if (!travel.canTravel) {
+        throw new Error(`Cannot travel from ${sourcePoi.id} to ${targetPoiId}`);
+      }
+      worldDraft.travelToPoi(state, targetPoiId, travel, duration);
       return;
-    case 'poi':
-      worldDraft.travelToPoi(state, transition.poiId, duration);
-      return;
+    }
     case 'relocateToPoi':
       if (!returningToParent && !canEnterPoi(state, transition.poiId)) {
         throw new Error(`Cannot relocate from ${sourcePoi.id} to ${transition.poiId}`);

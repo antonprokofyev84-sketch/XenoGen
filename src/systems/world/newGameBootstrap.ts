@@ -1,6 +1,6 @@
 import { START_CELL_ID } from '@/data/initial/cells';
-import { INITIAL_FACTIONS } from '@/data/initial/factions';
-import { INITIAL_NPCS } from '@/data/initial/npcs';
+import { INITIAL_FACTION_REPUTATION } from '@/data/initial/factions';
+import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import { factionsDraft } from '@/state/gameSlices/factions';
 import { npcDraft } from '@/state/gameSlices/npc';
 import { occupancyDraft } from '@/state/gameSlices/occupancy';
@@ -24,9 +24,9 @@ export function bootstrapNewGame(state: StoreState): void {
   state.interactionSlice.currentInteraction = null;
   state.interactionSlice.pendingTransition = null;
   state.interactionSlice.isTrading = false;
-  factionsDraft.initializeFactions(state, INITIAL_FACTIONS);
+  factionsDraft.initializeFactions(state, INITIAL_FACTION_REPUTATION);
   poiDraft.initializeWorld(state);
-  npcDraft.initializeNpcs(state, INITIAL_NPCS);
+  npcDraft.initializeNpcs(state, NPC_DEFINITIONS);
   questDraft.initializeQuests(state);
 
   state.party.previousPartyPosition = null;

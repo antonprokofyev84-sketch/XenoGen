@@ -1,4 +1,4 @@
-import type { ActionContext, InitialActionMap } from '@/types/action.types';
+import type { ActionContext, ActionDefinitionMap } from '@/types/action.types';
 
 /**
  * Технические фикстуры Actions.
@@ -21,7 +21,7 @@ const resolvePersuasionChance = ({ effectiveRelation = 0 }: ActionContext): numb
 const resolveDrinkPrice = ({ regionLevels }: ActionContext): number =>
   5 + (regionLevels.prosperity ?? 0);
 
-export const FIXTURE_ACTIONS: InitialActionMap = {
+export const FIXTURE_ACTIONS: ActionDefinitionMap = {
   // -----------------------------------------------------------
   // Прямой результат и навигация
   // -----------------------------------------------------------

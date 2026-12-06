@@ -1,4 +1,4 @@
-import { INITIAL_QUESTS } from '@/data/initial/quests';
+import { QUEST_DEFINITIONS } from '@/data/initial/quests';
 import type { StoreState } from '@/state/useGameState';
 import { applyEffects } from '@/systems/effects/applyEffects';
 import type { QuestTimeLimit } from '@/types/questContent.types';
@@ -34,7 +34,7 @@ export function tickQuestTimers(state: StoreState): void {
     if (!isRunningQuest(quest) || quest.stageDaysLeft !== 0) continue;
     delete quest.stageDaysLeft;
     // Счётчик создаётся из timeLimit текущей стадии при её инициализации или смене.
-    expireTimer(state, quest, INITIAL_QUESTS[questId].stages[quest.stageId].timeLimit!);
+    expireTimer(state, quest, QUEST_DEFINITIONS[questId].stages[quest.stageId].timeLimit!);
   }
 
   for (const questId of questIds) {
@@ -42,6 +42,6 @@ export function tickQuestTimers(state: StoreState): void {
     if (quest.status !== 'active' || quest.questDaysLeft !== 0) continue;
     delete quest.questDaysLeft;
     // createQuestRuntime создаёт общий счётчик только для квеста с timeLimit.
-    expireTimer(state, quest, INITIAL_QUESTS[questId].timeLimit!);
+    expireTimer(state, quest, QUEST_DEFINITIONS[questId].timeLimit!);
   }
 }

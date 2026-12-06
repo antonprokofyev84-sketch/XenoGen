@@ -1,27 +1,28 @@
 import { TIME_OF_DAY_IDS } from '@/constants';
+import { isInnerFrameId } from '@/systems/interaction/frameIds';
 import { ACTION_CATEGORIES } from '@/types/action.types';
 import type {
   ActionCost,
+  ActionDefinition,
+  ActionDefinitionMap,
   ActionOutcome,
-  InitialAction,
-  InitialActionMap,
 } from '@/types/action.types';
 import type { InitialCellList } from '@/types/cellContent.types';
 import type { ActionCondition } from '@/types/condition.types';
-import type { InitialFrame, InitialFrameMap } from '@/types/frame.types';
+import type { FrameDefinition, FrameDefinitionMap } from '@/types/frame.types';
 import type { Effect } from '@/types/gameEffect.types';
-import { isQuestLifecycleEffect } from '@/types/gameEffect.types';
-import type { InitialInterceptorMap, InterceptorResult } from '@/types/interceptor.types';
+import { CURRENT_POI_TARGET, isQuestLifecycleEffect } from '@/types/gameEffect.types';
+import type { InterceptorDefinitionMap, InterceptorResult } from '@/types/interceptor.types';
 import type { NarrativeBlock } from '@/types/narrativeBlock.types';
 import { CURRENT_NPC_SPEAKER, isDialogueLine } from '@/types/narrativeBlock.types';
-import type { InitialNpcMap } from '@/types/npcContent.types';
+import type { NpcDefinitionMap } from '@/types/npcContent.types';
 import type {
-  InitialNpcSlot,
-  InitialNpcSlots,
   InitialPoisByCell,
+  NpcSlotDefinition,
+  NpcSlotsByGroup,
   PoiTemplateMap,
 } from '@/types/poiContent.types';
-import type { InitialQuestMap } from '@/types/questContent.types';
+import type { QuestDefinitionMap, QuestTimeLimit } from '@/types/questContent.types';
 import { REGION_PARAMETER_KEYS } from '@/types/region.types';
 import {
   REGION_LEVEL_MAX,
@@ -42,7 +43,7 @@ import {
  */
 
 export interface ValidationIssue {
-  /** Путь к проблемному месту, например `INITIAL_ACTIONS.bob.ask.cost.items[0]`. */
+  /** Путь к проблемному месту, например `ACTION_DEFINITIONS.bob.ask.cost.items[0]`. */
   path: string;
   message: string;
 }
@@ -61,11 +62,11 @@ export interface InitialDataBundle {
   cells: InitialCellList;
   poisByCell: InitialPoisByCell;
   poiTemplates: PoiTemplateMap;
-  npcs: InitialNpcMap;
-  frames: InitialFrameMap;
-  actions: InitialActionMap;
-  interceptors: InitialInterceptorMap;
-  quests: InitialQuestMap;
+  npcs: NpcDefinitionMap;
+  frames: FrameDefinitionMap;
+  actions: ActionDefinitionMap;
+  interceptors: InterceptorDefinitionMap;
+  quests: QuestDefinitionMap;
   references: ReferenceIdSets;
 }
 
@@ -88,7 +89,7 @@ function isProbability(value: number): boolean {
 }
 
 /** Собирает все `ActionOutcome` definition: прямой результат и обе ветки проверки. */
-function collectOutcomes(definition: InitialAction): ActionOutcome[] {
+function collectOutcomes(definition: ActionDefinition): ActionOutcome[] {
   if (definition.check) {
     return [definition.check.onSuccess, definition.check.onFail];
   }
@@ -404,9 +405,22 @@ function validateActionCost(
   });
 }
 
+function validateFrameTransition(
+  frameId: string,
+  frames: FrameDefinitionMap,
+  path: string,
+  issues: ValidationIssue[],
+): void {
+  if (!(frameId in frames)) {
+    issues.push({ path, message: `Неизвестный frameId "${frameId}"` });
+  } else if (!isInnerFrameId(frameId)) {
+    issues.push({ path, message: `Переход frame не может открыть корневой Frame "${frameId}"` });
+  }
+}
+
 function validateActions(bundle: InitialDataBundle, issues: ValidationIssue[]): void {
   for (const [actionId, definition] of Object.entries(bundle.actions)) {
-    const path = `INITIAL_ACTIONS.${actionId}`;
+    const path = `ACTION_DEFINITIONS.${actionId}`;
     if (definition.category !== undefined && !ACTION_CATEGORIES.includes(definition.category)) {
       issues.push({ path: `${path}.category`, message: 'Неизвестная категория Action' });
     }
@@ -500,20 +514,25 @@ function validateActions(bundle: InitialDataBundle, issues: ValidationIssue[]): 
         : [outcome.transition];
 
       transitions.forEach((transition, transitionIndex) => {
+        const resultPath = Array.isArray(outcome)
+          ? `${outcomePath}[${transitionIndex}].result`
+          : outcomePath;
         if (
           transition?.time !== undefined &&
           (!Number.isFinite(transition.time) || transition.time < 0)
         ) {
           issues.push({
-            path: `${outcomePath}[${transitionIndex}].transition.time`,
+            path: `${resultPath}.transition.time`,
             message: 'Длительность перехода должна быть конечным неотрицательным числом минут',
           });
         }
-        if (transition?.type === 'frame' && !(transition.frameId in bundle.frames)) {
-          issues.push({
-            path: `${outcomePath}[${transitionIndex}].transition`,
-            message: `Неизвестный frameId "${transition.frameId}"`,
-          });
+        if (transition?.type === 'frame') {
+          validateFrameTransition(
+            transition.frameId,
+            bundle.frames,
+            `${resultPath}.transition.frameId`,
+            issues,
+          );
         }
       });
     });
@@ -525,7 +544,7 @@ function validateActions(bundle: InitialDataBundle, issues: ValidationIssue[]): 
 
 function validateInterceptors(bundle: InitialDataBundle, issues: ValidationIssue[]): void {
   for (const [interceptorId, definition] of Object.entries(bundle.interceptors)) {
-    const path = `INITIAL_INTERCEPTORS.${interceptorId}`;
+    const path = `INTERCEPTOR_DEFINITIONS.${interceptorId}`;
 
     const hasResult = definition.result !== undefined;
     const hasCheck = definition.check !== undefined;
@@ -564,11 +583,13 @@ function validateInterceptors(bundle: InitialDataBundle, issues: ValidationIssue
       validateEffects(result.effects, `${resultPath}.effects`, bundle, issues);
       validateNarrative(result.narrative ?? [], `${resultPath}.narrative`, issues);
 
-      if (result.transition && !(result.transition.frameId in bundle.frames)) {
-        issues.push({
-          path: `${resultPath}.transition`,
-          message: `Неизвестный frameId "${result.transition.frameId}"`,
-        });
+      if (result.transition) {
+        validateFrameTransition(
+          result.transition.frameId,
+          bundle.frames,
+          `${resultPath}.transition.frameId`,
+          issues,
+        );
       }
     });
   }
@@ -579,8 +600,8 @@ function validateInterceptors(bundle: InitialDataBundle, issues: ValidationIssue
 // ============================================================
 
 function validateFrames(bundle: InitialDataBundle, issues: ValidationIssue[]): void {
-  for (const [frameId, frame] of Object.entries<InitialFrame>(bundle.frames)) {
-    const path = `INITIAL_FRAMES.${frameId}`;
+  for (const [frameId, frame] of Object.entries<FrameDefinition>(bundle.frames)) {
+    const path = `FRAME_DEFINITIONS.${frameId}`;
     if (
       frame.title !== undefined &&
       (typeof frame.title !== 'string' || frame.title.trim().length === 0)
@@ -626,40 +647,61 @@ function validateFrames(bundle: InitialDataBundle, issues: ValidationIssue[]): v
 // 8. Quests
 // ============================================================
 
+function validateQuestTimeLimit(
+  timeLimit: QuestTimeLimit,
+  path: string,
+  bundle: InitialDataBundle,
+  issues: ValidationIssue[],
+): void {
+  if (!isPositiveInteger(timeLimit.days)) {
+    issues.push({
+      path: `${path}.days`,
+      message: `Должен быть положительным целым, получено ${timeLimit.days}`,
+    });
+  }
+
+  const effectsPath = `${path}.onExpire`;
+  validateEffects(timeLimit.onExpire, effectsPath, bundle, issues);
+  timeLimit.onExpire.forEach((effect, index) => {
+    let message: string;
+    switch (effect.type) {
+      case 'markCurrentPoiForRemoval':
+      case 'changeRegionParameter':
+        message = `Эффект ${effect.type} требует текущий POI, которого у таймера нет`;
+        break;
+      case 'modifyTension':
+        message = `Эффект ${effect.type} требует текущего NPC, которого у таймера нет`;
+        break;
+      case 'setPoiEntryDisabled':
+      case 'disablePoiEntryForDays':
+        if (effect.poiId !== CURRENT_POI_TARGET) return;
+        message = `Для ${effect.type} в таймере укажите конкретный poiId вместо ${CURRENT_POI_TARGET}`;
+        break;
+      default:
+        return;
+    }
+
+    issues.push({ path: `${effectsPath}[${index}]`, message });
+  });
+}
+
 function validateQuests(bundle: InitialDataBundle, issues: ValidationIssue[]): void {
   for (const [questId, quest] of Object.entries(bundle.quests)) {
-    const path = `INITIAL_QUESTS.${questId}`;
+    const path = `QUEST_DEFINITIONS.${questId}`;
 
     if (!('initialStage' in quest.stages)) {
       issues.push({ path, message: 'Квест не содержит стадию "initialStage"' });
     }
 
     if (quest.timeLimit) {
-      if (!isPositiveInteger(quest.timeLimit.days)) {
-        issues.push({
-          path: `${path}.timeLimit.days`,
-          message: `Должен быть положительным целым, получено ${quest.timeLimit.days}`,
-        });
-      }
-      validateEffects(quest.timeLimit.onExpire, `${path}.timeLimit.onExpire`, bundle, issues);
+      validateQuestTimeLimit(quest.timeLimit, `${path}.timeLimit`, bundle, issues);
     }
 
     for (const [stageId, stage] of Object.entries(quest.stages)) {
       const stagePath = `${path}.stages.${stageId}`;
 
       if (stage.timeLimit) {
-        if (!isPositiveInteger(stage.timeLimit.days)) {
-          issues.push({
-            path: `${stagePath}.timeLimit.days`,
-            message: `Должен быть положительным целым, получено ${stage.timeLimit.days}`,
-          });
-        }
-        validateEffects(
-          stage.timeLimit.onExpire,
-          `${stagePath}.timeLimit.onExpire`,
-          bundle,
-          issues,
-        );
+        validateQuestTimeLimit(stage.timeLimit, `${stagePath}.timeLimit`, bundle, issues);
       }
 
       const knownTargets = new Set([
@@ -921,8 +963,8 @@ function validateWorkSlotCandidates(bundle: InitialDataBundle, issues: Validatio
 }
 /** Раскрывает группы slots в явный список пар, сохраняя типизацию элементов. */
 function listSlotGroups(
-  npcSlots: InitialNpcSlots | undefined,
-): readonly (readonly [string, readonly InitialNpcSlot[]])[] {
+  npcSlots: NpcSlotsByGroup | undefined,
+): readonly (readonly [string, readonly NpcSlotDefinition[]])[] {
   if (!npcSlots) {
     return [];
   }
@@ -991,7 +1033,7 @@ function validateTemplateSlots(
 
 function validateNpcs(bundle: InitialDataBundle, issues: ValidationIssue[]): void {
   for (const [npcId, npc] of Object.entries(bundle.npcs)) {
-    const path = `INITIAL_NPCS.${npcId}`;
+    const path = `NPC_DEFINITIONS.${npcId}`;
 
     if (npc.gender !== 'male' && npc.gender !== 'female') {
       issues.push({ path: `${path}.gender`, message: 'Обязательное поле: male или female' });
@@ -1123,7 +1165,7 @@ function validateSourceUniqueness(bundle: InitialDataBundle, issues: ValidationI
       validateActionSources(`POI-контекст "${poi.id}"`, poi.id, [
         {
           ids: bundle.frames[poi.templateId]?.actionIds,
-          path: `INITIAL_FRAMES.${poi.templateId}.actionIds`,
+          path: `FRAME_DEFINITIONS.${poi.templateId}.actionIds`,
         },
         { ids: template.actionIds, path: `POI_TEMPLATES.${poi.templateId}.actionIds` },
       ]);
@@ -1149,13 +1191,13 @@ function validateSourceUniqueness(bundle: InitialDataBundle, issues: ValidationI
               [
                 {
                   ids: bundle.frames[rootFrameId]?.actionIds,
-                  path: `INITIAL_FRAMES.${rootFrameId}.actionIds`,
+                  path: `FRAME_DEFINITIONS.${rootFrameId}.actionIds`,
                 },
                 {
                   ids: slot.actionIds,
                   path: `POI_TEMPLATES.${poi.templateId}.npcSlots.${slot.id}.actionIds`,
                 },
-                { ids: bundle.npcs[npcId]?.actionIds, path: `INITIAL_NPCS.${npcId}.actionIds` },
+                { ids: bundle.npcs[npcId]?.actionIds, path: `NPC_DEFINITIONS.${npcId}.actionIds` },
               ],
             );
             const slotSources = new Map<string, string[]>();
@@ -1168,7 +1210,7 @@ function validateSourceUniqueness(bundle: InitialDataBundle, issues: ValidationI
               ),
             );
             bundle.npcs[npcId]?.interceptorIds?.forEach((id) =>
-              register(slotSources, id, `INITIAL_NPCS.${npcId}.interceptorIds`),
+              register(slotSources, id, `NPC_DEFINITIONS.${npcId}.interceptorIds`),
             );
             (questInterceptorsByTarget.get(npcId) ?? []).forEach(({ id, source }) =>
               register(slotSources, id, source),
@@ -1206,7 +1248,7 @@ function collectQuestExecutablesByTarget(
     for (const [stageId, stage] of Object.entries(quest.stages)) {
       for (const [targetId, ids] of Object.entries(stage[field] ?? {})) {
         for (const id of ids ?? []) {
-          const source = `INITIAL_QUESTS.${questId}.stages.${stageId}.${field}.${targetId}`;
+          const source = `QUEST_DEFINITIONS.${questId}.stages.${stageId}.${field}.${targetId}`;
           const ref = { id, source, questId, stageId };
           const existing = byTarget.get(targetId);
 

@@ -1,18 +1,19 @@
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { INITIAL_ACTIONS } from '@/data/initial/actions';
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import { CONTEXT_EXIT_FRAMES } from '@/data/initial/interactionExits';
-import { INITIAL_INTERCEPTORS } from '@/data/initial/interceptors';
+import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
 import { t } from '@/systems/text/i18n';
-import type { InitialAction } from '@/types/action.types';
+import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
 import { resolveTimeOfDay } from '@/utils/timeOfDay';
 
 import { resolveInteractionPresentation } from './presentation';
 import { resolveInteractionOptions } from './resolveOptions';
+import { performTestFrameAction } from './testFrameAction';
 
 const state = () => useGameState.getState();
 const interaction = () => state().interactionSlice.currentInteraction;
@@ -20,9 +21,9 @@ const read = () => state().interactionSlice.actions.continueInteraction();
 const actionId = 'contextTest:action';
 const entryId = 'contextTest:entry';
 const hubTemplate = POI_TEMPLATES.fixtureHub;
-const act = (action: InitialAction) => {
-  INITIAL_ACTIONS[actionId] = action;
-  state().interactionSlice.actions.performAction(actionId);
+const act = (action: ActionDefinition) => {
+  ACTION_DEFINITIONS[actionId] = action;
+  performTestFrameAction(actionId);
 };
 const enterKeeper = () => {
   state().interactionSlice.actions.startNpcConversation('keeper', 'fixtureKeeper');
@@ -49,8 +50,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete INITIAL_ACTIONS[actionId];
-  delete INITIAL_INTERCEPTORS[entryId];
+  delete ACTION_DEFINITIONS[actionId];
+  delete INTERCEPTOR_DEFINITIONS[entryId];
   POI_TEMPLATES.fixtureHub = hubTemplate;
 });
 
@@ -176,7 +177,7 @@ describe('Context validity at the root boundary', () => {
   });
 
   it.each(['npcLeft', 'poiClosed'] as const)(
-    'checks %s after a timed Frame transition to the dialogue root',
+    'checks %s after a timed return to the dialogue root',
     (exitReason) => {
       enterKeeper();
       state().interactionSlice.actions.performAction('fixture:openKeeperInner');
@@ -187,7 +188,7 @@ describe('Context validity at the root boundary', () => {
         label: 'Finish talking',
         result: {
           narrative: ['The conversation draws to a close.'],
-          transition: { type: 'frame', frameId: 'fixtureHub/keeper', time: 12 * 60 },
+          transition: { type: 'root', time: 12 * 60 },
         },
       });
       expect(state().world.currentTime).toBe(before);
@@ -268,7 +269,7 @@ describe('Context validity at the root boundary', () => {
   it('checks closure before entry events when travel arrives after closing time', () => {
     state().world.actions.travelToPoi('fixtureOpenSite');
     read();
-    INITIAL_INTERCEPTORS[entryId] = { result: { effects: [{ type: 'addMoney', amount: 77 }] } };
+    INTERCEPTOR_DEFINITIONS[entryId] = { result: { effects: [{ type: 'addMoney', amount: 77 }] } };
     POI_TEMPLATES.fixtureHub = { ...hubTemplate, interceptorIds: [entryId] };
     closeAfter(12 * 60);
     act({

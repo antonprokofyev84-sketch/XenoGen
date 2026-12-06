@@ -1,4 +1,4 @@
-import type { InitialNpcMap, NpcBaseSchedule } from '@/types/npcContent.types';
+import type { NpcBaseSchedule, NpcDefinitionMap } from '@/types/npcContent.types';
 
 /**
  * Технические фикстуры NPC.
@@ -44,7 +44,7 @@ const HIDDEN_SCHEDULE: NpcBaseSchedule = {
   night: 'hidden',
 };
 
-export const FIXTURE_NPCS: InitialNpcMap = {
+export const FIXTURE_NPCS: NpcDefinitionMap = {
   /** Работник hub: занимает work slot, пока POI открыт. */
   fixtureKeeper: {
     name: 'Bob',

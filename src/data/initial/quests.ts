@@ -1,4 +1,4 @@
-import type { InitialQuestMap } from '@/types/questContent.types';
+import type { QuestDefinitionMap } from '@/types/questContent.types';
 
 import { FIXTURE_QUESTS } from './fixtures/quests.fixture';
 
@@ -8,4 +8,4 @@ import { FIXTURE_QUESTS } from './fixtures/quests.fixture';
  * Runtime создаётся сразу для всех квестов при создании новой игры, включая
  * ещё не принятые: это позволяет записывать их переменные заранее.
  */
-export const INITIAL_QUESTS: InitialQuestMap = { ...FIXTURE_QUESTS };
+export const QUEST_DEFINITIONS: QuestDefinitionMap = { ...FIXTURE_QUESTS };

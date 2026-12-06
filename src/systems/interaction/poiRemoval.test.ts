@@ -1,18 +1,19 @@
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { INITIAL_ACTIONS } from '@/data/initial/actions';
-import { INITIAL_FRAMES } from '@/data/initial/frames';
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
+import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import { CONTEXT_EXIT_FRAMES } from '@/data/initial/interactionExits';
-import { INITIAL_INTERCEPTORS } from '@/data/initial/interceptors';
+import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
 import { t } from '@/systems/text/i18n';
-import type { InitialAction } from '@/types/action.types';
+import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
 
 import { resolveInteractionPresentation } from './presentation';
 import { resolveInteractionOptions } from './resolveOptions';
+import { performTestFrameAction } from './testFrameAction';
 
 const state = () => useGameState.getState();
 const interaction = () => state().interactionSlice.currentInteraction;
@@ -21,9 +22,9 @@ const actionId = 'removalTest:action';
 const markerId = 'removalTest:mark';
 const tailId = 'removalTest:tail';
 const hubTemplate = POI_TEMPLATES.fixtureHub;
-const act = (action: InitialAction) => {
-  INITIAL_ACTIONS[actionId] = action;
-  state().interactionSlice.actions.performAction(actionId);
+const act = (action: ActionDefinition) => {
+  ACTION_DEFINITIONS[actionId] = action;
+  performTestFrameAction(actionId);
 };
 
 beforeEach(() => {
@@ -36,9 +37,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete INITIAL_ACTIONS[actionId];
-  delete INITIAL_INTERCEPTORS[markerId];
-  delete INITIAL_INTERCEPTORS[tailId];
+  delete ACTION_DEFINITIONS[actionId];
+  delete INTERCEPTOR_DEFINITIONS[markerId];
+  delete INTERCEPTOR_DEFINITIONS[tailId];
   POI_TEMPLATES.fixtureHub = hubTemplate;
 });
 
@@ -71,7 +72,7 @@ describe('Marked POI interaction and daily cleanup', () => {
     });
     expect(interaction()?.activeFrameId).toBe(CONTEXT_EXIT_FRAMES.poiPendingRemoval);
     expect(resolveInteractionPresentation(state()).background).toBe(
-      INITIAL_FRAMES.fixtureHub.background,
+      FRAME_DEFINITIONS.fixtureHub.background,
     );
   });
 
@@ -245,11 +246,11 @@ describe('Marked POI interaction and daily cleanup', () => {
   });
 
   it('stops the entry queue when an Interceptor marks the POI', () => {
-    INITIAL_INTERCEPTORS[markerId] = {
+    INTERCEPTOR_DEFINITIONS[markerId] = {
       priority: 200,
       result: { effects: [{ type: 'markCurrentPoiForRemoval' }] },
     };
-    INITIAL_INTERCEPTORS[tailId] = {
+    INTERCEPTOR_DEFINITIONS[tailId] = {
       priority: 100,
       result: { effects: [{ type: 'addMoney', amount: 77 }] },
     };

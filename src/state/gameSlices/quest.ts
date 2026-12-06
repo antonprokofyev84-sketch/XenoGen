@@ -1,4 +1,4 @@
-import { INITIAL_QUESTS } from '@/data/initial/quests';
+import { QUEST_DEFINITIONS } from '@/data/initial/quests';
 import type { StoreState } from '@/state/useGameState';
 import {
   addStageBindings,
@@ -88,8 +88,8 @@ const requireRunningQuest = (
 };
 
 const initializeQuestsDraft = (state: StoreState) => {
-  const questsById = createInitialQuestRuntimes(INITIAL_QUESTS);
-  const indexes = buildQuestIndexes(INITIAL_QUESTS, questsById);
+  const questsById = createInitialQuestRuntimes(QUEST_DEFINITIONS);
+  const indexes = buildQuestIndexes(QUEST_DEFINITIONS, questsById);
 
   state.questSlice.questsById = questsById;
   state.questSlice.questActionIdsByTarget = indexes.actionIdsByTarget;
@@ -107,7 +107,7 @@ const setQuestStageDraft = (state: StoreState, questId: string, stageId: string)
   const quest = requireRunningQuest(state, questId, 'setQuestStage');
   if (quest.stageId === stageId) return;
 
-  const definition = INITIAL_QUESTS[questId];
+  const definition = QUEST_DEFINITIONS[questId];
   const nextStage = definition.stages[stageId];
 
   const indexes = getIndexes(state);
@@ -171,7 +171,7 @@ const finishQuestDraft = (state: StoreState, questId: string, status: 'completed
     questId,
     status === 'completed' ? 'completeQuest' : 'failQuest',
   );
-  removeStageBindings(getIndexes(state), INITIAL_QUESTS[questId].stages[quest.stageId]);
+  removeStageBindings(getIndexes(state), QUEST_DEFINITIONS[questId].stages[quest.stageId]);
 
   state.questSlice.questsById[questId] = {
     status,

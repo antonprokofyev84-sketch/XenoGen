@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { INITIAL_ACTIONS } from '@/data/initial/actions';
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import { CONTEXT_EXIT_FRAMES } from '@/data/initial/interactionExits';
-import { INITIAL_INTERCEPTORS } from '@/data/initial/interceptors';
+import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
-import type { InitialAction } from '@/types/action.types';
+import type { ActionDefinition } from '@/types/action.types';
+
+import { performTestFrameAction } from './testFrameAction';
 
 const state = () => useGameState.getState();
 const read = () => state().interactionSlice.actions.continueInteraction();
@@ -15,9 +17,9 @@ const lateId = 'entryTest:late';
 const tailId = 'entryTest:tail';
 const actionId = 'entryTest:wait';
 const template = POI_TEMPLATES.fixtureHub;
-const act = (action: InitialAction) => {
-  INITIAL_ACTIONS[actionId] = action;
-  state().interactionSlice.actions.performAction(actionId);
+const act = (action: ActionDefinition) => {
+  ACTION_DEFINITIONS[actionId] = action;
+  performTestFrameAction(actionId);
 };
 const reenter = () => {
   state().world.actions.travelToPoi('fixtureOpenSite');
@@ -27,8 +29,8 @@ const reenter = () => {
 };
 
 beforeEach(() => {
-  INITIAL_INTERCEPTORS[entryId] = { result: { effects: [{ type: 'addMoney', amount: 1 }] } };
-  INITIAL_INTERCEPTORS[lateId] = {
+  INTERCEPTOR_DEFINITIONS[entryId] = { result: { effects: [{ type: 'addMoney', amount: 1 }] } };
+  INTERCEPTOR_DEFINITIONS[lateId] = {
     conditions: [{ type: 'questVar', questId: 'fixtureQuest', key: 'ready', equals: true }],
     result: { effects: [{ type: 'addMoney', amount: 7 }] },
   };
@@ -43,14 +45,21 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete INITIAL_INTERCEPTORS[entryId];
-  delete INITIAL_INTERCEPTORS[lateId];
-  delete INITIAL_INTERCEPTORS[tailId];
-  delete INITIAL_ACTIONS[actionId];
+  delete INTERCEPTOR_DEFINITIONS[entryId];
+  delete INTERCEPTOR_DEFINITIONS[lateId];
+  delete INTERCEPTOR_DEFINITIONS[tailId];
+  delete ACTION_DEFINITIONS[actionId];
   POI_TEMPLATES.fixtureHub = template;
 });
 
 describe('Interceptors belong to an entry', () => {
+  it('rejects a root addressed by an Action or Interceptor frame transition', () => {
+    const transition = { type: 'frame', frameId: 'fixtureHub/keeper' } as const;
+    expect(() => act({ label: 'Enter', result: { transition } })).toThrow(transition.frameId);
+    INTERCEPTOR_DEFINITIONS[entryId] = { result: { transition } };
+    expect(reenter).toThrow(transition.frameId);
+  });
+
   it('keeps one history while entering and leaving an NPC conversation', () => {
     const poiHistory = state().interactionSlice.currentInteraction?.log;
     state().interactionSlice.actions.startNpcConversation('keeper', 'fixtureKeeper');
@@ -58,6 +67,8 @@ describe('Interceptors belong to an entry', () => {
     read();
     const conversationHistory = state().interactionSlice.currentInteraction?.log;
     state().interactionSlice.actions.endNpcConversation();
+    expect(state().interactionSlice.currentInteraction?.currentEntry).toBeNull();
+    read();
     expect(state().interactionSlice.currentInteraction?.log).toEqual(conversationHistory);
     expect(state().interactionSlice.currentInteraction).toMatchObject({
       poiId: 'fixtureHub',
@@ -74,7 +85,7 @@ describe('Interceptors belong to an entry', () => {
   ] as const)(
     'starts the %s NPC entry only when the NPC identity changes',
     (group, slotId, npcId) => {
-      INITIAL_INTERCEPTORS[tailId] = { result: { effects: [{ type: 'addMoney', amount: 3 }] } };
+      INTERCEPTOR_DEFINITIONS[tailId] = { result: { effects: [{ type: 'addMoney', amount: 3 }] } };
       POI_TEMPLATES.fixtureHub = {
         ...POI_TEMPLATES.fixtureHub,
         npcSlots: {
@@ -150,12 +161,12 @@ describe('Interceptors belong to an entry', () => {
   });
 
   it('preserves the remaining entry snapshot through time and resumes it after the event Frame', () => {
-    INITIAL_INTERCEPTORS[entryId] = {
+    INTERCEPTOR_DEFINITIONS[entryId] = {
       priority: 200,
       executionLimit: { total: 1 },
       result: { transition: { type: 'frame', frameId: 'fixtureHub:inner' } },
     };
-    INITIAL_INTERCEPTORS[tailId] = { result: { effects: [{ type: 'addMoney', amount: 3 }] } };
+    INTERCEPTOR_DEFINITIONS[tailId] = { result: { effects: [{ type: 'addMoney', amount: 3 }] } };
     POI_TEMPLATES.fixtureHub = { ...template, interceptorIds: [entryId, tailId, lateId] };
     reenter();
     expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe('fixtureHub:inner');
@@ -235,13 +246,14 @@ describe('Interceptors belong to an entry', () => {
     }
     expect(state().interactionSlice.currentInteraction?.npcId).toBeUndefined();
     expect(state().interactionSlice.currentInteraction?.poiId).toBe('fixtureHub');
+    expect(state().interactionSlice.currentInteraction?.currentEntry).toBeNull();
     expect(state().npcSlice.byId[npcId].timesMet).toBe(1);
     expect(money()).toBe(101);
   });
 
   it('rolls entry appearance only on entry, including after the daily cache expires', () => {
     const appearance = vi.fn(() => 0);
-    INITIAL_INTERCEPTORS[entryId] = { appearanceChance: appearance, result: {} };
+    INTERCEPTOR_DEFINITIONS[entryId] = { appearanceChance: appearance, result: {} };
     reenter();
     expect(appearance).toHaveBeenCalledTimes(1);
     state().world.actions.changeTime(2 * 1440);

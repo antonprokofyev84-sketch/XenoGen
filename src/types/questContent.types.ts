@@ -1,6 +1,6 @@
 import type { LocalizedText } from './common.types';
 import type { Effect } from './gameEffect.types';
-import type { ActionId, InterceptorId, QuestStageId, QuestTargetId } from './ids.types';
+import type { ActionId, InterceptorId, QuestId, QuestStageId, QuestTargetId } from './ids.types';
 
 /**
  * Контракт статических квестов.
@@ -26,7 +26,7 @@ export interface QuestTimeLimit {
   showInJournal: boolean;
 }
 
-export interface InitialQuestStage {
+export interface QuestStageDefinition {
   title?: LocalizedText;
 
   /** Запись, добавляемая в историю квеста при переходе на стадию. */
@@ -42,7 +42,7 @@ export interface InitialQuestStage {
   interceptorIdsByTarget?: Partial<Record<QuestTargetId, InterceptorId[]>>;
 }
 
-export interface InitialQuest {
+export interface QuestDefinition {
   name: LocalizedText;
 
   /** Основная задача квеста; становится первой записью журнала. */
@@ -54,7 +54,7 @@ export interface InitialQuest {
   /** Общий тайм-лимит квеста; не уменьшается, пока status === `initial`. */
   timeLimit?: QuestTimeLimit;
 
-  stages: Record<QuestStageId, InitialQuestStage>;
+  stages: Record<QuestStageId, QuestStageDefinition>;
 }
 
-export type InitialQuestMap = Record<string, InitialQuest>;
+export type QuestDefinitionMap = Record<QuestId, QuestDefinition>;

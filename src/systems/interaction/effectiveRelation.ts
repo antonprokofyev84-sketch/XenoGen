@@ -1,5 +1,5 @@
 import { getLoyaltyProfile } from '@/data/factionsLoyalty.rules';
-import { INITIAL_NPCS } from '@/data/initial/npcs';
+import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import type { StoreState } from '@/state/useGameState';
 import type { FactionId } from '@/types/ids.types';
 
@@ -27,7 +27,7 @@ export function resolveCurrentNpcEffectiveRelation(state: StoreState): number | 
   const npcId = state.interactionSlice.currentInteraction?.npcId;
   if (npcId === undefined) return undefined;
   const npc = state.npcSlice.byId[npcId];
-  const factionId = INITIAL_NPCS[npcId].faction;
+  const factionId = NPC_DEFINITIONS[npcId].faction;
 
   return resolveEffectiveRelation({
     factionId,

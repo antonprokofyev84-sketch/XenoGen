@@ -1,18 +1,21 @@
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { INITIAL_ACTIONS } from '@/data/initial/actions';
+import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import { createInitialDataBundle } from '@/data/initial/bundle';
-import { INITIAL_FRAMES } from '@/data/initial/frames';
-import { INITIAL_INTERCEPTORS } from '@/data/initial/interceptors';
+import { FRAME_DEFINITIONS } from '@/data/initial/frames';
+import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
 import { TravelManager } from '@/systems/travel/travelManager';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
-import type { InitialAction } from '@/types/action.types';
+import { resolvePoiEntryBlock } from '@/systems/world/poiEntry';
+import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
+import { getNextTimeOfDayStart } from '@/utils/timeOfDay';
 
 import { resolveInteractionPresentation } from './presentation';
+import { performTestFrameAction } from './testFrameAction';
 
 const state = () => useGameState.getState();
 const read = () => state().interactionSlice.actions.continueInteraction();
@@ -22,10 +25,10 @@ const sourceEvent = 'timingTest:source';
 const arrivalEvent = 'timingTest:arrival';
 const hubTemplate = POI_TEMPLATES.fixtureHub;
 const yardTemplate = POI_TEMPLATES.fixtureOpenSite;
-const install = (action: InitialAction) => {
-  INITIAL_ACTIONS[actionId] = action;
+const install = (action: ActionDefinition) => {
+  ACTION_DEFINITIONS[actionId] = action;
 };
-const act = () => state().interactionSlice.actions.performAction(actionId);
+const act = () => performTestFrameAction(actionId);
 const nearMidnight = () => {
   const now = new Date(state().world.currentTime);
   state().world.actions.changeTime(24 * 60 - now.getHours() * 60 - now.getMinutes() - 10);
@@ -43,17 +46,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete INITIAL_ACTIONS[actionId];
-  delete INITIAL_FRAMES[arrivalFrame];
-  delete INITIAL_INTERCEPTORS[sourceEvent];
-  delete INITIAL_INTERCEPTORS[arrivalEvent];
+  delete ACTION_DEFINITIONS[actionId];
+  delete FRAME_DEFINITIONS[arrivalFrame];
+  delete INTERCEPTOR_DEFINITIONS[sourceEvent];
+  delete INTERCEPTOR_DEFINITIONS[arrivalEvent];
   POI_TEMPLATES.fixtureHub = hubTemplate;
   POI_TEMPLATES.fixtureOpenSite = yardTemplate;
 });
 
 describe('Transition duration and mandatory continuation', () => {
   it('keeps the source scene until continue, then spends four hours before opening a Frame', () => {
-    INITIAL_FRAMES[arrivalFrame] = { background: 'arrival-background', narrative: ['Awake.'] };
+    FRAME_DEFINITIONS[arrivalFrame] = { background: 'arrival-background', narrative: ['Awake.'] };
     install({
       label: 'A fight',
       cost: { time: 5 },
@@ -146,6 +149,46 @@ describe('Transition duration and mandatory continuation', () => {
         'Cannot travel from fixtureHub to fixtureOpenSite',
       );
       expect(state()).toBe(beforeTravel);
+    },
+  );
+
+  it.each([
+    ['poi', 'travel'],
+    ['relocateToPoi', 'relocate'],
+  ] as const)(
+    'keeps Continue blocked for %s when Action time takes the destination past closing',
+    (type, operation) => {
+      const poiId = 'fixtureClosedSite';
+      const now = state().world.currentTime;
+      const closingTime = getNextTimeOfDayStart(now, 'night');
+      expect(TravelManager.computeTravel(state(), poiId).canTravel).toBe(true);
+      install({
+        label: 'Prepare to leave',
+        cost: { money: 7, time: (closingTime - now) / 60000 },
+        result: {
+          narrative: ['Ready to leave.'],
+          transition: { type, poiId },
+        },
+      });
+      act();
+
+      const beforeContinue = state();
+      const error = `Cannot ${operation} from fixtureHub to ${poiId}`;
+      expect(beforeContinue.world.currentTime).toBe(closingTime);
+      expect(resolvePoiEntryBlock(beforeContinue, poiId)).toBe('closed');
+      expect(beforeContinue.inventory.containers.protagonist.money).toBe(93);
+      expect(read).toThrow(error);
+      expect(state()).toBe(beforeContinue);
+
+      state().world.actions.restUntilMorning();
+      state().world.actions.travelToPoi('0-0');
+      state().interactionSlice.actions.performAction('fixture:openInnerFrame');
+      expect(read).toThrow(error);
+      expect(state()).toBe(beforeContinue);
+      expect(resolveInteractionPresentation(state()).reading).toMatchObject({
+        mode: 'narrative',
+        blocks: ['Ready to leave.'],
+      });
     },
   );
 
@@ -276,10 +319,12 @@ describe('Transition duration and mandatory continuation', () => {
 
   it('crosses midnight with the source interaction closed and only executes destination entry events', () => {
     nearMidnight();
-    INITIAL_INTERCEPTORS[sourceEvent] = {
+    INTERCEPTOR_DEFINITIONS[sourceEvent] = {
       result: { effects: [{ type: 'addMoney', amount: 100 }] },
     };
-    INITIAL_INTERCEPTORS[arrivalEvent] = { result: { effects: [{ type: 'addMoney', amount: 7 }] } };
+    INTERCEPTOR_DEFINITIONS[arrivalEvent] = {
+      result: { effects: [{ type: 'addMoney', amount: 7 }] },
+    };
     POI_TEMPLATES.fixtureHub = { ...hubTemplate, interceptorIds: [sourceEvent] };
     POI_TEMPLATES.fixtureOpenSite = { ...yardTemplate, interceptorIds: [arrivalEvent] };
     install({

@@ -2,7 +2,7 @@ import type { Rng } from '@/systems/rolls/rng';
 import { defaultRng, pickOne, rollChance } from '@/systems/rolls/rng';
 import type { NpcId, PoiId, SlotId } from '@/types/ids.types';
 import type { NpcSlotGroup, OccupancyState, ResolvedNpcSchedule } from '@/types/occupancy.types';
-import type { InitialNpcSlots, RuntimeSlotAssignments } from '@/types/poiContent.types';
+import type { NpcSlotsByGroup, RuntimeSlotAssignments } from '@/types/poiContent.types';
 
 /**
  * Фактическое заполнение slots одного POI.
@@ -17,7 +17,7 @@ const SLOT_GROUP_ORDER: readonly NpcSlotGroup[] = ['work', 'freeTime', 'home'];
 
 export interface SlotOccupancyInput {
   poiId: PoiId;
-  npcSlots: InitialNpcSlots | undefined;
+  npcSlots: NpcSlotsByGroup | undefined;
   schedulesByNpcId: Record<NpcId, ResolvedNpcSchedule>;
   assignments: RuntimeSlotAssignments;
 
