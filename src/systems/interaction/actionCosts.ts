@@ -44,14 +44,17 @@ export function resolveActionCost(
 ): ResolvedActionCost {
   if (!cost) return { ...EMPTY_RESOLVED_COST, items: [] };
 
+  const itemCounts = new Map<string, number>();
+  for (const { itemId, count } of cost.items ?? []) {
+    const total = (itemCounts.get(itemId) ?? 0) + resolveActionNumber(count, actionContext);
+    itemCounts.set(itemId, total);
+  }
+
   return {
     money: cost.money === undefined ? 0 : resolveActionNumber(cost.money, actionContext),
     stamina: cost.stamina === undefined ? 0 : resolveActionNumber(cost.stamina, actionContext),
     time: cost.time === undefined ? 0 : resolveActionNumber(cost.time, actionContext),
-    items: (cost.items ?? []).map((item) => ({
-      itemId: item.itemId,
-      count: resolveActionNumber(item.count, actionContext),
-    })),
+    items: Array.from(itemCounts, ([itemId, count]) => ({ itemId, count })),
   };
 }
 
@@ -95,7 +98,7 @@ export function payResolvedCost(state: StoreState, cost: ResolvedActionCost): vo
 
     // Доступность проверена до списания, поэтому остаток — нарушенный инвариант.
     if (unpaid > 0) {
-      console.warn(`cost: не списано ${unpaid} шт. "${item.itemId}"`);
+      throw new Error(`cost: не списано ${unpaid} шт. "${item.itemId}"`);
     }
   }
 

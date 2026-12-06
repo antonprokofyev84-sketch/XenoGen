@@ -189,4 +189,64 @@ describe('Action options and explanations', () => {
     expect(money).toHaveBeenCalledTimes(1);
     expect(state().inventory.containers.protagonist.money).toBe(93);
   });
+
+  it('checks and pays the combined cost when an item appears twice', () => {
+    install({
+      label: 'Combined price',
+      cost: {
+        items: [
+          { itemId: 'scrap', count: 3 },
+          { itemId: 'scrap', count: 3 },
+        ],
+      },
+      result: { effects: [{ type: 'addMoney', amount: 7 }] },
+    });
+    const before = state();
+    expect(option()).toMatchObject({ isDisabled: true });
+    before.interactionSlice.actions.performAction(actionId);
+    expect(state()).toBe(before);
+
+    state().inventory.actions.addItem('protagonist', {
+      templateId: 'scrap',
+      type: 'resource',
+      rarity: 'common',
+      quantity: 1,
+    });
+    expect(option()).toMatchObject({ isDisabled: false });
+    state().interactionSlice.actions.performAction(actionId);
+    expect(state().inventory.containers.protagonist.money).toBe(107);
+    expect(
+      state().inventory.containers.protagonist.items.some((item) => item.templateId === 'scrap'),
+    ).toBe(false);
+  });
+
+  it('rolls back payment and limits when all resolved result weights are zero', () => {
+    install({
+      label: 'Invalid outcome',
+      cost: { money: 7, time: 30, items: [{ itemId: 'scrap', count: 2 }] },
+      executionLimit: { perDay: 1, total: 1 },
+      result: [{ weight: () => 0, result: {} }],
+    });
+    const before = state();
+
+    expect(() => before.interactionSlice.actions.performAction(actionId)).toThrow(
+      `Action "${actionId}" не выбрал результат`,
+    );
+    expect(state()).toBe(before);
+  });
+
+  it.each([
+    [{ type: 'modifyTension', delta: 5 }, 'modifyTension: эффект требует slot/NPC-контекст'],
+    [
+      { type: 'setPoiEntryDisabled', poiId: 'missingPoi', isDisabled: true },
+      'не разрешается POI "missingPoi"',
+    ],
+    [{ type: 'removeItem', itemId: 'missingItem', count: 1 }, 'неизвестный предмет "missingItem"'],
+  ] as const)('rolls back the Action when an effect has an invalid target', (effect, message) => {
+    install({ label: 'Invalid effect', cost: { money: 7 }, result: { effects: [effect] } });
+    const before = state();
+
+    expect(() => before.interactionSlice.actions.performAction(actionId)).toThrow(message);
+    expect(state()).toBe(before);
+  });
 });

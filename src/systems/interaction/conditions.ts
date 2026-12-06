@@ -120,9 +120,10 @@ export function evaluateCondition(
       return quest.status === condition.status;
     }
 
-    default:
-      console.warn('Неизвестное условие', condition);
-      return false;
+    default: {
+      const unknownCondition: never = condition;
+      throw new Error(`Неизвестное условие: ${JSON.stringify(unknownCondition)}`);
+    }
   }
 }
 

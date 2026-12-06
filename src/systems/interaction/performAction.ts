@@ -55,8 +55,7 @@ export function performAction(state: StoreState, actionId: string, cost: Resolve
   const result: ActionResult | undefined = selectOutcome(outcome, actionContext);
 
   if (!result) {
-    console.warn(`performAction: Action "${actionId}" не выбрал результат`);
-    return;
+    throw new Error(`Action "${actionId}" не выбрал результат`);
   }
 
   // 3. Effects и narrative исходного контекста.

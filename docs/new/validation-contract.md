@@ -57,8 +57,10 @@ Dev entry point выводит их в консоль; для автоматич
 
 Conditions с неявным субъектом и effects с текущей целью должны размещаться
 там, где эта цель разрешима. Например, `affection` без `npcId` требует
-NPC-контекст, а глобальный quest timer использует явный POI ID. Поля целей
-описаны в [контракте Actions](action-initial-data-design.md#transitions-и-цели-effects).
+NPC-контекст. В `onExpire` квестовых таймеров валидатор отклоняет `$currentPoi`,
+`markCurrentPoiForRemoval`, `changeRegionParameter` и `modifyTension`. Явные
+цели блокировки входа проверяются по ID экземпляров POI из initial-данных.
+Поля целей и поведение после удаления POI описаны в [контракте Actions](action-initial-data-design.md#transitions-и-цели-effects).
 Личность NPC определяется runtime-контекстом, а не префиксом Frame ID.
 
 ## Фактическое покрытие и runtime

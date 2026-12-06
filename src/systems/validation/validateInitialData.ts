@@ -97,23 +97,6 @@ function collectOutcomes(definition: ActionDefinition): ActionOutcome[] {
   return definition.result === undefined ? [] : [definition.result];
 }
 
-/** Разворачивает outcome в плоский список effects всех его вариантов. */
-function collectEffectGroups(outcome: ActionOutcome): Effect[][] {
-  if (Array.isArray(outcome)) {
-    return outcome.map((weighted) => weighted.result.effects ?? []);
-  }
-
-  return [outcome.effects ?? []];
-}
-
-function collectNarratives(outcome: ActionOutcome): NarrativeBlock[][] {
-  if (Array.isArray(outcome)) {
-    return outcome.map((weighted) => weighted.result.narrative ?? []);
-  }
-
-  return [outcome.narrative ?? []];
-}
-
 // ============================================================
 // 1. Frame ID grammar
 // ============================================================
@@ -276,6 +259,7 @@ function validateEffects(
   path: string,
   bundle: InitialDataBundle,
   issues: ValidationIssue[],
+  source: 'contextual' | 'questTimer' = 'contextual',
 ): void {
   if (!effects) {
     return;
@@ -340,15 +324,39 @@ function validateEffects(
         break;
 
       case 'disablePoiEntryForDays':
-        if (!isPositiveInteger(effect.days)) {
+      case 'setPoiEntryDisabled':
+        if (effect.type === 'disablePoiEntryForDays' && !isPositiveInteger(effect.days)) {
           issues.push({
             path: effectPath,
             message: `"days" должен быть положительным целым, получено ${effect.days}`,
           });
         }
+        if (effect.poiId === CURRENT_POI_TARGET) {
+          if (source === 'questTimer') {
+            issues.push({
+              path: effectPath,
+              message: `Для ${effect.type} в таймере укажите конкретный poiId вместо ${CURRENT_POI_TARGET}`,
+            });
+          }
+        } else if (
+          !Object.values(bundle.poisByCell).some((pois) =>
+            pois?.some((poi) => poi.id === effect.poiId),
+          )
+        ) {
+          issues.push({
+            path: `${effectPath}.poiId`,
+            message: `Неизвестный POI "${effect.poiId}" для ${effect.type}`,
+          });
+        }
         break;
 
       case 'changeRegionParameter':
+        if (source === 'questTimer') {
+          issues.push({
+            path: effectPath,
+            message: `Эффект ${effect.type} требует текущий POI, которого у таймера нет`,
+          });
+        }
         if (!REGION_PARAMETER_KEYS.includes(effect.cellParam)) {
           issues.push({
             path: effectPath,
@@ -359,6 +367,17 @@ function validateEffects(
           issues.push({
             path: effectPath,
             message: `"chance" должен быть в диапазоне 0..1, получено ${effect.chance}`,
+          });
+        }
+        break;
+
+      case 'markCurrentPoiForRemoval':
+      case 'modifyTension':
+        if (source === 'questTimer') {
+          const subject = effect.type === 'modifyTension' ? 'текущего NPC' : 'текущий POI';
+          issues.push({
+            path: effectPath,
+            message: `Эффект ${effect.type} требует ${subject}, которого у таймера нет`,
           });
         }
         break;
@@ -501,22 +520,15 @@ function validateActions(bundle: InitialDataBundle, issues: ValidationIssue[]): 
         }
       }
 
-      collectEffectGroups(outcome).forEach((effects, groupIndex) => {
-        validateEffects(effects, `${outcomePath}[${groupIndex}].effects`, bundle, issues);
-      });
+      const results = Array.isArray(outcome)
+        ? outcome.map((weighted) => weighted.result)
+        : [outcome];
+      results.forEach((result, index) => {
+        const resultPath = Array.isArray(outcome) ? `${outcomePath}[${index}].result` : outcomePath;
+        validateEffects(result.effects, `${resultPath}.effects`, bundle, issues);
+        validateNarrative(result.narrative ?? [], `${resultPath}.narrative`, issues);
 
-      collectNarratives(outcome).forEach((blocks, groupIndex) => {
-        validateNarrative(blocks, `${outcomePath}[${groupIndex}].narrative`, issues);
-      });
-
-      const transitions = Array.isArray(outcome)
-        ? outcome.map((weighted) => weighted.result.transition)
-        : [outcome.transition];
-
-      transitions.forEach((transition, transitionIndex) => {
-        const resultPath = Array.isArray(outcome)
-          ? `${outcomePath}[${transitionIndex}].result`
-          : outcomePath;
+        const { transition } = result;
         if (
           transition?.time !== undefined &&
           (!Number.isFinite(transition.time) || transition.time < 0)
@@ -660,29 +672,7 @@ function validateQuestTimeLimit(
     });
   }
 
-  const effectsPath = `${path}.onExpire`;
-  validateEffects(timeLimit.onExpire, effectsPath, bundle, issues);
-  timeLimit.onExpire.forEach((effect, index) => {
-    let message: string;
-    switch (effect.type) {
-      case 'markCurrentPoiForRemoval':
-      case 'changeRegionParameter':
-        message = `Эффект ${effect.type} требует текущий POI, которого у таймера нет`;
-        break;
-      case 'modifyTension':
-        message = `Эффект ${effect.type} требует текущего NPC, которого у таймера нет`;
-        break;
-      case 'setPoiEntryDisabled':
-      case 'disablePoiEntryForDays':
-        if (effect.poiId !== CURRENT_POI_TARGET) return;
-        message = `Для ${effect.type} в таймере укажите конкретный poiId вместо ${CURRENT_POI_TARGET}`;
-        break;
-      default:
-        return;
-    }
-
-    issues.push({ path: `${effectsPath}[${index}]`, message });
-  });
+  validateEffects(timeLimit.onExpire, `${path}.onExpire`, bundle, issues, 'questTimer');
 }
 
 function validateQuests(bundle: InitialDataBundle, issues: ValidationIssue[]): void {

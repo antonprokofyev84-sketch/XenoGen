@@ -53,4 +53,48 @@ describe('Quest and stage timer effects', () => {
       ]),
     ).toEqual([]);
   });
+
+  it('rejects unknown POI ids and ids of map cells as entry targets', () => {
+    const issues = validateTimers([
+      { type: 'setPoiEntryDisabled', poiId: 'missingPoi', isDisabled: true },
+      { type: 'disablePoiEntryForDays', poiId: '0-0', days: 1 },
+    ]);
+    const timers = ['QUEST_DEFINITIONS.delivery', 'QUEST_DEFINITIONS.delivery.stages.deliver'];
+    expect(issues).toEqual(
+      timers.flatMap((path) =>
+        ['missingPoi', '0-0'].map((poiId, index) => ({
+          path: `${path}.timeLimit.onExpire[${index}].poiId`,
+          message: expect.stringContaining(poiId),
+        })),
+      ),
+    );
+  });
+});
+
+it('points to the invalid POI reference in direct and weighted Action results', () => {
+  const bundle = createInitialDataBundle();
+  const effect: Effect = { type: 'setPoiEntryDisabled', poiId: 'missingPoi', isDisabled: true };
+
+  expect(
+    validateInitialData({
+      ...bundle,
+      actions: {
+        ...bundle.actions,
+        lockDirect: { label: 'Lock', result: { effects: [effect] } },
+        lockWeighted: {
+          label: 'Lock',
+          result: [{ weight: 1, result: { effects: [effect] } }],
+        },
+      },
+    }),
+  ).toEqual([
+    {
+      path: 'ACTION_DEFINITIONS.lockDirect.result.effects[0].poiId',
+      message: expect.stringContaining(effect.poiId),
+    },
+    {
+      path: 'ACTION_DEFINITIONS.lockWeighted.result[0].result.effects[0].poiId',
+      message: expect.stringContaining(effect.poiId),
+    },
+  ]);
 });

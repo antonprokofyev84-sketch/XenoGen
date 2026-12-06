@@ -43,6 +43,37 @@ afterEach(() => {
 });
 
 describe('Quest timers at the day boundary', () => {
+  it('continues a timer block after its known POI target has expired', () => {
+    startDelivery(
+      {
+        deliver: {
+          timeLimit: {
+            ...oneDay(
+              { type: 'setPoiEntryDisabled', poiId: 'fixtureTempSite', isDisabled: true },
+              { type: 'disablePoiEntryForDays', poiId: 'fixtureTempSite', days: 1 },
+              { type: 'addMoney', amount: 7 },
+              { type: 'completeQuest', questId },
+            ),
+            days: 2,
+          },
+        },
+      },
+      { ...oneDay({ type: 'failQuest', questId }), days: 5 },
+    );
+
+    advanceDays(2);
+    expect(state().poiSlice.pois.fixtureTempSite).toBeUndefined();
+    const before = state();
+    expect(quest()).toMatchObject({ status: 'active', stageDaysLeft: 1 });
+
+    advanceDays(1);
+    expect(quest().status).toBe('completed');
+    expect(state().world.currentTime).toBe(before.world.currentTime + 24 * 60 * 60_000);
+    expect(state().inventory.containers.protagonist.money).toBe(
+      before.inventory.containers.protagonist.money + 7,
+    );
+  });
+
   it('runs the whole stage block and cancels the quest deadline when the stage completes the quest', () => {
     startDelivery(
       {

@@ -1,4 +1,5 @@
 import { PROTAGONIST_ID } from '@/constants';
+import { INITIAL_POIS_BY_CELL } from '@/data/initial/pois';
 import { ITEMS_TEMPLATES_DB } from '@/data/items.templates';
 import { inventoryDraft } from '@/state/gameSlices/inventory';
 import { partyDraft } from '@/state/gameSlices/party';
@@ -7,10 +8,15 @@ import type { StoreState } from '@/state/useGameState';
 import { modifyNpcDailyTension } from '@/systems/interaction/dailyMemory';
 import { applyChangeRegionParameter } from '@/systems/world/dayPass';
 import { markPoiForRemoval } from '@/systems/world/worldTree';
-import type { Effect, PoiEffectTarget } from '@/types/gameEffect.types';
+import type {
+  DisablePoiEntryForDaysEffect,
+  Effect,
+  SetPoiEntryDisabledEffect,
+} from '@/types/gameEffect.types';
 import { CURRENT_POI_TARGET } from '@/types/gameEffect.types';
 import type { NpcId, PoiId } from '@/types/ids.types';
-import type { InventoryItem, ItemType } from '@/types/inventory.types';
+import type { ItemType } from '@/types/inventory.types';
+import type { NonCellPoiNode } from '@/types/worldNode.types';
 import { isCellNode, isNonCellNode } from '@/types/worldNode.types';
 
 /**
@@ -38,38 +44,44 @@ export interface EffectContext {
   readonly npcId?: NpcId;
 }
 
-const resolvePoiTarget = (target: PoiEffectTarget, context: EffectContext): PoiId | undefined =>
-  target === CURRENT_POI_TARGET ? context.poiId : target;
+function requireCurrentPoi(
+  state: StoreState,
+  context: EffectContext,
+  effectType: Effect['type'],
+): NonCellPoiNode {
+  if (context.poiId === undefined) {
+    throw new Error(`${effectType}: эффект требует текущий POI`);
+  }
 
-const getNonCellPoi = (state: StoreState, poiId: string | undefined) => {
-  if (poiId === undefined) return undefined;
+  const poi = state.poiSlice.pois[context.poiId];
+  if (!poi || isCellNode(poi)) {
+    throw new Error(`${effectType}: не разрешается текущий POI "${context.poiId}"`);
+  }
+  return poi;
+}
 
-  const node = state.poiSlice.pois[poiId];
-  return node && isNonCellNode(node) ? node : undefined;
-};
+function resolveEntryEffectTarget(
+  state: StoreState,
+  context: EffectContext,
+  effect: DisablePoiEntryForDaysEffect | SetPoiEntryDisabledEffect,
+): NonCellPoiNode | undefined {
+  const { poiId, type } = effect;
+  if (poiId === CURRENT_POI_TARGET) return requireCurrentPoi(state, context, type);
 
-/** Сообщает об исчерпании union: новый вариант нельзя забыть обработать. */
-const warnUnhandledEffect = (effect: never): void => {
-  console.warn('Неизвестный effect', effect);
-};
+  const poi = state.poiSlice.pois[poiId];
+  if (poi && isNonCellNode(poi)) return poi;
 
-/**
- * Собирает предмет для награды.
- *
- * Effects не несут редкость, поэтому выдаётся базовый вариант. Списание
- * редкостью не ограничено и идёт по всем стопкам шаблона.
- */
-const createRewardItem = (itemId: string, count: number): InventoryItem | undefined => {
-  const template = ITEMS_TEMPLATES_DB[itemId];
-  if (!template) return undefined;
-
-  return {
-    templateId: itemId,
-    type: template.type as ItemType,
-    rarity: 'common',
-    quantity: count,
-  };
-};
+  // Таймер или Action могут обратиться к POI, который уже удалён дневным циклом.
+  if (
+    poi === undefined &&
+    Object.values(INITIAL_POIS_BY_CELL).some((pois) =>
+      pois?.some((initial) => initial.id === poiId),
+    )
+  ) {
+    return undefined;
+  }
+  throw new Error(`${type}: не разрешается POI "${poiId}"`);
+}
 
 function applyEffect(state: StoreState, effect: Effect, context: EffectContext): void {
   switch (effect.type) {
@@ -94,12 +106,11 @@ function applyEffect(state: StoreState, effect: Effect, context: EffectContext):
       return;
 
     case 'changeRegionParameter': {
-      const poi = getNonCellPoi(state, context.poiId);
-      const rootCell = poi && state.poiSlice.pois[poi.rootCellId];
+      const poi = requireCurrentPoi(state, context, effect.type);
+      const rootCell = state.poiSlice.pois[poi.rootCellId];
 
       if (!rootCell || !isCellNode(rootCell)) {
-        console.warn('changeRegionParameter: не разрешается root cell текущего POI');
-        return;
+        throw new Error(`changeRegionParameter: не разрешается root cell POI "${poi.id}"`);
       }
 
       applyChangeRegionParameter(rootCell, effect);
@@ -111,37 +122,20 @@ function applyEffect(state: StoreState, effect: Effect, context: EffectContext):
       return;
 
     case 'markCurrentPoiForRemoval': {
-      if (context.poiId === undefined) {
-        console.warn('markCurrentPoiForRemoval: нет текущего POI');
-        return;
-      }
-
-      markPoiForRemoval(state.poiSlice.pois, context.poiId);
+      const poi = requireCurrentPoi(state, context, effect.type);
+      markPoiForRemoval(state.poiSlice.pois, poi.id);
       return;
     }
 
-    case 'disablePoiEntryForDays': {
-      const poi = getNonCellPoi(state, resolvePoiTarget(effect.poiId, context));
-
-      if (!poi) {
-        console.warn(`disablePoiEntryForDays: не разрешается POI "${effect.poiId}"`);
-        return;
-      }
-
-      poi.details.entryDisabledDaysLeft = effect.days;
-      return;
-    }
-
+    case 'disablePoiEntryForDays':
     case 'setPoiEntryDisabled': {
-      const poi = getNonCellPoi(state, resolvePoiTarget(effect.poiId, context));
-
-      if (!poi) {
-        console.warn(`setPoiEntryDisabled: не разрешается POI "${effect.poiId}"`);
-        return;
-      }
+      const poi = resolveEntryEffectTarget(state, context, effect);
+      if (!poi) return;
 
       // Поле хранится только во «включённом» состоянии.
-      if (effect.isDisabled) {
+      if (effect.type === 'disablePoiEntryForDays') {
+        poi.details.entryDisabledDaysLeft = effect.days;
+      } else if (effect.isDisabled) {
         poi.details.isEntryDisabled = true;
       } else {
         delete poi.details.isEntryDisabled;
@@ -151,8 +145,7 @@ function applyEffect(state: StoreState, effect: Effect, context: EffectContext):
 
     case 'modifyTension': {
       if (context.npcId === undefined) {
-        console.warn('modifyTension: эффект требует slot/NPC-контекст');
-        return;
+        throw new Error('modifyTension: эффект требует slot/NPC-контекст');
       }
 
       // Достижение порога проверяет исполнитель взаимодействия по возвращении в root:
@@ -169,24 +162,31 @@ function applyEffect(state: StoreState, effect: Effect, context: EffectContext):
       inventoryDraft.modifyMoney(state, PROTAGONIST_ID, effect.amount);
       return;
 
-    case 'addItem': {
-      const item = createRewardItem(effect.itemId, effect.count);
-
-      if (!item) {
-        console.warn(`addItem: неизвестный предмет "${effect.itemId}"`);
-        return;
+    case 'addItem':
+    case 'removeItem': {
+      if (!Object.hasOwn(ITEMS_TEMPLATES_DB, effect.itemId)) {
+        throw new Error(`${effect.type}: неизвестный предмет "${effect.itemId}"`);
       }
 
-      inventoryDraft.addItem(state, PROTAGONIST_ID, item);
+      if (effect.type === 'removeItem') {
+        inventoryDraft.removeItemsByTemplate(state, PROTAGONIST_ID, effect.itemId, effect.count);
+      } else {
+        // Effects не задают редкость награды: выдаётся базовый вариант.
+        const template = ITEMS_TEMPLATES_DB[effect.itemId];
+        inventoryDraft.addItem(state, PROTAGONIST_ID, {
+          templateId: effect.itemId,
+          type: template.type as ItemType,
+          rarity: 'common',
+          quantity: effect.count,
+        });
+      }
       return;
     }
 
-    case 'removeItem':
-      inventoryDraft.removeItemsByTemplate(state, PROTAGONIST_ID, effect.itemId, effect.count);
-      return;
-
-    default:
-      warnUnhandledEffect(effect);
+    default: {
+      const unknownEffect: never = effect;
+      throw new Error(`Неизвестный effect: ${JSON.stringify(unknownEffect)}`);
+    }
   }
 }
 
