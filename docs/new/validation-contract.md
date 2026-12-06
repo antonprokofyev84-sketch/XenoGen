@@ -1,10 +1,14 @@
 # Валидация initial-данных
 
 Реализация: [validateInitialData.ts](../../src/systems/validation/validateInitialData.ts).
-`createInitialDataBundle()` собирает канонические реестры.
+`createInitialDataBundle()` передаёт канонические реестры валидатору.
 `validateInitialData(bundle)` возвращает issues с путём и сообщением;
 `assertValidInitialData(bundle)` выбрасывает ошибку при наличии issues.
 Dev entry point выводит их в консоль; для автоматической проверки используй assert.
+
+Actions и Frames проверяются на совпадающие ID между частями реестра при сборке.
+Повтор ключа вызывает ошибку с именем реестра и ID до вызова валидатора.
+Слияние выполняет [mergeDefinitionMaps](../../src/data/initial/mergeDefinitionMaps.ts).
 
 ## Контракт проверок
 

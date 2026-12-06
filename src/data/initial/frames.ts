@@ -1,3 +1,4 @@
+import { mergeDefinitionMaps } from '@/data/initial/mergeDefinitionMaps';
 import type { FrameDefinitionMap } from '@/types/frame.types';
 
 import { FIXTURE_FRAMES } from './fixtures/frames.fixture';
@@ -18,7 +19,8 @@ import { CONTEXT_EXIT_FRAME_DEFINITIONS } from './interactionExits';
  * другой Frame = contextId:framePath
  * ```
  */
-export const FRAME_DEFINITIONS: FrameDefinitionMap = {
-  ...FIXTURE_FRAMES,
-  ...CONTEXT_EXIT_FRAME_DEFINITIONS,
-};
+export const FRAME_DEFINITIONS: FrameDefinitionMap = mergeDefinitionMaps(
+  'FRAME_DEFINITIONS',
+  FIXTURE_FRAMES,
+  CONTEXT_EXIT_FRAME_DEFINITIONS,
+);
