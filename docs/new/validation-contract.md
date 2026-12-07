@@ -73,6 +73,8 @@ NPC-контекст. В `onExpire` квестовых таймеров вали
 time slots, категории Actions, gender и фракцию NPC, грамматику Frame ID,
 quest targets/lifecycle-effects, ряд диапазонов, root-дубли и static work candidates.
 `ActionTransition.time` проверяется в прямых и взвешенных результатах и обеих ветках.
+Явные цели переходов `poi` и `relocateToPoi` проверяются по ID экземпляров POI
+и клеток в initial-данных.
 
 Покрытие контракта остаётся частичным. Подтверждённые расхождения:
 

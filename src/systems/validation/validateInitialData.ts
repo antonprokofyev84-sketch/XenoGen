@@ -438,6 +438,11 @@ function validateFrameTransition(
 }
 
 function validateActions(bundle: InitialDataBundle, issues: ValidationIssue[]): void {
+  const destinationIds = new Set(bundle.cells.map((cell) => cell.id));
+  for (const pois of Object.values(bundle.poisByCell)) {
+    for (const poi of pois ?? []) destinationIds.add(poi.id);
+  }
+
   for (const [actionId, definition] of Object.entries(bundle.actions)) {
     const path = `ACTION_DEFINITIONS.${actionId}`;
     if (definition.category !== undefined && !ACTION_CATEGORIES.includes(definition.category)) {
@@ -538,13 +543,25 @@ function validateActions(bundle: InitialDataBundle, issues: ValidationIssue[]): 
             message: 'Длительность перехода должна быть конечным неотрицательным числом минут',
           });
         }
-        if (transition?.type === 'frame') {
-          validateFrameTransition(
-            transition.frameId,
-            bundle.frames,
-            `${resultPath}.transition.frameId`,
-            issues,
-          );
+        switch (transition?.type) {
+          case 'frame':
+            validateFrameTransition(
+              transition.frameId,
+              bundle.frames,
+              `${resultPath}.transition.frameId`,
+              issues,
+            );
+            break;
+
+          case 'poi':
+          case 'relocateToPoi':
+            if (!destinationIds.has(transition.poiId)) {
+              issues.push({
+                path: `${resultPath}.transition.poiId`,
+                message: `Неизвестный POI или клетка "${transition.poiId}"`,
+              });
+            }
+            break;
         }
       });
     });
