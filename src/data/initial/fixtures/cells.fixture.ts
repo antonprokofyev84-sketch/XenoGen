@@ -35,7 +35,6 @@ export const FIXTURE_CELLS: InitialCellList = [
         contamination: 520,
         threat: 640,
       },
-      explorationDaysLeft: 3,
     },
   },
 ];

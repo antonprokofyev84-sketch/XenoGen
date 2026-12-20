@@ -1,6 +1,9 @@
 import tavernBackground from '@/assets/backgrounds/poi-demo/tavern.png';
 import type { FrameDefinitionMap } from '@/types/frame.types';
 
+import { GROUP_ENCOUNTER_FRAMES } from './groupEncounters.fixture';
+import { LANDMARK_FRAMES } from './regionLandmarks.fixture';
+
 /**
  * Технические фикстуры Frames.
  *
@@ -13,6 +16,33 @@ import type { FrameDefinitionMap } from '@/types/frame.types';
  * статическим import; это не утверждённый production-сюжет или баланс.
  */
 export const FIXTURE_FRAMES: FrameDefinitionMap = {
+  ...LANDMARK_FRAMES,
+  ...GROUP_ENCOUNTER_FRAMES,
+  fixtureStealthGroup: {
+    title: 'Concealed scouts',
+    npcDisplay: 'none',
+    narrative: ['The scouts step out of cover to hear you out.'],
+  },
+  fixtureAggressiveGroup: {
+    title: 'Aggressive test group',
+    npcDisplay: 'none',
+    narrative: ['The scouts stop and watch your party closely.'],
+  },
+  fixtureCowardlyGroup: {
+    title: 'Cowardly test group',
+    npcDisplay: 'none',
+    narrative: ['The frightened scavengers stop, keeping their distance.'],
+  },
+  fixtureCaravan: {
+    title: 'Caravan',
+    npcDisplay: 'none',
+    narrative: ['The caravan stops to hear you out.'],
+  },
+  fixturePatrol: {
+    title: 'Patrol',
+    npcDisplay: 'none',
+    narrative: ['The patrol halts as you approach.'],
+  },
   // ------------------------------------------------------------
   // POI root и внутренние Frames
   // ------------------------------------------------------------
@@ -112,6 +142,17 @@ export const FIXTURE_FRAMES: FrameDefinitionMap = {
     title: 'Hidden passage',
     npcDisplay: 'none',
     narrative: ['A place that must be discovered first.'],
+  },
+
+  fixtureRegionCache: {
+    title: 'Overgrown cache',
+    npcDisplay: 'none',
+    narrative: ['Damaged containers lie beneath the overgrowth.'],
+  },
+  fixtureRegionWorkshop: {
+    title: 'Sealed workshop',
+    npcDisplay: 'none',
+    narrative: ['An isolated workshop beside a service road.'],
   },
 
   fixtureTempSite: {

@@ -1,0 +1,321 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createInitialDataBundle } from '@/data/initial/bundle';
+import { RegionController } from '@/features/RegionMap/RegionController';
+import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
+import { startingRegion } from '@/features/RegionMap/testPopulatedRegion';
+import { useGameState } from '@/state/useGameState';
+import { catchUpGroups } from '@/systems/region/catchUpGroups';
+import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
+import { observedTarget } from '@/systems/region/groupManeuver';
+import { regionPoiPresentation } from '@/systems/region/groupPresentation';
+import { createRegionSimulation } from '@/systems/region/snapshot';
+import { stepRegion } from '@/systems/region/stepRegion';
+import { configureGameRng } from '@/systems/rolls/rng';
+import { assertValidInitialData } from '@/systems/validation/validateInitialData';
+import { createInitialWorld } from '@/systems/world/initialWorldFactory';
+import type { NonCellPoiNode } from '@/types/worldNode.types';
+
+vi.hoisted(() => vi.stubEnv('MODE', 'escort'));
+afterAll(() => vi.unstubAllEnvs());
+const state = () => useGameState.getState();
+const guard = () => state().poiSlice.pois.fixtureHiredGuard as NonCellPoiNode;
+const read = () => {
+  while (state().interactionSlice.currentInteraction?.currentEntry)
+    state().interactionSlice.actions.continueInteraction();
+};
+
+beforeEach(() => {
+  startingRegion();
+});
+afterEach(() => configureGameRng({ mode: 'random' }));
+
+const interaction = () => state().interactionSlice.currentInteraction;
+const act = (id: string) => state().interactionSlice.actions.performAction(id);
+function visit(sim: ReturnType<typeof createRegionSimulation>, id = 'fixtureCaravan') {
+  sim.partyPosition = { ...sim.pois[id].position };
+  const instance = new RegionController(sim, synchronizeRegion);
+  instance.moveToPoi(id);
+  instance.confirmEntry();
+  read();
+}
+
+describe('Player attacks on an escorted group', () => {
+  it.each([
+    [-100, 'enemy', 'aggressive'],
+    [80, 'ally', 'neutral'],
+  ] as const)(
+    'uses the employer’s current reputation %i on the map and in conversation',
+    (delta, relation, reaction) => {
+      state().factions.actions.changeReputation('independents', delta);
+      const sim = createRegionSimulation(state());
+      const { medallions } = regionPoiPresentation(sim.pois, []);
+      expect(medallions.find(({ id }) => id === 'fixtureHiredGuard')).toMatchObject({
+        faction: 'mercenarys',
+        relation,
+      });
+      expect(sim.pois.fixtureHiredGuard.group?.reputation).toBe(delta);
+      visit(sim, 'fixtureHiredGuard');
+      // Первый бросок 1,17% проходит даже при неблагоприятном соотношении сил.
+      configureGameRng({ mode: 'seeded', seed: 7 });
+      act('fixture:groupSpeak');
+      read();
+      expect(guard().group?.awareness.observations.$player.reaction).toBe(reaction);
+    },
+  );
+
+  it.each([
+    ['fight', 50, 3],
+    ['ambush', 50, 3],
+    ['fight', 150, 1],
+    ['ambush', 150, 1],
+  ] as const)(
+    'shows the defenders for %s with both guards at distance %i',
+    (action, distance, count) => {
+      const sim = createRegionSimulation(state());
+      const { x, y } = sim.pois.fixtureCaravan.position;
+      sim.pois.fixtureHiredGuard.position = { x, y: y - distance };
+      sim.pois.fixturePatrol.position = { x, y: y + distance };
+      visit(sim);
+      if (action === 'fight') {
+        act('fixture:groupSpeak');
+        read();
+      }
+      act(`fixtureCaravan:${action}`);
+      expect(interaction()?.groupDefenderIds).toHaveLength(count);
+      expect(interaction()?.currentEntry?.blocks).toHaveLength(count + 1);
+    },
+  );
+
+  it.each(['fight', 'ambush'])('checks the support radius at the moment of %s', (action) => {
+    const sim = createRegionSimulation(state());
+    const { x, y } = sim.pois.fixtureCaravan.position;
+    sim.pois.fixtureHiredGuard.position = { x: x + 80, y };
+    sim.pois.fixturePatrol.position = { x: x - 80.01, y };
+    visit(sim);
+    if (action === 'fight') {
+      act('fixture:groupSpeak');
+      read();
+      expect(guard().group?.awareness.observations.$player).toBeUndefined();
+    }
+    act(`fixtureCaravan:${action}`);
+    expect(interaction()).toMatchObject({
+      activeFrameId: 'fixtureCaravan:battle',
+      groupDefenderIds: ['fixtureCaravan', 'fixtureHiredGuard'],
+      currentEntry: {
+        blocks: [
+          'Test battle · Identified defenders',
+          'Caravan · 1 fighter · Power 1',
+          'Patrol · 2 fighters · Power 3.2',
+        ],
+      },
+    });
+    expect(state().world.regions['0-0']?.activeBattles).toEqual([]);
+    read();
+    act('fixture:groupEndTestBattle');
+    expect(state().ui.currentScreen).toBe('regionMap');
+    const next = createRegionSimulation(state());
+    for (const id of ['fixtureCaravan', 'fixtureHiredGuard']) {
+      expect(next.pois[id].group?.awareness.observations.$player.ignoreUntil).toBe(
+        next.currentTime + 15 * 60_000,
+      );
+    }
+    expect(next.pois.fixturePatrol.group?.awareness.observations.$player).toBeUndefined();
+    visit(next);
+    expect(interaction()?.activeFrameId).toBe('fixtureCaravan');
+    expect(interaction()?.groupDefenderIds).toBeUndefined();
+  });
+
+  it('lets guards catch up during a conversation and omits the unidentified guard from the log', () => {
+    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
+    const sim = createRegionSimulation(state());
+    sim.pois.fixtureHiredGuard.position.x += 300;
+    sim.pois.fixtureHiredGuard.discovery = 'hidden';
+    visit(sim);
+    act('fixture:groupSpeak');
+    read();
+    act('fixture:groupTalk');
+    read();
+    act('fixtureCaravan:fight');
+    expect(interaction()?.groupDefenderIds).toEqual([
+      'fixtureCaravan',
+      'fixtureHiredGuard',
+      'fixturePatrol',
+    ]);
+    expect(interaction()?.currentEntry?.blocks).toHaveLength(3);
+    expect(guard().details.discovery).toBe('hidden');
+    expect(guard().group?.awareness.observations.$player).toBeDefined();
+  });
+
+  it('leaves a guard in its own ongoing battle', () => {
+    const sim = createRegionSimulation(state());
+    startGroupBattles(
+      sim.pois,
+      sim.activeBattles,
+      [battleContact('fixtureAggressiveGroup', 'fixtureHiredGuard')],
+      sim.currentTime,
+    );
+    visit(sim);
+    act('fixtureCaravan:ambush');
+    expect(interaction()?.groupDefenderIds).toEqual(['fixtureCaravan', 'fixturePatrol']);
+    expect(guard().group?.awareness.observations.$player).toBeUndefined();
+    expect(state().world.regions['0-0']?.activeBattles).toEqual(sim.activeBattles);
+  });
+
+  it('excludes a guard marked for removal before the daily sweep', () => {
+    state().poiSlice.actions.markPoiForRemoval('fixtureHiredGuard');
+    visit(createRegionSimulation(state()));
+    act('fixtureCaravan:ambush');
+    expect(interaction()?.groupDefenderIds).toEqual(['fixtureCaravan', 'fixturePatrol']);
+  });
+
+  it('allows quiet departure and later ambushes an isolated guard without drawing in the caravan', () => {
+    visit(createRegionSimulation(state()));
+    act('fixture:groupQuietLeave');
+    const next = createRegionSimulation(state());
+    for (const poi of Object.values(next.pois)) {
+      expect(poi.group?.awareness.observations.$player).toBeUndefined();
+    }
+    visit(next, 'fixtureHiredGuard');
+    act('fixturePatrol:ambush');
+    expect(interaction()?.groupDefenderIds).toEqual(['fixtureHiredGuard']);
+  });
+});
+
+describe('Escort fixture in the world', () => {
+  it('links an earlier mercenary placement to the actual faction of a later employer', () => {
+    const bundle = createInitialDataBundle();
+    // В расстановке засады караван находится в стартовой долине.
+    const placements = [...bundle.poisByCell['0-0']!]
+      .reverse()
+      .map((poi) =>
+        poi.id === 'fixtureCaravan'
+          ? { ...poi, details: { ...poi.details, faction: 'scavengers' } }
+          : poi,
+      );
+    const poisByCell = { ...bundle.poisByCell, '0-0': placements };
+    assertValidInitialData({ ...bundle, poisByCell });
+    const nodes = createInitialWorld(bundle.cells, poisByCell, bundle.poiTemplates);
+    const hired = nodes.fixtureHiredGuard as NonCellPoiNode;
+    expect(hired.group?.employerFactionId).toBe('scavengers');
+    expect(hired.details.faction).toBe('mercenarys');
+    const local = nodes.fixturePatrol as NonCellPoiNode;
+    expect(local.group?.employerFactionId).toBeUndefined();
+  });
+
+  it('shows the convoy and raiders alongside three landmarks on the initial pause', () => {
+    const sim = createRegionSimulation(state());
+    const { medallions, smokeSources } = regionPoiPresentation(sim.pois, sim.activeBattles);
+    expect(smokeSources).toEqual([]);
+    expect(medallions.map(({ id }) => id).sort()).toEqual([
+      'fixtureAggressiveGroup',
+      'fixtureCaravan',
+      'fixtureHarbor',
+      'fixtureHiredGuard',
+      'fixtureHub',
+      'fixturePatrol',
+      'fixturePlayerBase',
+    ]);
+    for (const { id } of medallions) expect(sim.pois[id].discovery).toBe('revealed');
+  });
+
+  it('creates a weak wealthy caravan with two independent guards and validates the loaded registries', () => {
+    assertValidInitialData(createInitialDataBundle());
+    const { pois } = createRegionSimulation(state());
+    expect(pois.fixtureCaravan.group).toMatchObject({
+      headcount: 1,
+      fighterPower: 1,
+      levels: { prosperity: 9 },
+    });
+    expect(pois.fixturePatrol.group?.longTermGoal).toMatchObject({
+      type: 'escort',
+      targetPoiId: 'fixtureCaravan',
+    });
+    expect(pois.fixtureHiredGuard.group).toMatchObject({
+      faction: 'mercenarys',
+      employerFactionId: 'independents',
+    });
+    expect(pois.fixturePatrol.group?.longTermGoal).not.toBe(
+      pois.fixtureHiredGuard.group?.longTermGoal,
+    );
+  });
+
+  it('holds a talking guard for an hour and resumes escorting from the same position', () => {
+    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
+    const sim = createRegionSimulation(state());
+    const poi = sim.pois.fixtureHiredGuard;
+    sim.partyPosition = { ...poi.position };
+    // Охранник из расстановки escort — мобильный собеседник.
+    poi.group!.awareness.observations.$player = observedTarget(
+      undefined,
+      sim.partyPosition,
+      'neutral',
+      sim.currentTime,
+      0,
+    );
+    const instance = new RegionController(sim, synchronizeRegion);
+    instance.moveToPoi('fixtureHiredGuard');
+    instance.confirmEntry();
+    read();
+    expect(state().party.currentPartyPosition).toBe('fixtureHiredGuard');
+    const start = state().world.currentTime;
+    state().interactionSlice.actions.performAction('fixture:groupTalk');
+    read();
+    state().interactionSlice.actions.performAction('fixture:partWays');
+    expect(state().world.currentTime).toBe(start + 60 * 60_000);
+    expect(state().ui.currentScreen).toBe('regionMap');
+    expect(guard().regionPosition).toEqual(poi.position);
+    const resumed = createRegionSimulation(state());
+    expect(resumed.pois.fixtureCaravan.position).not.toEqual(sim.pois.fixtureCaravan.position);
+    stepRegion(resumed, 0.1);
+    expect(resumed.pois.fixtureHiredGuard.position).not.toEqual(poi.position);
+    expect(guard().group?.longTermGoal.type).toBe('escort');
+  });
+
+  it('starts a raid from the initial positions without scripted orders', () => {
+    const sim = createRegionSimulation(state());
+    for (let i = 0; i < 600 && sim.activeBattles.length === 0; i++) stepRegion(sim, 0.1);
+    expect(sim.activeBattles[0]).toMatchObject({
+      initiatorId: 'fixtureAggressiveGroup',
+      discovery: 'revealed',
+    });
+    const battle = sim.activeBattles[0];
+    // В этой расстановке на момент контакта оба патруля внутри радиуса защиты.
+    expect(battle.sides[1].map(({ poiId }) => poiId)).toEqual([
+      'fixtureCaravan',
+      'fixtureHiredGuard',
+      'fixturePatrol',
+    ]);
+  });
+
+  it('sends the mercenaries out of the region and releases the local patrol after removal', () => {
+    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
+    state().poiSlice.actions.markPoiForRemoval('fixtureCaravan');
+    expect(guard().group?.longTermGoal).toEqual({
+      type: 'route',
+      stops: [],
+      exit: { x: 1552, y: 952 },
+    });
+    const sim = createRegionSimulation(state());
+    expect(sim.pois.fixtureCaravan).toBeUndefined();
+    stepRegion(sim, 0.1);
+    expect(sim.pois.fixturePatrol.group?.longTermGoal).toMatchObject({
+      type: 'wander',
+      waypoint: expect.anything(),
+    });
+    synchronizeRegion(sim);
+    state().factions.actions.changeReputation('independents', 70);
+    const reopened = createRegionSimulation(state());
+    expect(reopened.pois.fixtureHiredGuard.group).toMatchObject({
+      employerFactionId: 'independents',
+      reputation: 70,
+      longTermGoal: { type: 'route', exit: { x: 1552, y: 952 } },
+    });
+    reopened.currentTime += 240 * 60_000;
+    reopened.groupBattles.push(...catchUpGroups(reopened, 240));
+    expect(reopened.departedPoiIds).toEqual(['fixtureHiredGuard']);
+    synchronizeRegion(reopened);
+    expect(state().poiSlice.pois.fixtureHiredGuard).toBeUndefined();
+    expect(state().poiSlice.pois.fixturePatrol).toBeDefined();
+  });
+});

@@ -1,0 +1,466 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
+import {
+  GAME_MINUTES_PER_REAL_SECOND,
+  MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE,
+  MIN_GROUP_WALK_SPEED,
+  NPC_PACE_SPEED,
+  PLAYER_REGION_SPEED,
+  REGION_POI_CONTACT_DISTANCE,
+} from '@/data/region.rules';
+import { RegionController } from '@/features/RegionMap/RegionController';
+import { catchUpGroups } from '@/systems/region/catchUpGroups';
+import {
+  battleContact,
+  orderBattleAssist,
+  startGroupBattles,
+} from '@/systems/region/groupContacts';
+import { observedTarget } from '@/systems/region/groupManeuver';
+import { groupSpeed } from '@/systems/region/groupMovement';
+import { approximateGroupTravel } from '@/systems/region/groupStamina';
+import * as groupStep from '@/systems/region/groupStep';
+import { regionDistance } from '@/systems/region/movement';
+import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
+import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
+import type { RegionPoi, RegionSimulation } from '@/types/region.types';
+
+const size = { width: 1600, height: 1600 };
+function group(x: number, speed = 24): RegionPoi & { group: NonNullable<RegionPoi['group']> } {
+  return {
+    position: { x, y: 800 },
+    discovery: 'unknown',
+    templateId: 'fixtureAggressiveGroup',
+    lifetimeDaysLeft: null,
+    discoveryDifficulty: 0,
+    group: createTestGroup({
+      faction: 'independents',
+      baseWalkSpeed: speed,
+      longTermGoal: { type: 'wander' },
+      detection: { strength: 1000, innerRadius: 1130, radius: 3000 },
+      profile: REACTION_PROFILES.peaceful,
+    }),
+  };
+}
+function activeRun(pois: RegionSimulation['pois'], minutes: number) {
+  // Игрок за пределами радиусов всех наблюдателей, разведка не расходует RNG.
+  const simulation: RegionSimulation = {
+    size,
+    pois,
+    currentTime: 0,
+    partyPosition: { x: 10_000, y: 10_000 },
+    playerProfile: { faction: 'player', power: 1, prosperity: 0 },
+    scout: { strength: 50, innerRadius: 180, radius: 205, minutesLeft: 5 },
+    travelMode: 'normal',
+    partyBaseSpeed: PLAYER_REGION_SPEED,
+    movementTarget: null,
+    activeBattles: [],
+    cellId: '0-0',
+    nextPoiSequence: 1,
+    groupBattles: [],
+    members: [],
+    camp: null,
+  };
+  const controller = new RegionController(simulation, (value) => ({ simulation: value }));
+  controller.togglePause();
+  controller.advance(minutes / GAME_MINUTES_PER_REAL_SECOND);
+  expect(simulation.currentTime).toBeCloseTo(minutes * 60_000);
+  return simulation.groupBattles;
+}
+function expectSameGroups(actual: Record<string, RegionPoi>, expected: Record<string, RegionPoi>) {
+  const approximate = (value: unknown): unknown => {
+    if (typeof value === 'number') return expect.closeTo(value, 6);
+    if (value !== null && typeof value === 'object')
+      return Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [key, approximate(child)]),
+      );
+    return value;
+  };
+  expect(Object.keys(actual)).toEqual(Object.keys(expected));
+  for (const id of Object.keys(actual)) {
+    expect(regionDistance(actual[id].position, expected[id].position)).toBeLessThan(1e-6);
+    expect(actual[id].group?.stamina).toBeCloseTo(expected[id].group?.stamina ?? 0, 6);
+    const a = actual[id].group?.awareness;
+    const b = expected[id].group?.awareness;
+    expect(actual[id].group?.longTermGoal).toEqual(approximate(expected[id].group?.longTermGoal));
+    expect(a?.maneuver).toEqual(approximate(b?.maneuver));
+    expect(a?.searchMinutesLeft).toEqual(expect.closeTo(b?.searchMinutesLeft ?? 0, 6));
+    expect(Object.keys(a?.observations ?? {})).toEqual(Object.keys(b?.observations ?? {}));
+    for (const target of Object.keys(a?.observations ?? {})) {
+      expect(a?.observations[target]).toMatchObject({
+        reaction: b?.observations[target].reaction,
+        lastSeenAt: b?.observations[target].lastSeenAt,
+        until: b?.observations[target].until,
+      });
+      expect(
+        regionDistance(
+          // Цикл обходит существующие наблюдения двух сопоставленных мобильных групп.
+          a!.observations[target].lastKnownPosition,
+          // Наличие той же записи проверено сравнением ключей перед циклом.
+          b!.observations[target].lastKnownPosition,
+        ),
+      ).toBeLessThan(1e-6);
+    }
+  }
+}
+afterEach(() => {
+  vi.restoreAllMocks();
+  configureGameRng({ mode: 'random' });
+});
+
+describe('Bounded exact catch-up', () => {
+  it.each([1440, 1442, 1444, 1445])(
+    'carries a scripted approach across the exact day and releases both winners (%i minutes)',
+    (minutes) => {
+      const start = new Date('2069-05-10T08:00:00').getTime();
+      const contact = start + 1439 * 60000;
+      const speed = 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE;
+      const run = speed * NPC_PACE_SPEED.run;
+      const a = group(600);
+      const b = group(600);
+      const c = group(600 + REGION_POI_CONTACT_DISTANCE + 2 * run + 3 * speed);
+      for (const poi of [a, b, c]) {
+        poi.group.longTermGoal = { type: 'stationary' };
+        delete poi.group.detection;
+      }
+      const sim = testRegionSnapshot({ a, b, c }, size, start + minutes * 60000);
+      // Сценарий выдаёт приказ за минуту до границы. Дальше работает обычный пересчёт.
+      const plan = groupStep.planGroupStep;
+      vi.spyOn(groupStep, 'planGroupStep').mockImplementation((snapshot, held, time) => {
+        if (time === contact) {
+          startGroupBattles(snapshot.pois, snapshot.activeBattles, [battleContact('a', 'b')], time);
+          for (const poi of [b, c]) {
+            poi.group.longTermGoal = {
+              type: 'patrol',
+              anchor: { type: 'point', position: { x: 900, y: 800 } },
+              radius: 0,
+            };
+          }
+          c.group.stamina = 22;
+          orderBattleAssist(snapshot, 'c', snapshot.activeBattles[0], 1);
+        }
+        return plan(snapshot, held, time);
+      });
+      configureGameRng({ mode: 'seeded', seed: 0 });
+      const events = catchUpGroups(sim, minutes);
+      const expected = createSeededRng(0);
+      if (minutes < 1444) {
+        expect(events).toEqual([]);
+        expect(c.group.awareness.maneuver.type).toBe('assist');
+        expect(c.group.stamina).toBeCloseTo(minutes === 1440 ? 21 : 20);
+        const remaining = minutes === 1440 ? run + 3 * speed : 2 * speed;
+        expect(c.position.x).toBeCloseTo(600 + REGION_POI_CONTACT_DISTANCE + remaining, 6);
+        expected();
+      } else {
+        expect(events).toMatchObject([
+          { time: contact + 5 * 60000, winnerIds: ['b', 'c'], loserIds: ['a'] },
+        ]);
+        const free = minutes - 1444;
+        expect(c.group.awareness.maneuver.type).toBe('ordinary');
+        expect(b.position.x).toBeCloseTo(600 + speed * free);
+        expect(c.position.x).toBeCloseTo(600 + speed * NPC_PACE_SPEED.slow * free);
+        expect(c.group.stamina).toBeCloseTo(20 + 0.5 * free);
+        for (let i = 0; i < 5; i++) expected();
+      }
+      expect(gameRng()).toBe(expected());
+    },
+  );
+
+  it('does nothing, including RNG, at zero minutes', () => {
+    const pois = { a: group(600), b: group(900) };
+    const before = structuredClone(pois);
+    configureGameRng({ mode: 'seeded', seed: 71 });
+    expect(catchUpGroups(testRegionSnapshot(pois, size, 0), 0)).toEqual([]);
+    expect(pois).toEqual(before);
+    expect(gameRng()).toBe(createSeededRng(71)());
+  });
+
+  it.each([60, 1439, 1440])(
+    'matches the active controller path and next RNG after %i minutes with continuous mutual observation',
+    (minutes) => {
+      const fixed = { a: group(600), b: group(900) };
+      const closed = structuredClone(fixed);
+      configureGameRng({ mode: 'seeded', seed: 71 });
+      const expectedBattles = activeRun(fixed, minutes);
+      const next = gameRng();
+      configureGameRng({ mode: 'seeded', seed: 71 });
+      expect(catchUpGroups(testRegionSnapshot(closed, size, minutes * 60000), minutes)).toEqual(
+        expectedBattles,
+      );
+      expectSameGroups(closed, fixed);
+      expect(gameRng()).toBe(next);
+      expect(closed.a.group.awareness.observations.b.lastSeenAt).toBeGreaterThan(
+        (minutes - 5) * 60000,
+      );
+    },
+  );
+
+  it.each([13, 71, 812])(
+    'matches active pursuit and evasion through a day with seed %i',
+    (seed) => {
+      const a = group(600, 12);
+      const b = group(900, 24);
+      a.group.profile = REACTION_PROFILES.fixtureAggressive;
+      b.group.profile = REACTION_PROFILES.fixtureCowardly;
+      const fixed = { a, b };
+      const closed = structuredClone(fixed);
+      configureGameRng({ mode: 'seeded', seed });
+      const expected = activeRun(fixed, 1440);
+      const next = gameRng();
+      configureGameRng({ mode: 'seeded', seed });
+      const battles = catchUpGroups(testRegionSnapshot(closed, size, 1440 * 60000), 1440);
+      expect(battles.map(({ winnerIds, loserIds }) => [winnerIds, loserIds])).toEqual(
+        expected.map(({ winnerIds, loserIds }) => [winnerIds, loserIds]),
+      );
+      expectSameGroups(closed, fixed);
+      expect(gameRng()).toBe(next);
+    },
+  );
+
+  it.each([1440, 1441, 4320])('keeps an early NPC battle in a %i-minute absence', (minutes) => {
+    const a = group(600, 100);
+    const b = group(700, 0);
+    a.group.fighterPower = 3;
+    a.group.awareness.observations.b = observedTarget(undefined, b.position, 'aggressive', 0, 0);
+    a.group.awareness.maneuver = { type: 'pursue', task: 'moveToLastKnown', targetId: 'b' };
+    configureGameRng({ mode: 'seeded', seed: 71 });
+    const pois: Record<string, RegionPoi> = { a, b };
+    const battles = catchUpGroups(testRegionSnapshot(pois, size, minutes * 60000), minutes);
+    expect(battles).toHaveLength(1);
+    expect(battles[0]).toMatchObject({ winnerIds: ['a'], loserIds: ['b'] });
+    const contact =
+      (100 - REGION_POI_CONTACT_DISTANCE) / (100 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * 1.5);
+    expect(battles[0].time).toBe(Math.round(contact * 60000) + 8 * 300000);
+    expect(pois.b).toBeUndefined();
+  });
+
+  it.each([1440, 1441, 1445, 1450, 1451, 4320])(
+    'carries a battle starting on the exact day boundary through a %i-minute absence',
+    (minutes) => {
+      // Два попадания по сильному бойцу. Первый тик не даёт потерь.
+      const seed = 66;
+      configureGameRng({ mode: 'seeded', seed });
+      const start = new Date('2069-05-10T08:00:00').getTime();
+      const a = group(600, MIN_GROUP_WALK_SPEED);
+      a.group.stamina = 20; // Обычный ход после порога погони на всём линейном участке.
+      a.group.longTermGoal = {
+        type: 'patrol',
+        anchor: { type: 'point', position: { x: 10000, y: 800 } },
+        radius: 0,
+      };
+      const b = group(
+        600 +
+          REGION_POI_CONTACT_DISTANCE +
+          MIN_GROUP_WALK_SPEED * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * 1440,
+        0,
+      );
+      const center = b.position.x - REGION_POI_CONTACT_DISTANCE / 2;
+      b.group.fighterPower = 2;
+      a.group.awareness.observations.b = observedTarget(
+        undefined,
+        b.position,
+        'aggressive',
+        start,
+        0,
+        2000,
+      );
+      a.group.awareness.maneuver = { type: 'pursue', task: 'moveToLastKnown', targetId: 'b' };
+      delete a.group.detection;
+      delete b.group.detection;
+      const pois: Record<string, RegionPoi> = { a, b };
+      const active: RegionSimulation['activeBattles'] = [];
+      const winner = structuredClone(a.group);
+      const battles = catchUpGroups(
+        testRegionSnapshot(pois, { width: 12000, height: 1600 }, start + minutes * 60000, active),
+        minutes,
+      );
+      const expectedRng = createSeededRng(seed);
+      const ticks = Math.min(2, Math.floor((minutes - 1440) / 5));
+      // Условия при контакте, затем инициатива и по одному броску обоих бойцов за тик.
+      for (let i = 0; i < 1 + 3 * ticks; i++) expectedRng();
+      if (ticks === 2) expect(expectedRng()).toBeLessThan(0.15);
+      expect(gameRng()).toBe(expectedRng());
+      if (ticks < 2) {
+        expect(battles).toEqual([]);
+        expect(Object.keys(pois)).toEqual(['a', 'b']);
+        expect(active).toMatchObject([
+          {
+            nextTickAt: start + (1445 + 5 * ticks) * 60000,
+            sides: [[{ damageTaken: 0 }], [{ damageTaken: ticks / 2 }]],
+          },
+        ]);
+        expect(pois.b.group?.headcount).toBe(1);
+        expect(pois.b.position.x).toBeCloseTo(center);
+        expect(a.group.awareness.observations.b.until).toBe(start + 2000 * 60000);
+      } else {
+        expect(active).toEqual([]);
+        expect(battles).toMatchObject([
+          {
+            winnerIds: ['a'],
+            loserIds: ['b'],
+            time: start + 1450 * 60000,
+            position: { x: expect.closeTo(center), y: 800 },
+          },
+        ]);
+        expect(pois.b).toBeUndefined();
+        expect(pois['dynamic:0-0:1']).toMatchObject({
+          templateId: 'battlefield',
+          createdAt: start + 1450 * 60000,
+          position: { x: expect.closeTo(center), y: 800 },
+          discovery: 'hidden',
+        });
+        expect(a.group.awareness.observations.b).toBeUndefined();
+      }
+      const distance = approximateGroupTravel(winner, Math.max(0, minutes - 1450), true);
+      expect(pois.a.position.x).toBeCloseTo(center + distance);
+      expect(a.group.stamina).toBeCloseTo(winner.stamina);
+    },
+  );
+
+  it('does not resolve a contact after the exact day even when the pursuit memory is still live', () => {
+    const a = group(100, MIN_GROUP_WALK_SPEED);
+    a.group.stamina = 20; // Контакт рассчитывается по обычному ходу, без начального бега.
+    const b = group(
+      100 +
+        REGION_POI_CONTACT_DISTANCE +
+        MIN_GROUP_WALK_SPEED * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * 1442,
+      0,
+    );
+    a.group.longTermGoal = { type: 'stationary' };
+    b.group.longTermGoal = { type: 'stationary' };
+    a.group.awareness.observations.b = observedTarget(
+      undefined,
+      b.position,
+      'aggressive',
+      0,
+      0,
+      5000,
+    );
+    a.group.awareness.maneuver = { type: 'pursue', task: 'moveToLastKnown', targetId: 'b' };
+    delete a.group.detection;
+    delete b.group.detection;
+    const pois = { a, b };
+    expect(
+      catchUpGroups(testRegionSnapshot(pois, { width: 4000, height: 1600 }, 4320 * 60000), 4320),
+    ).toEqual([]);
+    expect(Object.keys(pois)).toEqual(['a', 'b']);
+    expect(a.position.x).toBeCloseTo(
+      100 + MIN_GROUP_WALK_SPEED * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * 1440,
+    );
+    expect(a.group.awareness.maneuver).toEqual({ type: 'ordinary' });
+    expect(a.group.awareness.observations).toEqual({});
+  });
+
+  it.each([1441, 4320])(
+    'uses the same exact first day and only the remaining %i-minute distance, with no later battles',
+    (minutes) => {
+      const initial = { a: group(600, MIN_GROUP_WALK_SPEED), b: group(900, 0) };
+      const day = structuredClone(initial);
+      const full = structuredClone(initial);
+      const planner = vi.spyOn(groupStep, 'planGroupStep');
+      configureGameRng({ mode: 'seeded', seed: 92 });
+      const battles = catchUpGroups(testRegionSnapshot(day, size, 1440 * 60000), 1440);
+      const exactCalls = planner.mock.calls.length;
+      // Пропускаем два броска размещения, чтобы проверить отсутствие любых других бросков остатка.
+      gameRng();
+      gameRng();
+      const next = gameRng();
+      planner.mockClear();
+      configureGameRng({ mode: 'seeded', seed: 92 });
+      expect(catchUpGroups(testRegionSnapshot(full, size, minutes * 60000), minutes)).toEqual(
+        battles,
+      );
+      expect(planner).toHaveBeenCalledTimes(exactCalls);
+      expect(planner.mock.calls.at(-1)?.[2]).toBeLessThan(1440 * 60000);
+      expect(gameRng()).toBe(next);
+      expect(regionDistance(full.a.position, day.a.position)).toBeLessThanOrEqual(
+        groupSpeed(full.a) * (minutes - 1440) + 1e-9,
+      );
+      expect(full.b.position).toEqual(day.b.position);
+      expect(full.a.group.awareness.maneuver).toEqual({ type: 'ordinary' });
+      expect(full.a.discovery).toBe('unknown');
+    },
+  );
+
+  it('clears stale tactics, keeps active agreements and never relocates the held speaker', () => {
+    const a = group(600, 0);
+    const held = group(900);
+    a.group.awareness.maneuver = {
+      type: 'flee',
+      task: 'evade',
+      followingEdge: true,
+      direction: { x: 1, y: 0 },
+    };
+    a.group.awareness.observations.$player = {
+      ...observedTarget(undefined, { x: 600, y: 100 }, 'aggressive', 0, 0, 5000),
+      ignoreUntil: 2000 * 60000,
+    };
+    held.group.awareness.observations.$player = observedTarget(
+      undefined,
+      { x: 900, y: 800 },
+      'neutral',
+      0,
+      0,
+      5000,
+    );
+    held.group.longTermGoal = { type: 'wander', waypoint: { x: 1500, y: 800 } };
+    const pois = { a, held };
+    catchUpGroups(testRegionSnapshot(pois, size, 1441 * 60000), 1441, 'held');
+    expect(held.position).toEqual({ x: 900, y: 800 });
+    expect(held.group.longTermGoal).toEqual({
+      type: 'wander',
+      waypoint: { x: 1500, y: 800 },
+    });
+    expect(a.group.awareness.maneuver).toEqual({ type: 'ordinary' });
+    expect(a.group.awareness.observations.$player.ignoreUntil).toBe(2000 * 60000);
+    catchUpGroups(testRegionSnapshot(pois, size, 4441 * 60000), 3000, 'held');
+    expect(a.group.awareness.observations.$player).toBeUndefined();
+    expect(held.group.awareness.observations.$player).toMatchObject({
+      reaction: 'neutral',
+      until: 5000 * 60000,
+    });
+    expect(held.position).toEqual({ x: 900, y: 800 });
+  });
+
+  it.each(
+    [10, 15].flatMap((count) =>
+      [false, true].flatMap((pursuing) =>
+        [1439, 1440, 1441, 4320].map((minutes) => ({ count, pursuing, minutes })),
+      ),
+    ),
+  )(
+    'measures $count surviving groups, pursuing=$pursuing, minutes=$minutes',
+    ({ count, pursuing, minutes }) => {
+      const pois: Record<string, RegionPoi> = {};
+      for (let i = 0; i < count; i++) {
+        const poi = group(100 + i * 80);
+        if (pursuing && i > 0) {
+          poi.group.awareness.observations.g00 = observedTarget(
+            undefined,
+            pois.g00.position,
+            'aggressive',
+            0,
+            0,
+          );
+          poi.group.awareness.maneuver = {
+            type: 'pursue',
+            task: 'moveToLastKnown',
+            targetId: 'g00',
+          };
+        }
+        pois[`g${String(i).padStart(2, '0')}`] = poi;
+      }
+      configureGameRng({ mode: 'seeded', seed: 812 });
+      const started = performance.now();
+      catchUpGroups(
+        testRegionSnapshot(pois, size, minutes * 60000),
+        minutes,
+        pursuing ? 'g00' : undefined,
+      );
+      console.info(
+        `catch-up: groups=${count}, pursuing=${pursuing}, minutes=${minutes}, ms=${(performance.now() - started).toFixed(1)}`,
+      );
+      expect(Object.keys(pois)).toHaveLength(count);
+    },
+  );
+});

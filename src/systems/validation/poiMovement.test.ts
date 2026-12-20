@@ -1,0 +1,258 @@
+import { describe, expect, it } from 'vitest';
+
+import { createInitialDataBundle } from '@/data/initial/bundle';
+import { ESCORT_PLACEMENTS, ESCORT_TEMPLATES } from '@/data/initial/fixtures/escort.fixture';
+import { FIXTURE_POI_TEMPLATES } from '@/data/initial/fixtures/poiTemplates.fixture';
+import {
+  assertValidInitialData,
+  validateInitialData,
+} from '@/systems/validation/validateInitialData';
+import type { PoiMovementDefinition } from '@/types/region.types';
+
+const withMovement = (movement: PoiMovementDefinition) => {
+  const bundle = createInitialDataBundle();
+  return {
+    ...bundle,
+    poiTemplates: {
+      ...bundle.poiTemplates,
+      fixtureCaravan: { ...FIXTURE_POI_TEMPLATES.fixtureCaravan, movement },
+    },
+  };
+};
+
+describe('Mobile POI initial data', () => {
+  const escort = ESCORT_TEMPLATES.fixturePatrol.movement;
+  it.each([[], ['fixtureFarm', 'fixtureFarm']].map((stops) => ({ stops })))(
+    'rejects invalid trade stops $stops',
+    ({ stops }) => {
+      const issues = validateInitialData(withMovement({ behavior: 'route', stops }));
+      expect(issues).toContainEqual({
+        path: 'POI_TEMPLATES.fixtureCaravan.movement.stops',
+        message: expect.any(String),
+      });
+    },
+  );
+  it.each(['missing', 'fixturePatrol', 'fixtureOpenSite', 'fixtureDecaySite'])(
+    'rejects starting off the road and stopping at %s',
+    (id) => {
+      const issues = validateInitialData(withMovement({ behavior: 'route', stops: [id] }));
+      const path = 'INITIAL_POIS_BY_CELL.0-0.fixtureCaravan';
+      expect(issues).toContainEqual({
+        path: path + '.regionPosition',
+        message: expect.any(String),
+      });
+      expect(issues).toContainEqual({
+        path: path + '.movement.stops',
+        message: expect.any(String),
+      });
+    },
+  );
+  it('validates the separate caravan scene including the hired guard', () => {
+    const bundle = createInitialDataBundle();
+    assertValidInitialData({
+      ...bundle,
+      poiTemplates: { ...bundle.poiTemplates, ...ESCORT_TEMPLATES },
+      poisByCell: { ...bundle.poisByCell, '0-0': ESCORT_PLACEMENTS },
+    });
+  });
+  it.each(['activeGuard', 'passiveGuard'])('requires the randomly assigned profile %s', (id) => {
+    const bundle = createInitialDataBundle();
+    const reactionProfiles = { ...bundle.reactionProfiles };
+    delete reactionProfiles[id];
+    expect(
+      validateInitialData({
+        ...bundle,
+        reactionProfiles,
+        poiTemplates: { ...bundle.poiTemplates, ...ESCORT_TEMPLATES },
+        poisByCell: { ...bundle.poisByCell, '0-0': ESCORT_PLACEMENTS },
+      }),
+    ).toContainEqual({
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard',
+      message: expect.stringContaining(id),
+    });
+  });
+  it.each(['missing', 'fixtureCaravan', 'fixtureHub', 'fixtureOpenSite', 'fixtureDecaySite'])(
+    'rejects escort target %s',
+    (targetPoiId) => {
+      expect(validateInitialData(withMovement({ ...escort, targetPoiId }))).toContainEqual({
+        path: 'INITIAL_POIS_BY_CELL.0-0.fixtureCaravan.movement.targetPoiId',
+        message: expect.any(String),
+      });
+    },
+  );
+  it('rejects a cycle between two mobile groups', () => {
+    const bundle = withMovement({ ...escort, targetPoiId: 'fixturePatrol' });
+    expect(
+      validateInitialData({
+        ...bundle,
+        poiTemplates: { ...bundle.poiTemplates, fixturePatrol: ESCORT_TEMPLATES.fixturePatrol },
+      }),
+    ).toContainEqual({
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixturePatrol.movement.targetPoiId',
+      message: expect.stringContaining('Цикл'),
+    });
+  });
+  it.each([
+    { followDistance: -1 },
+    { followDistance: 81 },
+    { supportRadius: 201 },
+    { alertRadius: 301 },
+    { maxPursuitDistance: Infinity },
+    { alertRadius: NaN },
+    { followDistance: 50, supportRadius: 50, alertRadius: 50, maxPursuitDistance: 50 },
+  ])('rejects invalid escort distances %o', (changes) => {
+    expect(
+      validateInitialData(withMovement({ ...escort, targetPoiId: 'fixturePatrol', ...changes })),
+    ).toContainEqual({
+      path: 'POI_TEMPLATES.fixtureCaravan.movement',
+      message: expect.any(String),
+    });
+  });
+  it('requires a guard that can move', () => {
+    const bundle = withMovement({ ...escort, targetPoiId: 'fixturePatrol' });
+    expect(
+      validateInitialData({
+        ...bundle,
+        groupArchetypes: {
+          ...bundle.groupArchetypes,
+          caravan: { ...bundle.groupArchetypes.caravan, walkSpeed: 0 },
+        },
+      }),
+    ).toContainEqual({
+      path: 'POI_TEMPLATES.fixtureCaravan.movement',
+      message: expect.stringContaining('скорость'),
+    });
+  });
+  it.each([0, 100])(
+    'accepts a patrol with radius %i anchored to a point, site or mobile group',
+    (radius) => {
+      expect(
+        validateInitialData(
+          withMovement({
+            behavior: 'patrol',
+            radius,
+            anchor: { type: 'point', position: { x: 0, y: 1600 } },
+          }),
+        ),
+      ).toEqual([]);
+      for (const poiId of ['fixtureHub', 'fixturePatrol'])
+        assertValidInitialData(
+          withMovement({
+            behavior: 'patrol',
+            radius,
+            anchor: { type: 'poi', poiId },
+          }),
+        );
+    },
+  );
+  it.each([-1, NaN, Infinity])('rejects invalid patrol radius %s', (radius) => {
+    expect(
+      validateInitialData(
+        withMovement({
+          behavior: 'patrol',
+          radius,
+          anchor: { type: 'poi', poiId: 'fixtureHub' },
+        }),
+      ),
+    ).toContainEqual({
+      path: 'POI_TEMPLATES.fixtureCaravan.movement.radius',
+      message: expect.any(String),
+    });
+  });
+  it('rejects a cycle between an ordinary patrol and an escort', () => {
+    const bundle = withMovement({
+      behavior: 'patrol',
+      radius: 100,
+      anchor: { type: 'poi', poiId: 'fixturePatrol' },
+    });
+    const issues = validateInitialData({
+      ...bundle,
+      poiTemplates: { ...bundle.poiTemplates, fixturePatrol: ESCORT_TEMPLATES.fixturePatrol },
+    });
+    expect(issues).toContainEqual({
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixtureCaravan.movement.anchor',
+      message: expect.stringContaining('Цикл'),
+    });
+  });
+  it.each(['missing', 'fixtureCaravan', 'fixtureOpenSite', 'fixtureDecaySite'])(
+    'rejects invalid patrol POI anchor %s',
+    (poiId) => {
+      expect(
+        validateInitialData(
+          withMovement({
+            behavior: 'patrol',
+            radius: 100,
+            anchor: { type: 'poi', poiId },
+          }),
+        ),
+      ).toContainEqual({
+        path: 'INITIAL_POIS_BY_CELL.0-0.fixtureCaravan.movement.anchor',
+        message: expect.any(String),
+      });
+    },
+  );
+  it('rejects a point outside the region', () => {
+    const issues = validateInitialData(
+      withMovement({
+        behavior: 'patrol',
+        radius: 100,
+        anchor: { type: 'point', position: { x: -1, y: 800 } },
+      }),
+    );
+    expect(
+      issues.some((issue) =>
+        issue.path.startsWith('INITIAL_POIS_BY_CELL.0-0.fixtureCaravan.movement.anchor'),
+      ),
+    ).toBe(true);
+  });
+  it('validates standing and wandering canonical fixtures', () => {
+    expect(() => assertValidInitialData(createInitialDataBundle())).not.toThrow();
+    expect(validateInitialData(withMovement({ behavior: 'stationary' }))).toEqual([]);
+  });
+  it.each([-1, 0, NaN, Infinity, -Infinity])('rejects invalid wandering speed %s', (speed) => {
+    const bundle = withMovement({ behavior: 'wander' });
+    expect(
+      validateInitialData({
+        ...bundle,
+        groupArchetypes: {
+          ...bundle.groupArchetypes,
+          caravan: { ...bundle.groupArchetypes.caravan, walkSpeed: speed },
+        },
+      }),
+    ).toContainEqual({
+      path:
+        speed === 0
+          ? 'POI_TEMPLATES.fixtureCaravan.movement'
+          : 'GROUP_ARCHETYPE_PROFILES.caravan.walkSpeed',
+      message: expect.any(String),
+    });
+  });
+  it('rejects an unknown ordinary behavior', () => {
+    expect(
+      validateInitialData(
+        withMovement({ behavior: 'invalid' } as unknown as PoiMovementDefinition),
+      ),
+    ).toContainEqual({
+      path: 'POI_TEMPLATES.fixtureCaravan.movement.behavior',
+      message: expect.any(String),
+    });
+  });
+  it('rejects mobile templates placed in a room', () => {
+    const bundle = createInitialDataBundle();
+    const issues = validateInitialData({
+      ...bundle,
+      poisByCell: {
+        ...bundle.poisByCell,
+        '0-0': bundle.poisByCell['0-0']?.map((poi) =>
+          poi.id === 'fixtureCaravan'
+            ? { ...poi, parentId: 'fixtureHub', regionPosition: undefined }
+            : poi,
+        ),
+      },
+    });
+    expect(issues).toContainEqual({
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixtureCaravan',
+      message: expect.stringContaining('Мобильный POI'),
+    });
+  });
+});

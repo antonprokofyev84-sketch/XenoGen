@@ -3,6 +3,28 @@ import { expect, it } from 'vitest';
 import { createInitialDataBundle } from '@/data/initial/bundle';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
 
+it.each([
+  ['poi', '1-0'],
+  ['poi', 'fixtureDecaySite'],
+  ['relocateToPoi', '1-0'],
+  ['relocateToPoi', 'fixtureDecaySite'],
+] as const)('rejects %s to %s without a playable map', (type, poiId) => {
+  const bundle = createInitialDataBundle();
+  const issues = validateInitialData({
+    ...bundle,
+    actions: {
+      ...bundle.actions,
+      direct: { label: 'Move', result: { transition: { type, poiId } } },
+    },
+  });
+  expect(issues).toEqual([
+    {
+      path: 'ACTION_DEFINITIONS.direct.result.transition.poiId',
+      message: expect.stringContaining(poiId),
+    },
+  ]);
+});
+
 it.each(['poi', 'relocateToPoi'] as const)('validates explicit %s destinations', (type) => {
   const bundle = createInitialDataBundle();
   const missingTarget = { type, poiId: 'missingPoi' };

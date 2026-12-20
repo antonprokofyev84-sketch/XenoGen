@@ -1,0 +1,140 @@
+import { produce } from 'immer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { RegionController } from '@/features/RegionMap/RegionController';
+import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
+import type { StoreState } from '@/state/useGameState';
+import { useGameState } from '@/state/useGameState';
+import { prepareGroupMovement } from '@/systems/region/groupMovement';
+import { resolveGroupPresentation } from '@/systems/region/groupPresentation';
+import { createRegionSimulation } from '@/systems/region/snapshot';
+import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
+import type { NonCellPoiNode } from '@/types/worldNode.types';
+
+const state = () => useGameState.getState();
+const patrol = () => state().poiSlice.pois.fixturePatrol as NonCellPoiNode;
+const update = (operation: (draft: StoreState) => void) =>
+  useGameState.setState(produce(state(), operation));
+beforeEach(() => {
+  configureGameRng({ mode: 'seeded', seed: 812 });
+  useGameState.setState(useGameState.getInitialState(), true);
+  state().characters.actions.resetProtagonist();
+  state().world.actions.startNewGame();
+});
+afterEach(() => configureGameRng({ mode: 'random' }));
+
+describe('Patrol world persistence', () => {
+  it('copies the patrol goal and pending point through commits, inventory and overview', () => {
+    const sim = createRegionSimulation(state());
+    prepareGroupMovement(sim.pois, sim.size, sim.currentTime);
+    // Fixture patrol is a mobile group initialized by bootstrap.
+    const goal = sim.pois.fixturePatrol.group!.longTermGoal;
+    expect(goal).toMatchObject({
+      type: 'patrol',
+      radius: 220,
+      anchor: { type: 'poi', poiId: 'fixtureHub' },
+    });
+    expect(goal).toHaveProperty('waypoint');
+    state().world.actions.synchronizeRegion(sim);
+    expect(patrol().group?.longTermGoal).toEqual(goal);
+    expect(patrol().group?.longTermGoal).not.toBe(goal);
+    const instance = new RegionController(createRegionSimulation(state()), synchronizeRegion);
+    instance.navigate('characterDetails');
+    state().ui.closeCharacterDetails();
+    const next = new RegionController(createRegionSimulation(state()), synchronizeRegion);
+    next.navigate('strategicMap');
+    configureGameRng({ mode: 'seeded', seed: 71 });
+    state().ui.closeStrategicMap();
+    expect(patrol().group?.longTermGoal).toEqual(goal);
+    expect(gameRng()).toBe(createSeededRng(71)());
+  });
+
+  it.each([false, true])(
+    'loses its anchor atomically while pursuing=%s without losing the tactical leg',
+    (pursuing) => {
+      update((draft) => {
+        const poi = draft.poiSlice.pois.fixturePatrol as NonCellPoiNode;
+        // The fixture patrol has a mobile runtime from bootstrap.
+        const group = poi.group!;
+        group.longTermGoal = {
+          type: 'patrol',
+          radius: 100,
+          anchor: { type: 'poi', poiId: 'fixtureRegionWorkshop' },
+          waypoint: { x: 330, y: 656 },
+        };
+        const awareness = group.awareness;
+        if (pursuing) {
+          awareness.observations.fixtureCaravan = {
+            priorityScore: 0,
+            reaction: 'aggressive',
+            lastKnownPosition: { x: 960, y: 560 },
+            lastSeenAt: draft.world.currentTime,
+            until: draft.world.currentTime + 600000,
+            minutesLeft: 2,
+          };
+          awareness.maneuver = {
+            type: 'pursue',
+            targetId: 'fixtureCaravan',
+            task: 'searchArea',
+            until: draft.world.currentTime + 600000,
+            waypoint: { x: 900, y: 500 },
+          };
+        }
+      });
+      const before = patrol();
+      const changed = vi.fn();
+      const unsubscribe = useGameState.subscribe(changed);
+      state().poiSlice.actions.markPoiForRemoval('fixtureRegionWorkshop');
+      unsubscribe();
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(patrol().group?.longTermGoal).toEqual({ type: 'wander' });
+      expect(patrol().details).toEqual(before.details);
+      expect(patrol().regionPosition).toEqual(before.regionPosition);
+      expect(patrol().group?.awareness).toEqual(before.group?.awareness);
+      const { pois } = createRegionSimulation(state());
+      expect(pois.fixtureRegionWorkshop).toBeUndefined();
+      expect(pois.fixturePatrol.group?.longTermGoal).toEqual({ type: 'wander' });
+      expect(pois.fixturePatrol.group).not.toHaveProperty('movement');
+      expect(resolveGroupPresentation(patrol().details.discovery, patrol().group)?.activity).toBe(
+        pursuing ? 'Searching the area' : 'Roaming',
+      );
+    },
+  );
+
+  it('loses a daily-expired anchor before the closed map is rebuilt', () => {
+    update((draft) => {
+      const poi = draft.poiSlice.pois.fixturePatrol as NonCellPoiNode;
+      // The fixture patrol has a mobile runtime from bootstrap.
+      poi.group!.longTermGoal = {
+        type: 'patrol',
+        radius: 0,
+        anchor: { type: 'poi', poiId: 'fixtureRegionWorkshop' },
+      };
+      (draft.poiSlice.pois.fixtureRegionWorkshop as NonCellPoiNode).details.lifetimeDaysLeft = 1;
+    });
+    state().world.actions.changeTime(1440);
+    expect(state().poiSlice.pois.fixtureRegionWorkshop).toBeUndefined();
+    expect(patrol().group?.longTermGoal).toEqual({ type: 'wander' });
+    expect(createRegionSimulation(state()).pois.fixturePatrol.group?.longTermGoal).toEqual({
+      type: 'wander',
+    });
+  });
+
+  it('shows a zero-radius post and preserves unknown group privacy', () => {
+    update((draft) => {
+      // The fixture patrol has a mobile runtime from bootstrap.
+      (draft.poiSlice.pois.fixturePatrol as NonCellPoiNode).group!.longTermGoal = {
+        type: 'patrol',
+        anchor: { type: 'point', position: { x: 1136, y: 1104 } },
+        radius: 0,
+      };
+    });
+    expect(resolveGroupPresentation(patrol().details.discovery, patrol().group)?.activity).toBe(
+      'Guarding a post',
+    );
+    update((draft) => {
+      (draft.poiSlice.pois.fixturePatrol as NonCellPoiNode).details.discovery = 'unknown';
+    });
+    expect(resolveGroupPresentation(patrol().details.discovery, patrol().group)).toBeNull();
+  });
+});

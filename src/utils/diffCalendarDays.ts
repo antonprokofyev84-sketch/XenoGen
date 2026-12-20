@@ -1,11 +1,10 @@
+// Сравниваем местные даты на равномерной шкале. Между местными полуночами
+// при переводе часов может пройти 23 или 25 часов.
+function calendarDay(time: number): number {
+  const date = new Date(time);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+}
+
 export function diffCalendarDays(fromTime: number, toTime: number): number {
-  const from = new Date(fromTime);
-  const to = new Date(toTime);
-
-  // Обнуляем время, оставляем только дату
-  from.setHours(0, 0, 0, 0);
-  to.setHours(0, 0, 0, 0);
-
-  const DAY_MS = 1000 * 60 * 60 * 24;
-  return Math.floor((to.getTime() - from.getTime()) / DAY_MS);
+  return calendarDay(toTime) - calendarDay(fromTime);
 }

@@ -8,6 +8,7 @@ import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
 import { t } from '@/systems/text/i18n';
+import { enterFixtureHub } from '@/systems/world/testRegionEntry';
 import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
@@ -32,8 +33,11 @@ beforeEach(() => {
   useGameState.setState(useGameState.getInitialState(), true);
   state().characters.actions.resetProtagonist();
   state().world.actions.startNewGame();
+  // Удаление текущего места проверяется без постороннего NPC-боя и его общего sweep.
+  state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
+  state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
   state().inventory.actions.modifyMoney('protagonist', 100);
-  state().world.actions.travelToPoi('fixtureHub');
+  enterFixtureHub();
   read();
 });
 
@@ -242,7 +246,7 @@ describe('Marked POI interaction and daily cleanup', () => {
     expect(state().party.currentPartyPosition).toBe('0-0');
     advanceToNextDay();
     expect(state().poiSlice.pois.fixtureHub).toBeUndefined();
-    expect(state().ui.currentScreen).toBe('strategicMap');
+    expect(state().ui.currentScreen).toBe('regionMap');
     expect(interaction()).toBeNull();
   });
 

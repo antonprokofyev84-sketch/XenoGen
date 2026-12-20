@@ -1,0 +1,260 @@
+import { describe, expect, it } from 'vitest';
+
+import { createInitialDataBundle } from '@/data/initial/bundle';
+import type { RegionMapDefinition, RegionPoint } from '@/types/region.types';
+
+import { assertValidInitialData, validateInitialData } from './validateInitialData';
+
+const regionMap: RegionMapDefinition = {
+  size: { width: 1600, height: 1600 },
+  background: 'region.png',
+  startPosition: { x: 688, y: 832 },
+};
+
+function bundleWithMap(overrides: Partial<RegionMapDefinition> = {}) {
+  return {
+    ...createInitialDataBundle(),
+    regionMaps: { '0-0': { ...regionMap, ...overrides } },
+  };
+}
+
+function bundleWithPoiPosition(poiId: string, regionPosition: RegionPoint | undefined) {
+  const bundle = bundleWithMap();
+  return {
+    ...bundle,
+    poisByCell: Object.fromEntries(
+      Object.entries(bundle.poisByCell).map(([cellId, pois]) => [
+        cellId,
+        pois?.map((poi) => (poi.id === poiId ? { ...poi, regionPosition } : poi)),
+      ]),
+    ),
+  };
+}
+
+describe('Region map initial data', () => {
+  it.each([
+    { type: 'smoke' },
+    { type: 'fog', visibility: 'always' },
+    { type: 'smoke', visibility: 'hidden' },
+  ])('rejects invalid POI map effects %j', (mapEffect) => {
+    const bundle = bundleWithMap();
+    const workshop = { ...bundle.poiTemplates.fixtureRegionWorkshop };
+    Object.assign(workshop, { mapEffect });
+    const issues = validateInitialData({
+      ...bundle,
+      poiTemplates: { ...bundle.poiTemplates, fixtureRegionWorkshop: workshop },
+    });
+    expect(issues).toEqual([
+      { path: 'POI_TEMPLATES.fixtureRegionWorkshop.mapEffect', message: expect.any(String) },
+    ]);
+  });
+
+  it.each(['0-0', 'fixtureHub', 'fixtureDecaySite'])(
+    'rejects a foreign or cyclic parent %s',
+    (parentId) => {
+      const bundle = bundleWithMap();
+      const issues = validateInitialData({
+        ...bundle,
+        poisByCell: {
+          ...bundle.poisByCell,
+          '1-0': bundle.poisByCell['1-0']?.map((poi) => ({ ...poi, parentId })),
+        },
+      });
+      expect(issues).toContainEqual(
+        expect.objectContaining({ path: 'INITIAL_POIS_BY_CELL.1-0.fixtureDecaySite.parentId' }),
+      );
+    },
+  );
+  it('rejects a cycle through another POI within the same cell', () => {
+    const bundle = bundleWithMap();
+    // The technical cell in the canonical bundle contains fixtureDecaySite.
+    const [site] = bundle.poisByCell['1-0']!;
+    const issues = validateInitialData({
+      ...bundle,
+      poisByCell: {
+        ...bundle.poisByCell,
+        '1-0': [
+          { ...site, parentId: 'second' },
+          { ...site, id: 'second', parentId: site.id },
+        ],
+      },
+    });
+    expect(issues).toContainEqual({
+      path: 'INITIAL_POIS_BY_CELL.1-0.fixtureDecaySite.parentId',
+      message: expect.stringContaining('Цикл'),
+    });
+  });
+  it('shares one ID namespace between POIs and cells', () => {
+    const bundle = bundleWithMap();
+    const issues = validateInitialData({
+      ...bundle,
+      poisByCell: {
+        ...bundle.poisByCell,
+        '1-0': bundle.poisByCell['1-0']?.map((poi) => ({ ...poi, id: '0-0' })),
+      },
+    });
+    expect(issues).toContainEqual(expect.objectContaining({ path: 'INITIAL_POIS_BY_CELL.0-0' }));
+  });
+  it.each(['archetypeId', 'reactionProfileId'])(
+    'does not accept prototype keys for %s',
+    (field) => {
+      const bundle = bundleWithMap();
+      const issues = validateInitialData({
+        ...bundle,
+        poiTemplates: {
+          ...bundle.poiTemplates,
+          fixturePatrol: { ...bundle.poiTemplates.fixturePatrol, [field]: 'constructor' },
+        },
+      });
+      expect(issues).toContainEqual(
+        expect.objectContaining({ path: 'POI_TEMPLATES.fixturePatrol.' + field }),
+      );
+    },
+  );
+  it('validates the canonical bundle with the start, known POI and a cell without a map', () => {
+    const bundle = createInitialDataBundle();
+
+    expect(() => assertValidInitialData(bundle)).not.toThrow();
+    expect(bundle.regionMaps['0-0']).toMatchObject({
+      size: { width: 1600, height: 1600 },
+      startPosition: { x: 688, y: 832 },
+    });
+    expect(bundle.regionMaps['0-0']?.background).toBeTruthy();
+    expect(bundle.regionMaps['1-0']).toBeUndefined();
+    expect(bundle.poisByCell['0-0']?.find((poi) => poi.id === 'fixtureHub')).toMatchObject({
+      parentId: '0-0',
+      regionPosition: { x: 1136, y: 1104 },
+      details: { discovery: 'revealed' },
+    });
+  });
+
+  it('requires the start map even without mobile actors or region placements', () => {
+    const bundle = bundleWithMap();
+    const poisByCell = Object.fromEntries(
+      Object.entries(bundle.poisByCell).map(([id, pois]) => [
+        id,
+        pois?.map((poi) => ({ ...poi, regionPosition: undefined })),
+      ]),
+    );
+    for (const [id, pois] of Object.entries(poisByCell))
+      poisByCell[id] = pois?.filter((poi) => !bundle.poiTemplates[poi.templateId].movement);
+    expect(validateInitialData({ ...bundle, poisByCell, regionMaps: {} })).toContainEqual({
+      path: 'REGION_MAP_DEFINITIONS.0-0',
+      message: expect.stringContaining('Стартовой'),
+    });
+    expect(validateInitialData({ ...bundle, startCellId: '1-0' })).toContainEqual({
+      path: 'REGION_MAP_DEFINITIONS.1-0',
+      message: expect.stringContaining('Стартовой'),
+    });
+  });
+
+  it('rejects a map whose cell does not exist', () => {
+    const bundle = bundleWithMap();
+    expect(
+      validateInitialData({
+        ...bundle,
+        regionMaps: { ...bundle.regionMaps, '9-9': regionMap },
+      }),
+    ).toEqual([
+      {
+        path: 'REGION_MAP_DEFINITIONS.9-9',
+        message: expect.stringContaining('несуществующую клетку'),
+      },
+    ]);
+  });
+
+  it.each(['width', 'height'] as const)('rejects invalid %s values', (dimension) => {
+    for (const value of [0, -1, NaN, Infinity, -Infinity]) {
+      const issues = validateInitialData(
+        bundleWithMap({ size: { ...regionMap.size, [dimension]: value } }),
+      );
+      expect(issues).toContainEqual({
+        path: `REGION_MAP_DEFINITIONS.0-0.size.${dimension}`,
+        message: expect.any(String),
+      });
+    }
+  });
+
+  it('rejects an empty background', () => {
+    expect(validateInitialData(bundleWithMap({ background: ' ' }))).toEqual([
+      { path: 'REGION_MAP_DEFINITIONS.0-0.background', message: expect.any(String) },
+    ]);
+  });
+
+  describe.each([
+    {
+      name: 'start',
+      withPosition: (startPosition: RegionPoint) => bundleWithMap({ startPosition }),
+      path: 'REGION_MAP_DEFINITIONS.0-0.startPosition',
+    },
+    {
+      name: 'POI',
+      withPosition: (position: RegionPoint) => bundleWithPoiPosition('fixtureHub', position),
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHub.regionPosition',
+    },
+  ])('$name position', ({ withPosition, path }) => {
+    it.each(['x', 'y'] as const)('rejects out-of-bounds and non-finite %s', (axis) => {
+      for (const value of [-1, 1601, NaN, Infinity, -Infinity]) {
+        expect(validateInitialData(withPosition({ x: 800, y: 800, [axis]: value }))).toEqual([
+          { path: `${path}.${axis}`, message: expect.any(String) },
+        ]);
+      }
+    });
+
+    it.each([
+      { x: 0, y: 0 },
+      { x: 1600, y: 1600 },
+      { x: 425.5, y: 960.25 },
+    ])('accepts valid coordinates $x, $y', (position) => {
+      expect(validateInitialData(withPosition(position))).toEqual([]);
+    });
+  });
+
+  it('checks each axis against its own map dimension', () => {
+    expect(
+      validateInitialData(
+        bundleWithMap({
+          size: { width: 1600, height: 1920 },
+          startPosition: { x: 1601, y: 1760 },
+        }),
+      ),
+    ).toEqual([
+      { path: 'REGION_MAP_DEFINITIONS.0-0.startPosition.x', message: expect.any(String) },
+    ]);
+  });
+
+  it('rejects region coordinates on a nested POI', () => {
+    expect(validateInitialData(bundleWithPoiPosition('fixtureOpenSite', { x: 50, y: 50 }))).toEqual(
+      [
+        {
+          path: 'INITIAL_POIS_BY_CELL.0-0.fixtureOpenSite.regionPosition',
+          message: expect.stringContaining('прямому ребёнку'),
+        },
+      ],
+    );
+  });
+
+  it('requires a position for a direct child of a cell with a map', () => {
+    expect(validateInitialData(bundleWithPoiPosition('fixtureHub', undefined))).toEqual([
+      {
+        path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHub.regionPosition',
+        message: expect.stringContaining('нужна региональная позиция'),
+      },
+      {
+        path: 'INITIAL_POIS_BY_CELL.0-0.fixturePatrol.movement.anchor',
+        message: 'Якорь патруля должен быть POI с позицией в том же регионе',
+      },
+    ]);
+  });
+
+  it('rejects coordinates for a POI whose cell has no map', () => {
+    expect(
+      validateInitialData(bundleWithPoiPosition('fixtureDecaySite', { x: 50, y: 50 })),
+    ).toEqual([
+      {
+        path: 'INITIAL_POIS_BY_CELL.1-0.fixtureDecaySite.regionPosition',
+        message: expect.stringContaining('нет региональной карты'),
+      },
+    ]);
+  });
+});

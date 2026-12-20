@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useGameState } from '@/state/useGameState';
 import { resolveInteractionPresentation } from '@/systems/interaction/presentation';
 import { resolveInteractionOptions } from '@/systems/interaction/resolveOptions';
+import { enterFixtureHub } from '@/systems/world/testRegionEntry';
 
 import { resolveLocationPresentation, resolvePoiDisplayName } from './locationPresentation';
 
@@ -28,7 +29,7 @@ describe('Shared location HUD and occupant presentation', () => {
     ['visitor', 'fixtureVisitorA'],
   ])('shows each Action only once in the %s root', (slotId, npcId) => {
     state().occupancySlice.actions.assignNpcToSlot('fixtureHub', slotId, npcId);
-    state().world.actions.travelToPoi('fixtureHub');
+    enterFixtureHub();
     read();
     state().interactionSlice.actions.startNpcConversation(slotId, npcId);
     read();
@@ -39,9 +40,10 @@ describe('Shared location HUD and occupant presentation', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('keeps unvisited cell parameters unknown, then shows effective POI levels', () => {
-    expect(resolveLocationPresentation(state(), '0-0').levels).toBeUndefined();
-    state().world.actions.travelToPoi('fixtureHub');
+  it('shows the current region on first entry and hides other unvisited cells', () => {
+    expect(resolveLocationPresentation(state(), '0-0').levels).toBeDefined();
+    expect(resolveLocationPresentation(state(), '1-0').levels).toBeUndefined();
+    enterFixtureHub();
     expect(resolveLocationPresentation(state(), 'fixtureHub')).toMatchObject({
       title: 'The Red Boar',
       parentTitle: 'Plains (0, 0)',
@@ -53,7 +55,7 @@ describe('Shared location HUD and occupant presentation', () => {
   });
 
   it('retains the occupants during an NPC conversation and an internal Frame', () => {
-    state().world.actions.travelToPoi('fixtureHub');
+    enterFixtureHub();
     read();
     const slots = resolveInteractionPresentation(state()).portraits;
     expect(slots.some((slot) => slot.npcId === 'fixtureKeeper')).toBe(true);
@@ -69,7 +71,7 @@ describe('Shared location HUD and occupant presentation', () => {
   });
 
   it('switches root NPCs through the existing meeting-registration pipeline', () => {
-    state().world.actions.travelToPoi('fixtureHub');
+    enterFixtureHub();
     read();
     state().interactionSlice.actions.startNpcConversation('keeper', 'fixtureKeeper');
     read();

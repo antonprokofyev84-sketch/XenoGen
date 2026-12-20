@@ -1,5 +1,7 @@
 import type { InterceptorDefinitionMap } from '@/types/interceptor.types';
 
+import { GROUP_ENCOUNTER_INTERCEPTORS } from './groupEncounters.fixture';
+
 /**
  * Технические фикстуры Interceptors.
  *
@@ -10,6 +12,7 @@ import type { InterceptorDefinitionMap } from '@/types/interceptor.types';
  * реестре отсутствует. Его Frame задан как `fixtureHub/keeper:forceExit`.
  */
 export const FIXTURE_INTERCEPTORS: InterceptorDefinitionMap = {
+  ...GROUP_ENCOUNTER_INTERCEPTORS,
   /**
    * silent-событие: применяет эффект и сразу продолжает очередь.
    * Высокий приоритет — выполняется первым.

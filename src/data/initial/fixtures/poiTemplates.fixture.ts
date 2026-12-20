@@ -1,5 +1,15 @@
 import type { PoiSchedule, PoiTemplateMap } from '@/types/poiContent.types';
 
+import { groupEncounterInterceptorIds } from './groupEncounters.fixture';
+import { LANDMARK_TEMPLATES } from './regionLandmarks.fixture';
+
+// После погони или бегства следующая точка патруля снова лежит внутри карты.
+const REGION_PATROL = {
+  behavior: 'patrol',
+  anchor: { type: 'point', position: { x: 800, y: 800 } },
+  radius: 700,
+} as const;
+
 /**
  * Технические фикстуры POI templates.
  *
@@ -26,9 +36,13 @@ const DAYTIME_ONLY: PoiSchedule = {
   night: 'closed',
 };
 
-export const FIXTURE_POI_TEMPLATES: PoiTemplateMap = {
+export const FIXTURE_POI_TEMPLATES = {
+  ...LANDMARK_TEMPLATES,
+
   /** Центральное место: slots всех групп, базовые actions и interceptors. */
   fixtureHub: {
+    markerIcon: 'tavern',
+    medallionSize: 'large',
     details: {
       faction: 'independents',
     },
@@ -88,12 +102,80 @@ export const FIXTURE_POI_TEMPLATES: PoiTemplateMap = {
     actionIds: ['fixture:lookAround', 'fixture:leaveSite'],
   },
 
-  /** Требует разведки клетки: изначально не обнаружен. */
+  /** Скрытое вложенное помещение; не участвует в региональной разведке. */
   fixtureHiddenSite: {
     details: {
-      explorationThreshold: 40,
+      discoveryDifficulty: 40,
     },
     actionIds: ['fixture:lookAround', 'fixture:leaveSite'],
+  },
+
+  fixtureRegionCache: {
+    markerIcon: 'cache',
+    mapEffect: { type: 'smoke', visibility: 'always' },
+    medallionSize: 'small',
+    details: { discoveryDifficulty: 40 },
+    actionIds: ['fixture:leaveSite'],
+  },
+  fixtureCaravan: {
+    assistance: 0,
+    interceptorIds: groupEncounterInterceptorIds('fixtureCaravan'),
+    details: { faction: 'independents' },
+    archetypeId: 'caravan',
+    headcount: 1,
+    movement: { behavior: 'wander' },
+    detection: true,
+    reactionProfileId: 'cautious',
+    actionIds: ['fixture:groupTalk', 'fixtureCaravan:fight', 'fixture:partWays'],
+  },
+  fixturePatrol: {
+    interceptorIds: groupEncounterInterceptorIds('fixturePatrol'),
+    details: { faction: 'raiders' },
+    archetypeId: 'patrol',
+    headcount: 2,
+    movement: {
+      behavior: 'patrol',
+      anchor: { type: 'poi', poiId: 'fixtureHub' },
+      radius: 220,
+    },
+    detection: true,
+    actionIds: ['fixture:groupTalk', 'fixturePatrol:fight', 'fixture:partWays'],
+  },
+  fixtureAggressiveGroup: {
+    interceptorIds: groupEncounterInterceptorIds('fixtureAggressiveGroup'),
+    details: { faction: 'raiders' },
+    archetypeId: 'fixtureAggressive',
+    headcount: 3,
+    movement: REGION_PATROL,
+    detection: true,
+    reactionProfileId: 'fixtureAggressive',
+    actionIds: ['fixture:groupTalk', 'fixtureAggressiveGroup:fight', 'fixture:partWays'],
+  },
+  fixtureCowardlyGroup: {
+    interceptorIds: groupEncounterInterceptorIds('fixtureCowardlyGroup'),
+    details: { faction: 'scavengers' },
+    archetypeId: 'fixtureCowardly',
+    headcount: 1,
+    movement: REGION_PATROL,
+    detection: true,
+    reactionProfileId: 'fixtureCowardly',
+    actionIds: ['fixture:groupTalk', 'fixtureCowardlyGroup:fight', 'fixture:partWays'],
+  },
+  // Отдельный сценарий высокой скрытности, не баланс обычного каравана.
+  fixtureStealthGroup: {
+    interceptorIds: groupEncounterInterceptorIds('fixtureStealthGroup'),
+    details: { faction: 'independents' },
+    archetypeId: 'fixtureStealth',
+    headcount: 1,
+    movement: { behavior: 'stationary' },
+    actionIds: ['fixture:groupTalk', 'fixtureStealthGroup:fight', 'fixture:partWays'],
+  },
+  fixtureRegionWorkshop: {
+    markerIcon: 'workshop',
+    mapEffect: { type: 'smoke', visibility: 'always' },
+    details: { discoveryDifficulty: 100 },
+    schedule: DAYTIME_ONLY,
+    actionIds: ['fixture:leaveSite'],
   },
 
   /** Временный POI: исчезает по истечении срока жизни. */
@@ -133,4 +215,4 @@ export const FIXTURE_POI_TEMPLATES: PoiTemplateMap = {
       },
     ],
   },
-};
+} satisfies PoiTemplateMap;

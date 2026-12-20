@@ -6,6 +6,7 @@ import { interactionSelectors, useGameState } from '@/state/useGameState';
 import { resolveCharacterSilhouette } from '@/systems/characters/characterImageFallback';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
+import { enterFixtureHub } from '@/systems/world/testRegionEntry';
 import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 
@@ -39,7 +40,7 @@ describe('Immediate Action costs and deferred transitions', () => {
       rarity: 'common',
       quantity: 5,
     });
-    state().world.actions.travelToPoi('fixtureHub');
+    enterFixtureHub();
   });
   afterEach(() => {
     delete ACTION_DEFINITIONS[testId];

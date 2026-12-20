@@ -6,13 +6,15 @@ import { createInitialDataBundle } from '@/data/initial/bundle';
 import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
+import * as regions from '@/data/initial/regions';
 import { useGameState } from '@/state/useGameState';
 import { calculateAttackResult } from '@/systems/combat/combatHelpers';
 import type { AttackForecast } from '@/systems/combat/combatHelpers';
-import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
+import { configureGameRng, createSeededRng, gameRng, randomInt } from '@/systems/rolls/rng';
 import { TravelManager } from '@/systems/travel/travelManager';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
 import { resolvePoiEntryBlock } from '@/systems/world/poiEntry';
+import { enterFixtureHub } from '@/systems/world/testRegionEntry';
 import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
 import { getNextTimeOfDayStart } from '@/utils/timeOfDay';
@@ -44,7 +46,7 @@ beforeEach(() => {
   state().characters.actions.resetStaminaToMax('protagonist');
   state().world.actions.startNewGame();
   state().inventory.actions.modifyMoney('protagonist', 100);
-  state().world.actions.travelToPoi('fixtureHub');
+  enterFixtureHub();
   read();
 });
 
@@ -233,15 +235,37 @@ describe('Transition duration and mandatory continuation', () => {
     expect(state().interactionSlice.pendingTransition).toBeNull();
   });
 
+  it.each(['1-0', 'fixtureDecaySite'])(
+    'rejects invalid authored relocation to %s before changing the scene',
+    (poiId) => {
+      install({ label: 'Teleport', result: { transition: { type: 'relocateToPoi', poiId } } });
+      const before = state();
+      expect(act).toThrow('without a region map for 1-0');
+      expect(state()).toBe(before);
+    },
+  );
+
   it.each([
     ['fixtureDecaySite', 'poiView'],
-    ['1-0', 'strategicMap'],
+    ['1-0', 'regionMap'],
   ])('relocates instantly from the hub to %s without walking costs', (poiId, screen) => {
+    // Для проверки дальнего перехода даём технической клетке настоящую карту и точку выхода.
+    const maps = regions.REGION_MAP_DEFINITIONS;
+    vi.spyOn(regions, 'REGION_MAP_DEFINITIONS', 'get').mockReturnValue({
+      ...maps,
+      '1-0': maps['0-0'],
+    });
+    useGameState.setState(
+      produce(state(), (draft) => {
+        const site = draft.poiSlice.pois.fixtureDecaySite;
+        if (isNonCellNode(site)) site.regionPosition = { x: 400, y: 500 };
+      }),
+    );
     expect(TravelManager.computeTravel(state(), poiId).canTravel).toBe(false);
     install({ label: 'Teleport', result: { transition: { type: 'relocateToPoi', poiId } } });
     const before = state();
     act();
-    expect(state().party.previousPartyPosition).toBe('fixtureHub');
+    expect(before.party.currentPartyPosition).toBe('fixtureHub');
     expect(state().party.currentPartyPosition).toBe(poiId);
     expect(state().world.currentTime).toBe(before.world.currentTime);
     expect(state().characters.byId.protagonist.stamina).toBe(
@@ -254,9 +278,15 @@ describe('Transition duration and mandatory continuation', () => {
         activeFrameId: poiId,
         log: [],
       });
+      read();
+      state().world.actions.travelToPoi('1-0');
+      expect(state().world.regions['1-0']?.partyPosition).toEqual({ x: 400, y: 500 });
     } else {
       expect(state().interactionSlice.currentInteraction).toBeNull();
     }
+    state().ui.goToScreen('strategicMap');
+    state().ui.closeStrategicMap();
+    expect(state().ui.currentScreen).toBe('regionMap');
   });
 
   it('waits for Continue before relocating to a sibling POI and resolves its schedule on arrival', () => {
@@ -427,7 +457,7 @@ describe('Transition duration and mandatory continuation', () => {
     expect(random).not.toHaveBeenCalled();
 
     configureGameRng({ mode: 'random' });
-    state().world.actions.scoutCell('0-0', 10);
+    randomInt(0, 10);
     expect(random).toHaveBeenCalledTimes(1);
   });
 

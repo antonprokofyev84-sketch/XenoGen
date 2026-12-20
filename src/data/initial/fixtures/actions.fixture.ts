@@ -1,5 +1,7 @@
 import type { ActionContext, ActionDefinitionMap } from '@/types/action.types';
 
+import { GROUP_ENCOUNTER_ACTIONS } from './groupEncounters.fixture';
+
 /**
  * Технические фикстуры Actions.
  *
@@ -22,6 +24,16 @@ const resolveDrinkPrice = ({ regionLevels }: ActionContext): number =>
   5 + (regionLevels.prosperity ?? 0);
 
 export const FIXTURE_ACTIONS: ActionDefinitionMap = {
+  ...GROUP_ENCOUNTER_ACTIONS,
+  'fixture:groupTalk': {
+    label: 'Talk for an hour',
+    cost: { time: 60 },
+    result: { narrative: ['You exchange news before continuing on your way.'] },
+  },
+  'fixture:partWays': {
+    label: 'Part ways',
+    result: { transition: { type: 'parentPoi' } },
+  },
   // -----------------------------------------------------------
   // Прямой результат и навигация
   // -----------------------------------------------------------

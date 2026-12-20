@@ -7,6 +7,7 @@ import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
 import { t } from '@/systems/text/i18n';
+import { enterFixtureHub } from '@/systems/world/testRegionEntry';
 import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
@@ -46,7 +47,7 @@ beforeEach(() => {
   state().characters.actions.resetProtagonist();
   state().world.actions.startNewGame();
   state().inventory.actions.modifyMoney('protagonist', 100);
-  state().world.actions.travelToPoi('fixtureHub');
+  enterFixtureHub();
   read();
 });
 
@@ -164,7 +165,7 @@ describe('Context validity at the root boundary', () => {
       state().interactionSlice.actions.performAction('system:leavePoi');
       expect(state().party.currentPartyPosition).toBe('0-0');
       expect(interaction()).toBeNull();
-      expect(state().ui.currentScreen).toBe('strategicMap');
+      expect(state().ui.currentScreen).toBe('regionMap');
     },
   );
 

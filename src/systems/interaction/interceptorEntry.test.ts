@@ -5,6 +5,7 @@ import { CONTEXT_EXIT_FRAMES } from '@/data/initial/interactionExits';
 import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
+import { enterFixtureHub } from '@/systems/world/testRegionEntry';
 import type { ActionDefinition } from '@/types/action.types';
 
 import { performTestFrameAction } from './testFrameAction';
@@ -40,7 +41,7 @@ beforeEach(() => {
   state().world.actions.startNewGame();
   state().occupancySlice.actions.assignNpcToSlot('fixtureHub', 'visitor', 'fixtureVisitorA');
   state().inventory.actions.modifyMoney('protagonist', 100);
-  state().world.actions.travelToPoi('fixtureHub');
+  enterFixtureHub();
   read();
 });
 

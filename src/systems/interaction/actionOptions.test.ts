@@ -6,6 +6,7 @@ import { FRAME_DEFINITIONS } from '@/data/initial/frames';
 import { useGameState } from '@/state/useGameState';
 import * as conditions from '@/systems/interaction/conditions';
 import { resolveInteractionOptions } from '@/systems/interaction/resolveOptions';
+import { enterFixtureHub } from '@/systems/world/testRegionEntry';
 import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 import type { ActionCondition } from '@/types/condition.types';
@@ -36,7 +37,7 @@ beforeEach(() => {
     rarity: 'common',
     quantity: 5,
   });
-  state().world.actions.travelToPoi('fixtureHub');
+  enterFixtureHub();
   state().interactionSlice.actions.continueInteraction();
 });
 

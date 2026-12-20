@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { CONTEXT_EXIT_FRAMES } from '@/data/initial/interactionExits';
 import { useGameState } from '@/state/useGameState';
+import { enterFixtureHub } from '@/systems/world/testRegionEntry';
 import { advanceToNextDay } from '@/systems/world/testWorldTime';
 
 import { resolveCurrentNpcEffectiveRelation } from './effectiveRelation';
@@ -19,7 +20,7 @@ describe('NPC meetings at interaction boundaries', () => {
     getState().characters.actions.resetProtagonist();
     getState().world.actions.startNewGame();
     getState().occupancySlice.actions.assignNpcToSlot('fixtureHub', 'visitor', 'fixtureVisitorA');
-    getState().world.actions.travelToPoi('fixtureHub');
+    enterFixtureHub();
     getState().interactionSlice.actions.continueInteraction();
   });
 
