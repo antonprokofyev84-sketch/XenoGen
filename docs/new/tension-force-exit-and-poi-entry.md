@@ -54,7 +54,7 @@ result: {
 
 | Состояние                          | Навигация                         |
 | ---------------------------------- | --------------------------------- |
-| Не обнаружен либо `pendingRemoval` | Переход скрыт                     |
+| `hidden`, `unknown` либо `pendingRemoval` | Новый вход скрыт во внутренней навигации |
 | Закрыт по schedule                 | Disabled, причина `closed`        |
 | `isEntryDisabled`                  | Disabled, причина `entryDisabled` |
 | `entryDisabledDaysLeft > 0`        | Disabled, причина `entryRefused`  |
@@ -66,6 +66,8 @@ result: {
 Блокировка не очищает occupancy, не выгоняет NPC и не распространяется
 рекурсивно на дочерние узлы. Сцена фейсконтроля после допустимого входа и
 запрет самого входа решают разные задачи.
+На карте `unknown` можно выбрать для подхода. Контакт раскрывает его до проверки
+входа по [региональным правилам](region-map-concept.md#прибытие-и-взаимодействие).
 
 `isEntryDisabled` хранится как optional `true`. Effect `setPoiEntryDisabled`
 с `isDisabled: false` удаляет это поле; с `true` устанавливает его.

@@ -8,7 +8,7 @@
 
 | Документ | Ответственность |
 | --- | --- |
-| [Клетки](cell-initial-data-design.md) | ID, initial-данные и разведка клеток |
+| [Клетки](cell-initial-data-design.md) | ID, initial-данные и посещения регионов |
 | [POI](poi-initial-data-design.md) | Placements, templates, slots и жизненный цикл узлов |
 | [NPC](npc-initial-data-design.md) | Идентичность, расписания, occupancy и знакомство |
 | [Frames](frame-initial-data-design.md) | Имена Frames, narrative, фон и `npcDisplay` |
@@ -18,13 +18,17 @@
 | [Tension и вход в POI](tension-force-exit-and-poi-entry.md) | Напряжение, force exit и блокировки входа |
 | [Квесты](quest-system-design.md) | Стадии, привязки, переменные, журнал и таймеры |
 | [Региональные параметры](RegionParameters.md) | Шкалы, локальные уровни POI и изменение региона |
+| [Региональная карта](region-map-concept.md) | Движение, разведка, [охрана караванов](region-map-concept.md#сопровождение-каравана), [встречи](region-map-concept.md#выбор-сцены-встречи), лагерь и синхронизация с миром |
+| [Сражения NPC](region-battles.md) | Контакты, [боевые тики и потери](region-battles.md#боевой-тик), [разведка](region-battles.md#видимость-боя) и [места битв](region-battles.md#место-битвы) |
 | [Валидация](validation-contract.md) | Проверки initial-данных и точки запуска validator |
 | [POI UI](poi-ui-design.md) | Композиция экрана, управление и общие UI-компоненты |
 | [Изображения](visual-assets.md) | Подготовка, размеры, хранение и загрузка ассетов |
 
 ## Черновики и backlog
 
-- [Региональная карта](region-map-concept.md) — концепция карты, движения отрядов, разведки, реакций групп и синхронизации с миром.
+- [Создание POI в симуляции](region-map-concept.md#создание-poi-в-симуляции) — размещение новых мест между синхронизациями с миром.
+- [Персонаж: реализация и идеи](character-current-functionality.md) — текущий код и отдельный обзор целевого дизайна, исторических идей и открытых вопросов для переработки персонажа.
+- [Поведение групп — сценарии приёмки](region-group-behavior-review.md) — регрессия региональных правил, сравнение FPS и проверка ресурсов экрана.
 - [Бой](combat-system-concept.md) — концепция новой боевой системы.
 - [Торговля](TradeSystem.md) — формулы и варианты торгового баланса.
 - [Backlog](ideas.md) — открытые вопросы и идеи для следующих задач.

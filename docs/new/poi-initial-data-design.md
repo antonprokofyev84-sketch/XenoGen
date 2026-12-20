@@ -11,10 +11,41 @@ POI — узел места в дереве мира. Внутренние NPC s
 `INITIAL_POIS_BY_CELL` в `src/data/initial/pois.ts` группирует экземпляры по root cell.
 Каждая запись содержит уникальный `id`, `templateId`, непосредственный `parentId`
 и начальные `details`. Родитель — клетка либо другой POI.
+Начальная `regionPosition` задаётся по
+[контракту региональной карты](region-map-concept.md#initial-данные-карты).
 
 `POI_TEMPLATES` в `src/data/initial/poiTemplates.ts` задаёт механику места:
 начальные details, schedule, Actions, Interceptors, NPC slots, локальные уровни
-и `onDayPass`. Несколько экземпляров могут использовать один template.
+и `onDayPass`. У статичного места `medallionSize` и `markerIcon` задают
+[размер и иконку фишки](region-map-concept.md#фишки).
+Для групп template задаёт `movement` по
+[контракту мобильных POI](region-map-concept.md#движущиеся-группы).
+`detection` и `reactionProfileId` подключают
+[обнаружение и реакцию](region-map-concept.md#обнаружение-и-реакции-мобильных-акторов);
+изменяемая попарная память хранится в `NonCellPoiNode.group.awareness`.
+Собственное базовое занятие хранится в `NonCellPoiNode.group.longTermGoal` по
+[правилам патруля и других занятий](region-map-concept.md#базовые-занятия).
+У мобильного template обязательны `archetypeId` и начальная численность `headcount`.
+У его placement должна разрешаться фракция. Семантика общих акторов и матрицы фракций находится
+в [региональном контракте](region-map-concept.md#акторы-и-общая-проверка-обнаружения).
+Отдельный манёвр группы использует попарную память по
+[приоритетам реакций](region-map-concept.md#выполнение-выбранной-реакции)
+и [правилам нескольких угроз](region-map-concept.md#бегство-от-нескольких-угроз).
+Полный набор `targetPriorityWeights` может заменить веса фракции и архетипа
+по [контракту сравнения целей](region-map-concept.md#приоритет-целей).
+Несколько экземпляров могут использовать один template.
+
+Необязательное поле `mapEffect` задаёт [дым на карте](region-map-concept.md#дым-от-poi).
+При [создании POI во время симуляции](region-map-concept.md#создание-poi-в-симуляции)
+событие размещает экземпляр статичного места по обычному шаблону и может
+[зафиксировать отдельные уровни](RegionParameters.md#уровни-созданного-места).
+Так появляются [места битв](region-battles.md#место-битвы).
+
+Сила, разведка и скорость выводятся из
+[архетипа и текущего состава группы](region-map-concept.md#характеристики-групп)
+и [уровней самого экземпляра](RegionParameters.md#уровни-мобильных-групп).
+`detection: true` включает автоматическое наблюдение. Ручные сила, скорость
+и радиус в template не задаются.
 
 `templateId` — ссылка на definition, а не категория вроде «таверна».
 У уникальной авторской таверны он может совпадать с `id`; несколько встреч
@@ -35,8 +66,8 @@ POI — узел места в дереве мира. Внутренние NPC s
 ```ts
 export const INITIAL_POIS_BY_CELL = {
   '3-1': [
-    { id: 'dustTown', templateId: 'dustTown', parentId: '3-1', details: { isDiscovered: true } },
-    { id: 'redBoar', templateId: 'redBoar', parentId: 'dustTown', details: { isDiscovered: true } },
+    { id: 'dustTown', templateId: 'dustTown', parentId: '3-1', details: { discovery: 'revealed' } },
+    { id: 'redBoar', templateId: 'redBoar', parentId: 'dustTown', details: { discovery: 'revealed' } },
     { id: 'scavengersA', templateId: 'scavengerGroup', parentId: '3-1', details: {} },
     {
       id: 'scavengersB',
@@ -56,18 +87,21 @@ export const INITIAL_POIS_BY_CELL = {
 
 | Поле                   | Начальное значение                     |
 | ---------------------- | -------------------------------------- |
-| `isDiscovered`         | `false`; placement может задать `true` |
-| `explorationThreshold` | placement → template → 0               |
+| `discovery`            | placement → `hidden`                  |
+| `discoveryDifficulty`  | placement → template → скрытность группы либо 0 у места |
 | `lifetimeDaysLeft`     | placement → template → `null`          |
 | `faction`              | placement → template → `undefined`     |
 | `visitedTimes`         | placement → 0                          |
 | `lastTimeVisited`      | placement → `null`                     |
 
-Template задаёт defaults только для `explorationThreshold`, `lifetimeDaysLeft`
+Template задаёт defaults только для `discoveryDifficulty`, `lifetimeDaysLeft`
 и `faction`. Обнаружение, посещения и
 [блокировки входа](tension-force-exit-and-poi-entry.md#вход-в-poi) принадлежат экземпляру.
-В initial `isDiscovered` записывается только как `true`; отсутствие нормализуется
-в обязательный runtime `false`. Остальные defaults также разрешаются при создании узла.
+`discovery` принимает `hidden`, `unknown` или `revealed`. Отсутствие нормализуется
+в обязательный runtime `hidden`. Сложность обнаружения — конечное неотрицательное
+число. Проверки, монотонность и раскрытие при контакте принадлежат
+[региональной разведке](region-map-concept.md#состояния-разведки).
+Остальные defaults также разрешаются при создании узла.
 
 У `lifetimeDaysLeft` положительное целое — число границ дня до пометки на удаление,
 `null` — бессрочный POI. Placement с явным `null` переопределяет срок template.
@@ -138,7 +172,10 @@ conditions. Так событие принадлежит месту, даже е
 переключение NPC и локальные продолжения недоступны. Время отменённого локального
 перехода не проводится. Уже выбранный авторский выход к родителю выполняется обычным
 образом, например `markCurrentPoiForRemoval` вместе с `transition: { type: 'parentPoi' }`.
-Пометка идемпотентна; до дневной очистки объект и его родительская связь сохраняются.
+Пометка идемпотентна; до общего sweep объект и его родительская связь сохраняются.
+Симуляция [сражений NPC](region-map-concept.md#контакт-npc-групп)
+помечает проигравшее поддерево и запускает этот sweep при фиксации исхода,
+не ожидая конца дня.
 
 В дневной фазе фиксируется список существующих POI. Первый проход выполняет
 `onDayPass` непомеченных узлов; второй уменьшает их сроки жизни и при нуле
