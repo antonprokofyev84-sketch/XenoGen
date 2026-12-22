@@ -25,6 +25,9 @@
     "poiPendingRemoval": "There is nothing else of interest here."
   },
   "interactionText": {
+    "groupAlerted": "The group's awareness of your party",
+    "groupReaction": "The group's reaction to your party",
+    "groupIgnoringPlayer": "The group's truce with your party",
     "questRequirement": "Quest requirement",
     "required": "Required: {{requirement}}",
     "items": "Items: {{items}}",

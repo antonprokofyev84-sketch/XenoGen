@@ -29,14 +29,14 @@ const size = { width: 1600, height: 1600 };
 function group(x: number, power = 1, speed = 24): RegionPoi {
   return {
     position: { x, y: 800 },
-    discovery: 'hidden',
+    discoveryState: 'hidden',
     templateId: 'fixtureAggressiveGroup',
     lifetimeDaysLeft: null,
     discoveryDifficulty: 100,
-    group: createTestGroup({
+    ...createTestGroup({
       fighterPower: power,
       baseWalkSpeed: speed,
-      detection: { strength: 1000, innerRadius: 1, radius: 1 },
+      detection: { strength: 1000, innerRadius: 1, outerRadius: 1 },
     }),
   };
 }
@@ -54,7 +54,6 @@ function observe(
     lastKnownPosition: { ...pois[to].position },
     reaction,
     until: 60 * 60000,
-    minutesLeft: 2,
   };
   if (reaction === 'aggressive') {
     // Эти сценарии геометрии контакта используют обычный ход после порога погони.
@@ -71,7 +70,7 @@ function snapshot(pois: Record<string, RegionPoi>): RegionSimulation {
     pois,
     activeBattles: [],
     cellId: '0-0',
-    nextPoiSequence: 1,
+    nextDynamicPoiSequence: 1,
     groupBattles: [],
     playerProfile: { faction: 'player', power: 1, prosperity: 0 },
     currentTime: 0,
@@ -79,7 +78,7 @@ function snapshot(pois: Record<string, RegionPoi>): RegionSimulation {
     movementTarget: null,
     camp: null,
     members: [],
-    scout: { strength: 0, innerRadius: 1, radius: 1, minutesLeft: 5 },
+    scout: { strength: 0, innerRadius: 1, outerRadius: 1 },
   };
 }
 function advance(sim: RegionSimulation, minutes: number) {
@@ -151,9 +150,9 @@ describe('Reinforcements on the way to an active battle', () => {
       if (reverse) sim.pois = Object.fromEntries(Object.entries(sim.pois).reverse());
       // На начало подхода у B остался дробный урон, у D из трёх бойцов осталось двое.
       battle.sides[1][0].damageTaken = 0.5;
-      sim.pois.d.group = createTestGroup({ headcount: 2, maxHeadcount: 3 });
+      sim.pois.d = { ...sim.pois.d, ...createTestGroup({ headcount: 2, maxHeadcount: 3 }) };
       orderBattleAssist(sim, 'e', battle, 0);
-      orderBattleAssist(sim, 'd', battle, 0, { supportRadius: 80, targetPoiId: 'a' });
+      orderBattleAssist(sim, 'd', battle, 0, 'a');
       orderBattleAssist(sim, 'a', battle, 1);
       expect(battle.decisions).toEqual({ c: 'assist', e: 'assist', d: 'assist' });
       expect(sim.pois.a.group?.awareness.maneuver).toEqual({ type: 'ordinary' });
@@ -210,10 +209,9 @@ describe('Reinforcements on the way to an active battle', () => {
   });
 
   it('updates memory on the way without replacing the assist with a pursuit', () => {
-    const { sim, c, battle } = withReinforcement(2);
-    // У C плановая разведка через минуту, когда он проходит рядом с D.
+    const { sim, c, battle } = withReinforcement(2, 13, 4 * 60_000);
+    // withReinforcement создаёт C с разведкой. В 00:05 он проходит рядом с D.
     const escort = c.group!;
-    escort.awareness.searchMinutesLeft = 1;
     escort.profile = REACTION_PROFILES.fixtureAggressive;
     sim.pois.d = group(c.position.x - runSpeed, 1, 0);
     advance(sim, 1);
@@ -226,7 +224,7 @@ describe('Reinforcements on the way to an active battle', () => {
   });
 
   it.each([8, 13])(
-    'resolves arrival, volley and reinforcement at midnight in both modes (seed %i)',
+    'resolves arrival and volley at midnight before the world day tick in both modes (seed %i)',
     (seed) => {
       const start = new Date('2069-05-10T23:55:00').getTime();
       const { sim, c } = withReinforcement(5, seed, start);
@@ -243,8 +241,8 @@ describe('Reinforcements on the way to an active battle', () => {
       expect(closed.activeBattles).toEqual(sim.activeBattles);
       expect(closed.pois.c).toEqual(c);
       expect(gameRng()).toBe(next);
-      // С seed 8 бой продолжается, с seed 13 C победил и успел получить пополнение.
-      expect(c.group.headcount).toBe(seed === 8 ? 1 : 2);
+      expect(sim.activeBattles).toHaveLength(seed === 8 ? 1 : 0);
+      expect(c.group.headcount).toBe(1);
       expect(c.group.stamina).toBeCloseTo(95);
     },
   );
@@ -256,13 +254,13 @@ describe('Reinforcements on the way to an active battle', () => {
     'stops travel when the target joins on the final volley (winner $winner)',
     ({ seed, attackers, winner }) => {
       configureGameRng({ mode: 'seeded', seed });
-      const a = { ...group(600), group: createTestGroup({ headcount: attackers }) };
+      const a = { ...group(600), ...createTestGroup({ headcount: attackers }) };
       const c = group(600 + REGION_POI_CONTACT_DISTANCE + 5 * runSpeed);
       const sim = snapshot({ a, b: group(600), c });
       startGroupBattles(sim.pois, sim.activeBattles, [battleContact('a', 'b')], 0);
       orderBattleAssist(sim, 'c', sim.activeBattles[0], 1);
       sim.movementTarget = { type: 'poi', poiId: 'c' };
-      expect(stepRegion(sim, 5).event).toEqual({ type: 'targetLost', poiId: 'c' });
+      expect(stepRegion(sim, 5).pauseReason).toEqual({ type: 'targetLost' });
       expect(sim.movementTarget).toBeNull();
       expect(sim.groupBattles).toMatchObject([{ winnerIds: [winner] }]);
       expect(sim.activeBattles).toEqual([]);
@@ -286,9 +284,9 @@ describe('Reinforcements on the way to an active battle', () => {
   it('reports the task only for identified groups without revealing the target', () => {
     const { sim, c } = withReinforcement(1);
     const display = () => regionPoiPresentation(sim.pois, sim.activeBattles);
-    c.discovery = 'unknown';
+    c.discoveryState = 'unknown';
     expect(display().medallions[0]).not.toHaveProperty('maneuver');
-    c.discovery = 'revealed';
+    c.discoveryState = 'revealed';
     expect(display().medallions[0]).toMatchObject({
       maneuver: 'assist',
       activity: 'Moving to assist',
@@ -312,13 +310,12 @@ describe('NPC contact and active battles', () => {
       advance(sim, 0.1 - pause);
       expect(sim.activeBattles).toHaveLength(1);
       advance(sim, 1);
-      expect(sim.pois.a.group?.awareness.searchMinutesLeft).toBeCloseTo(4.9);
-      expect(sim.pois.b.group?.awareness.searchMinutesLeft).toBeCloseTo(4.9);
-      expect(sim.pois.a.group?.awareness.observations.b.minutesLeft).toBeCloseTo(1.9);
+      expect(sim.activeBattles[0].nextTickAt).toBeCloseTo(5.1 * 60_000);
+      expect(sim.pois.a.group?.awareness.observations.b.lastSeenAt).toBe(0);
     },
   );
 
-  it('defers a search due at contact until the winner is free', () => {
+  it('skips searches during combat and waits for the next world mark after victory', () => {
     configureGameRng({ mode: 'seeded', seed: 13 });
     const sim = snapshot({
       a: group(600, 3),
@@ -327,15 +324,17 @@ describe('NPC contact and active battles', () => {
     observe(sim.pois, 'a', 'b');
     // group() создаёт наблюдателя с автоматическим обнаружением.
     const { awareness } = sim.pois.a.group!;
-    awareness.searchMinutesLeft = 0.1;
+    sim.currentTime = 4.9 * 60_000;
     advance(sim, 0.1);
     expect(sim.activeBattles).toHaveLength(1);
-    expect(awareness.searchMinutesLeft).toBeCloseTo(0);
     advance(sim, 5);
     expect(sim.groupBattles).toMatchObject([{ winnerIds: ['a'] }]);
-    expect(awareness.searchMinutesLeft).toBeCloseTo(0);
+    sim.pois.c = group(sim.pois.a.position.x, 1, 0);
+    sim.pois.c.discoveryDifficulty = 0;
+    advance(sim, 4.9);
+    expect(awareness.observations.c).toBeUndefined();
     advance(sim, 0.1);
-    expect(awareness.searchMinutesLeft).toBeCloseTo(4.9);
+    expect(awareness.observations.c.lastSeenAt).toBe(15 * 60_000);
   });
 
   it('preserves a simultaneous recheck and expiry for bystanders to a battle', () => {
@@ -350,8 +349,8 @@ describe('NPC contact and active battles', () => {
       observe(sim.pois, 'c', 'd', 'neutral');
       // group() initializes a detector for every actor.
       const observer = sim.pois.c.group!;
-      observer.awareness.observations.d.until = 6000;
-      observer.awareness.observations.d.minutesLeft = 0.1;
+      sim.currentTime = 1.9 * 60_000;
+      observer.awareness.observations.d.until = 2 * 60_000;
       sim.pois.d.discoveryDifficulty = 0;
       if (fight) observe(sim.pois, 'a', 'b');
       else gameRng(); // В контрольном прогоне пропускаем бросок условий боя.
@@ -378,7 +377,7 @@ describe('NPC contact and active battles', () => {
       { winnerIds: ['a'], loserIds: ['b'], time: 300000, position: { x: 600, y: 800 } },
     ]);
     expect(sim.pois.b).toBeUndefined();
-    expect(sim.pois.a.discovery).toBe('hidden');
+    expect(sim.pois.a.discoveryState).toBe('hidden');
     advance(sim, 1);
     expect(sim.groupBattles).toHaveLength(1);
   });
@@ -493,9 +492,9 @@ describe('NPC contact and active battles', () => {
     observe(sim.pois, 'c', 'd', 'neutral');
     // Свободная группа видит обе позиции, но не должна атаковать участников.
     const observer = sim.pois.c.group!;
-    observer.detection = { strength: 100, innerRadius: 100, radius: 100 };
+    observer.detection = { strength: 100, innerRadius: 100, outerRadius: 100 };
     observer.profile = REACTION_PROFILES.fixtureAggressive;
-    observer.awareness.searchMinutesLeft = 1;
+    sim.currentTime = 4 * 60_000;
     sim.pois.a.discoveryDifficulty = 0;
     sim.pois.b.discoveryDifficulty = 0;
     expect(nextGroupContacts(sim.pois).contacts).toEqual([
@@ -527,21 +526,21 @@ describe('NPC contact and active battles', () => {
       until: 20 * 60000,
       ignoreUntil: 15 * 60000,
     };
-    awareness.searchMinutesLeft = 1;
+    sim.currentTime = 60_000;
     sim.partyPosition = { x: 605, y: 800 };
-    sim.scout = { strength: 200, innerRadius: 100, radius: 100, minutesLeft: 1 };
+    sim.scout = { strength: 200, innerRadius: 100, outerRadius: 100 };
     stepRegion(sim, 0.1);
     advance(sim, 4);
     expect(sim.activeBattles).toHaveLength(1);
     expect(sim.pois.a.position).toEqual({ x: 605, y: 800 });
     expect(attacker.stamina).toBe(stamina);
-    expect(awareness.searchMinutesLeft).toBe(1);
+    expect(awareness.observations.b.lastSeenAt).toBe(0);
     expect(awareness.observations.c).toBeUndefined();
     expect(awareness.observations.$player.ignoreUntil).toBe(15 * 60000);
     expect(awareness.maneuver).toEqual({ type: 'ordinary' });
-    expect(sim.activeBattles[0].discovery).toBe('revealed');
-    expect(sim.pois.a.discovery).toBe('hidden');
-    expect(sim.pois.b.discovery).toBe('hidden');
+    expect(sim.activeBattles[0].discoveryState).toBe('revealed');
+    expect(sim.pois.a.discoveryState).toBe('hidden');
+    expect(sim.pois.b.discoveryState).toBe('hidden');
     const reference = createSeededRng(812);
     reference(); // Условия сражения.
     reference(); // Разведка центра боя, без проверок отдельных участников.
@@ -586,7 +585,7 @@ describe('NPC contact and active battles', () => {
       anchor: { type: 'point', position: { x: 900, y: 800 } },
       radius: 0,
     };
-    patrol.detection = { strength: 100, innerRadius: 100, radius: 100 };
+    patrol.detection = { strength: 100, innerRadius: 100, outerRadius: 100 };
     patrol.profile = REACTION_PROFILES.fixtureAggressive;
     sim.pois.c.discoveryDifficulty = 0;
     observe(sim.pois, 'a', 'b');
@@ -594,7 +593,7 @@ describe('NPC contact and active battles', () => {
     expect(sim.groupBattles).toMatchObject([{ winnerIds: ['b'], loserIds: ['a'] }]);
     expect(patrol.headcount).toBe(4);
     expect(patrol.awareness.maneuver).toEqual({ type: 'ordinary' });
-    expect(patrol.awareness.searchMinutesLeft).toBe(5);
+    expect(patrol.awareness.observations.c).toBeUndefined();
     expect(patrol.longTermGoal.type).toBe('patrol');
     expect(sim.pois.b.position.x).toBe(600);
     advance(sim, 4);
@@ -616,7 +615,7 @@ describe('NPC contact and active battles', () => {
     configureGameRng({ mode: 'seeded', seed: 42 });
     const sim = snapshot({ a: group(600, 3), b: group(700, 1, 0) });
     observe(sim.pois, 'a', 'b');
-    sim.pois.b.discovery = 'revealed';
+    sim.pois.b.discoveryState = 'revealed';
     sim.partyPosition = { ...sim.pois.a.position };
     // Use the same approach speed so both contacts occur together.
     // group() initializes the mobile actor.
@@ -648,7 +647,7 @@ describe('NPC interactions during absence', () => {
     configureGameRng({ mode: 'seeded', seed: 42 });
     const pois = { a: group(600, 3), b: group(680, 1, 0) };
     // group() creates detection; remove distance restriction for successful background sight.
-    pois.a.group!.detection = { strength: 1000, innerRadius: 640, radius: 640 };
+    pois.a.group!.detection = { strength: 1000, innerRadius: 640, outerRadius: 640 };
     // The test requires an attack regardless of same-faction reputation.
     pois.a.group!.profile = REACTION_PROFILES.fixtureAggressive;
     pois.b.discoveryDifficulty = 0;
@@ -667,9 +666,9 @@ describe('NPC interactions during absence', () => {
     observe(pois, 'a', 'b');
     observe(pois, 'b', 'a', 'cowardly');
     // Both participants have awareness and follow observed positions throughout the chase.
-    pois.a.group!.detection = { strength: 1000, innerRadius: 640, radius: 640 };
+    pois.a.group!.detection = { strength: 1000, innerRadius: 640, outerRadius: 640 };
     // Same initialization guarantees the second group's detection exists.
-    pois.b.group!.detection = { strength: 1000, innerRadius: 640, radius: 640 };
+    pois.b.group!.detection = { strength: 1000, innerRadius: 640, outerRadius: 640 };
     const battles = catchUpGroups(testRegionSnapshot(pois, size, minutes * 60000), minutes);
     expect(battles).toHaveLength(1);
     expect(battles[0].winnerIds).toEqual(['a']);
@@ -722,7 +721,7 @@ describe('Pursuit of a moving NPC', () => {
     const hunter = a.group!;
     // Второй участник той же fixture движется прямо без ответной разведки.
     const runner = b.group!;
-    hunter.detection = { strength: 50, innerRadius: 180, radius: 320 };
+    hunter.detection = { strength: 50, innerRadius: 180, outerRadius: 320 };
     b.discoveryDifficulty = 0;
     delete runner.detection;
     runner.baseWalkSpeed = otherSpeed;
@@ -764,25 +763,24 @@ describe('Pursuit of a moving NPC', () => {
     expect(sim.pois.b.position.x - sim.pois.a.position.x).toBeCloseTo(96);
   });
 
-  it('merges arrival with both clocks, observing once and keeping the third party timer', () => {
+  it('merges arrival with both world checks and observes each known target once', () => {
     const { sim, hunter } = chase(48 / MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE, 24);
     const { awareness } = hunter;
     sim.pois.c = group(236, 1, 0);
     sim.pois.c.position.y = 250;
     observe(sim.pois, 'a', 'c', 'neutral');
-    awareness.searchMinutesLeft = 1;
-    awareness.observations.b.minutesLeft = 1;
+    sim.currentTime = 9 * 60_000;
+    sim.pois.c.discoveryDifficulty = 0;
     awareness.observations.b.lastKnownPosition.x = 168;
     expect(stepRegion(sim, 1).minutes).toBeCloseTo(1);
     expect(awareness.observations.b).toMatchObject({
-      lastSeenAt: 60000,
+      lastSeenAt: 10 * 60_000,
       lastKnownPosition: sim.pois.b.position,
-      minutesLeft: 2,
     });
-    expect(awareness.observations.c.minutesLeft).toBeCloseTo(1);
-    expect(awareness.searchMinutesLeft).toBe(5);
-    expect(stepRegion(sim, 0).event).toBeNull();
+    expect(awareness.observations.c.lastSeenAt).toBe(10 * 60_000);
+    expect(stepRegion(sim, 0).pauseReason).toBeNull();
     const rng = createSeededRng(812);
+    rng();
     rng();
     expect(gameRng()).toBe(rng());
   });

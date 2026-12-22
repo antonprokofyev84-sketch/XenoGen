@@ -13,6 +13,7 @@ import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
 import { buildActionContext } from '@/systems/interaction/actionContext';
 import { resolveInteractionOptions } from '@/systems/interaction/resolveOptions';
+import { createParticipant } from '@/systems/region/groupBattle';
 import {
   battleContact,
   orderBattleAssist,
@@ -24,9 +25,15 @@ import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
 import { resolveLocationPresentation } from '@/systems/world/locationPresentation';
-import { enterFixtureHub } from '@/systems/world/testRegionEntry';
+import {
+  enterFixtureHub,
+  setFixturePopulationTemplate,
+  setFixtureRegionTime,
+} from '@/systems/world/testRegionEntry';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
-import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
+import type { CellNode, NonCellPoiNode, RegionGroupRuntime } from '@/types/worldNode.types';
+
+type BattlePoi = NonCellPoiNode & { group: RegionGroupRuntime };
 
 const state = () => useGameState.getState();
 const update = (operation: (draft: StoreState) => void) =>
@@ -58,18 +65,17 @@ function prepare() {
     memory.maneuver = { type: 'pursue', task: 'moveToLastKnown', targetId: victim };
     memory.observations[victim] = {
       priorityScore: 0,
-      minutesLeft: 2,
       until: draft.world.currentTime + 60 * 60000,
       lastSeenAt: draft.world.currentTime,
       lastKnownPosition: { x: 700, y: 800 },
       reaction: 'aggressive',
     };
-    (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discovery = 'hidden';
+    (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'hidden';
   });
 }
 
 function isolatePair() {
-  for (const id of ['fixtureCaravan', 'fixturePatrol', 'fixtureCowardlyGroup'])
+  for (const id of ['fixtureCaravan', 'fixturePatrol', 'fixtureCowardlyGroup', 'fixtureDogDen'])
     state().poiSlice.actions.markPoiForRemoval(id);
 }
 
@@ -82,20 +88,16 @@ function prepareTimedBattle(start = state().world.currentTime) {
     const region = draft.world.regions['0-0']!;
     region.lastSimulatedTime = start;
     region.partyPosition = { x: 1136, y: 1104 };
-    const attacker = draft.poiSlice.pois[hunter] as NonCellPoiNode;
-    const defender = draft.poiSlice.pois[victim] as NonCellPoiNode;
+    const attacker = draft.poiSlice.pois[hunter] as BattlePoi;
+    const defender = draft.poiSlice.pois[victim] as BattlePoi;
     attacker.regionPosition = { x: 700 - REGION_POI_CONTACT_DISTANCE, y: 800 };
-    // Обе фикстуры созданы из шаблонов мобильных групп.
-    const a = attacker.group!;
-    // fixtureStealthGroup также имеет собственную численность и уровни.
-    const b = defender.group!;
-    a.headcount = 6;
-    a.levels.threat = 9;
-    a.levels.techLevel = 0;
-    b.headcount = 10;
-    b.levels.threat = 0;
-    b.levels.techLevel = 0;
-    a.awareness.observations[victim] = observedTarget(
+    attacker.population.headcount = 6;
+    attacker.regionLevelOverrides.threat = 9;
+    attacker.regionLevelOverrides.techLevel = 0;
+    defender.population.headcount = 10;
+    defender.regionLevelOverrides.threat = 0;
+    defender.regionLevelOverrides.techLevel = 0;
+    attacker.group.awareness.observations[victim] = observedTarget(
       undefined,
       { x: 700, y: 800 },
       'aggressive',
@@ -113,13 +115,11 @@ function prepareBattlefield(start = state().world.currentTime) {
   prepareTimedBattle(start);
   update((draft) => {
     for (const id of [hunter, victim]) {
-      const poi = draft.poiSlice.pois[id] as NonCellPoiNode;
-      // prepareTimedBattle размещает два мобильных отряда на дистанции контакта.
-      const group = poi.group!;
-      group.levels.threat = 4;
-      group.levels.techLevel = 4;
-      group.levels.prosperity = 4;
-      if (id === victim) group.headcount = 1;
+      const poi = draft.poiSlice.pois[id] as BattlePoi;
+      poi.regionLevelOverrides.threat = 4;
+      poi.regionLevelOverrides.techLevel = 4;
+      poi.regionLevelOverrides.prosperity = 4;
+      if (id === victim) poi.population.headcount = 1;
     }
   });
   configureGameRng({ mode: 'seeded', seed: battlefieldSeed });
@@ -138,8 +138,10 @@ function advanceToFirstVolley(path: string, seed: number) {
   }
   enterFixtureHub();
   read();
-  state().world.actions.changeTime(5);
   configureGameRng({ mode: 'seeded', seed });
+  state().world.actions.changeTime(5);
+  expect(state().poiSlice.pois[victim]).toBeUndefined();
+  expect(state().world.regions['0-0']?.lastSimulatedTime).toBe(state().world.currentTime);
   state().world.actions.travelToPoi('0-0');
   return createRegionSimulation(state());
 }
@@ -165,6 +167,9 @@ afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('NPC battle world transactions', () => {
   it('resumes an assist after a sync and cancels it on pending and physical removal', () => {
+    // В этой сцене первый динамический ID может получить только место боя.
+    state().poiSlice.actions.markPoiForRemoval('fixtureDogDen');
+    setFixtureRegionTime(new Date('2069-05-10T23:56:00').getTime());
     const sim = createRegionSimulation(state());
     const escort = 'fixturePatrol';
     startGroupBattles(
@@ -211,13 +216,36 @@ describe('NPC battle world transactions', () => {
     const pending = createRegionSimulation(state());
     expect(pending.activeBattles).toEqual([]);
     expect(pending.pois[escort].group?.awareness.maneuver).toEqual({ type: 'ordinary' });
-    state().world.actions.changeTime(1440);
+    state().world.actions.changeTime(3);
     expect(state().world.regions['0-0']?.activeBattles).toEqual([]);
     const saved = state().poiSlice.pois[escort] as NonCellPoiNode;
     expect(saved.group?.awareness.maneuver).toEqual({ type: 'ordinary' });
     expect(battlefield()).toBeUndefined();
   });
 
+  it('preserves losses of a departing patrol in the snapshot and the saved battle', () => {
+    setFixtureRegionTime(new Date('2069-05-10T23:59:00').getTime());
+    const sim = createRegionSimulation(state());
+    startGroupBattles(
+      sim.pois,
+      sim.activeBattles,
+      [battleContact(hunter, victim)],
+      sim.currentTime,
+    );
+    const patrol = sim.pois.fixturePatrol;
+    const participant = createParticipant('fixturePatrol', patrol);
+    sim.activeBattles[0].sides[1].push(participant);
+    // У патруля из двух бойцов одна потеря к моменту выхода из боя.
+    participant.damageTaken = 1;
+    patrol.group!.headcount = 1;
+    state().world.actions.synchronizeRegion(sim);
+    state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
+
+    const losses = [{ poiId: 'fixturePatrol', lost: 1, regionLevels: patrol.regionLevelOverrides }];
+    expect(createRegionSimulation(state()).activeBattles[0].departed).toEqual(losses);
+    state().world.actions.changeTime(1);
+    expect(state().world.regions['0-0']?.activeBattles[0].departed).toEqual(losses);
+  });
   it('removes the caravan once, then finishes the escort battle during a visit to town', () => {
     const caravan = 'fixtureCaravan';
     const escort = 'fixturePatrol';
@@ -225,12 +253,10 @@ describe('NPC battle world transactions', () => {
       state().poiSlice.actions.markPoiForRemoval(id);
     update((draft) => {
       for (const [id, headcount] of Object.entries({ [hunter]: 5, [caravan]: 1, [escort]: 2 })) {
-        const poi = draft.poiSlice.pois[id] as NonCellPoiNode;
+        const poi = draft.poiSlice.pois[id] as BattlePoi;
         poi.regionPosition = { x: 700, y: 800 };
-        // Все три участника сценария созданы из шаблонов мобильных групп.
-        const group = poi.group!;
-        group.headcount = headcount;
-        group.levels = {
+        poi.population.headcount = headcount;
+        poi.regionLevelOverrides = {
           techLevel: 0,
           threat: 0,
           prosperity: id === caravan ? 9 : 0,
@@ -261,7 +287,7 @@ describe('NPC battle world transactions', () => {
     expect(reopened.activeBattles).toMatchObject([
       {
         sides: [[{ poiId: hunter }], [{ poiId: escort, damageTaken: 1 }]],
-        departed: [{ poiId: caravan, lost: 1, levels: { prosperity: 9 } }],
+        departed: [{ poiId: caravan, lost: 1, regionLevels: { prosperity: 9 } }],
         nextTickAt: start + 10 * 60000,
       },
     ]);
@@ -276,7 +302,7 @@ describe('NPC battle world transactions', () => {
     expect(state().poiSlice.pois[hunter]).toBeDefined();
     // Богатство каравана 9 с весом 1 и охраны 0 с весом 2.
     expect(battlefield().regionLevelOverrides?.prosperity).toBe(3);
-    expect(state().world.regions['0-0']?.nextPoiSequence).toBe(2);
+    expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(2);
     expect(createRegionSimulation(state()).groupBattles).toEqual([]);
   });
 
@@ -286,7 +312,7 @@ describe('NPC battle world transactions', () => {
     state().poiSlice.actions.modifyCellRegionParameter('0-0', 'threat', 100);
     state().poiSlice.actions.modifyCellRegionParameter('0-0', 'prosperity', -100);
     update((draft) => {
-      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discovery = 'revealed';
+      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
       // Партия видит обе группы и стоит чуть дальше дистанции контакта.
       draft.world.regions['0-0']!.partyPosition = { x: 650, y: 800 };
     });
@@ -299,7 +325,7 @@ describe('NPC battle world transactions', () => {
     expect(instance.hud.getState().medallions).toContainEqual({
       id: battlefieldId,
       templateId: 'battlefield',
-      discovery: 'revealed',
+      discoveryState: 'revealed',
     });
     expect(instance.getSimulation().pois[battlefieldId]).toMatchObject({
       position: { x: 687, y: 800 },
@@ -322,21 +348,21 @@ describe('NPC battle world transactions', () => {
       poiId: battlefieldId,
       activeFrameId: 'battlefield',
     });
-    const levels = { techLevel: 4, prosperity: 4, threat: 4, contamination: 0 };
-    expect(buildActionContext(state()).regionLevels).toEqual(levels);
+    const regionLevels = { techLevel: 4, prosperity: 4, threat: 4, contamination: 0 };
+    expect(buildActionContext(state()).regionLevels).toEqual(regionLevels);
     expect(resolveLocationPresentation(state(), battlefieldId)).toMatchObject({
       title: 'Recent Battlefield',
-      levels,
+      regionLevels,
     });
     expect(battlefield().regionLevelOverrides).toEqual({ techLevel: 4, prosperity: 4, threat: 4 });
-    expect(resolveLocationPresentation(state(), '0-0').levels).toEqual({
+    expect(resolveLocationPresentation(state(), '0-0').regionLevels).toEqual({
       techLevel: 2,
       prosperity: 2,
       threat: 2,
       contamination: 0,
     });
     state().poiSlice.actions.modifyCellRegionParameter('0-0', 'contamination', 100);
-    expect(buildActionContext(state()).regionLevels).toEqual({ ...levels, contamination: 1 });
+    expect(buildActionContext(state()).regionLevels).toEqual({ ...regionLevels, contamination: 1 });
     read();
     const options = resolveInteractionOptions(state());
     expect(Object.values(options.actions).flat()).not.toContainEqual(
@@ -352,7 +378,7 @@ describe('NPC battle world transactions', () => {
     expect(reopened.getSimulation().pois[battlefieldId].lifetimeDaysLeft).toBe(2);
     reopened.navigate('strategicMap');
     state().ui.closeStrategicMap();
-    expect(state().world.regions['0-0']?.nextPoiSequence).toBe(2);
+    expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(2);
     expect(state().poiSlice.pois['0-0'].childPoiIds.filter((id) => id === battlefieldId)).toEqual([
       battlefieldId,
     ]);
@@ -360,22 +386,23 @@ describe('NPC battle world transactions', () => {
   });
 
   it.each([
-    { path: 'active', seed: 264, expected: 3 },
-    { path: 'background', seed: 264, expected: 3 },
-    { path: 'active', seed: 386, expected: 2 },
-    { path: 'background', seed: 386, expected: 2 },
+    { path: 'active', nightlyRecovery: 1, expected: 3 },
+    { path: 'background', nightlyRecovery: 1, expected: 3 },
+    { path: 'active', nightlyRecovery: 0, expected: 2 },
+    { path: 'background', nightlyRecovery: 0, expected: 2 },
   ])(
-    'rolls for the survivor after the midnight volley ($path, seed $seed)',
-    ({ path, seed, expected }) => {
+    'applies recovery $nightlyRecovery to the survivor after the midnight volley ($path)',
+    ({ path, nightlyRecovery, expected }) => {
       const start = new Date('2069-05-10T23:55:00').getTime();
       prepareBattlefield(start);
+      setFixturePopulationTemplate(hunter, { headcount: 3, nightlyRecovery });
       update((draft) => {
-        // prepareBattlefield создал мобильного участника. Оба seed дают по одной потере с каждой стороны.
-        const group = (draft.poiSlice.pois[hunter] as NonCellPoiNode).group!;
-        group.headcount = 3;
-        group.levels.prosperity = 8;
+        // При seed 264 обе стороны теряют по одному бойцу.
+        const poi = draft.poiSlice.pois[hunter] as BattlePoi;
+        poi.population.headcount = 3;
+        poi.regionLevelOverrides.prosperity = 8;
       });
-      const simulation = advanceToFirstVolley(path, seed);
+      const simulation = advanceToFirstVolley(path, 264);
       expect(simulation.pois[hunter].group?.headcount).toBe(expected);
       expect(state().poiSlice.pois[victim]).toBeUndefined();
       // Уровень места учитывает обе потери даже при успешном пополнении победителя.
@@ -388,18 +415,67 @@ describe('NPC battle world transactions', () => {
   );
 
   it.each(['active', 'background'])(
-    'counts midnight once for a battle ending at midnight (%s)',
+    'skips both recovery sources for both sides of an ongoing fight (%s)',
     (path) => {
+      const start = new Date('2069-05-10T23:59:00').getTime();
+      prepareTimedBattle(start);
+      setFixturePopulationTemplate('fixtureHub', { headcount: 10 });
+      for (const id of [hunter, victim])
+        setFixturePopulationTemplate(id, { headcount: 3, nightlyRecovery: 1 });
+      update((draft) => {
+        const hub = draft.poiSlice.pois.fixtureHub as NonCellPoiNode;
+        hub.population = { headcount: 10, maxHeadcount: 10 };
+        for (const id of [hunter, victim]) {
+          const poi = draft.poiSlice.pois[id] as BattlePoi;
+          poi.population = { headcount: 2, maxHeadcount: 3 };
+          poi.group.basePoiId = hub.id;
+        }
+      });
+      if (path === 'active') {
+        const instance = controller();
+        instance.togglePause();
+        instance.advance(1 / GAME_MINUTES_PER_REAL_SECOND);
+      } else {
+        enterFixtureHub();
+        read();
+        state().world.actions.changeTime(1);
+      }
+      expect(state().world.currentTime).toBe(start + 60_000);
+      expect(state().world.regions['0-0']?.activeBattles).toHaveLength(1);
+      const pois = state().poiSlice.pois;
+      expect((pois.fixtureHub as NonCellPoiNode).population?.headcount).toBe(10);
+      for (const id of [hunter, victim])
+        expect((pois[id] as BattlePoi).population.headcount).toBe(2);
+    },
+  );
+
+  it.for(['active', 'background'])(
+    'counts midnight once for a battle ending at midnight (%s)',
+    (path, { onTestFinished }) => {
       const start = new Date('2069-05-10T23:55:00').getTime();
       prepareBattlefield(start);
+      // Погибший на границе отряд уже не участвует в дневных правилах.
+      const template = POI_TEMPLATES.fixtureStealthGroup;
+      onTestFinished(() => {
+        POI_TEMPLATES.fixtureStealthGroup = template;
+      });
+      POI_TEMPLATES.fixtureStealthGroup = {
+        ...template,
+        onDayPass: [
+          { effects: [{ type: 'changeRegionParameter', cellParam: 'threat', delta: 10 }] },
+        ],
+      };
       advanceToFirstVolley(path, battlefieldSeed);
+      expect(state().poiSlice.pois['0-0']).toMatchObject({
+        details: { regionParameters: { threat: 150 } },
+      });
       expect(state().world.currentTime).toBe(start + 5 * 60000);
       expect(state().poiSlice.pois[victim]).toBeUndefined();
       expect(battlefield()).toMatchObject({
         templateId: 'battlefield',
         regionPosition: { x: 687, y: 800 },
         regionLevelOverrides: { techLevel: 4, prosperity: 4, threat: 4 },
-        details: { lifetimeDaysLeft: 1, discovery: 'hidden' },
+        details: { lifetimeDaysLeft: 1, discoveryState: 'hidden' },
       });
       expect(
         controller()
@@ -416,23 +492,24 @@ describe('NPC battle world transactions', () => {
     prepareBattlefield();
     enterFixtureHub();
     read();
-    state().world.actions.changeTime(48 * 60);
     configureGameRng({ mode: 'seeded', seed: battlefieldSeed });
+    state().world.actions.changeTime(48 * 60);
+    expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(2);
+    expect(battlefield()).toBeUndefined();
     state().world.actions.travelToPoi('0-0');
     expect(state().poiSlice.pois[victim]).toBeUndefined();
-    expect(state().world.regions['0-0']?.nextPoiSequence).toBe(2);
+    expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(2);
     expect(battlefield()).toBeUndefined();
     expect(state().poiSlice.pois['0-0'].childPoiIds).not.toContain(battlefieldId);
     expect(controller().getSimulation().pois[battlefieldId]).toBeUndefined();
   });
 
   it('shows smoke before scouting and keeps a single known side when reaching the fight and reopening the map', () => {
-    prepareTimedBattle();
+    prepareTimedBattle(state().world.currentTime + 4 * 60_000);
     update((draft) => {
       // prepareTimedBattle ставит группы на дистанцию контакта с центром (687, 800).
       const region = draft.world.regions['0-0']!;
       region.partyPosition = { x: 657, y: 800 };
-      region.scoutMinutesLeft = 1;
     });
     const instance = controller();
     const hud = instance.hud.getState;
@@ -449,13 +526,13 @@ describe('NPC battle world transactions', () => {
     expect(hud().battleSmoke).toBe(smoke);
     expect(hud().battles).toMatchObject([
       {
-        discovery: 'revealed',
+        discoveryState: 'revealed',
         x: 687,
         y: 800,
         details: 'Aggressive test group · 6 fighters · Power 24\nUnidentified party',
       },
     ]);
-    expect(instance.getSimulation().pois[victim].discovery).toBe('hidden');
+    expect(instance.getSimulation().pois[victim].discoveryState).toBe('hidden');
     instance.advance(10);
     expect(hud()).toMatchObject({ paused: true, arrivedPoiId: null, target: null });
     expect(instance.getSimulation().partyPosition).toEqual({ x: 687, y: 800 });
@@ -464,7 +541,7 @@ describe('NPC battle world transactions', () => {
     const reopened = controller();
     expect(reopened.hud.getState().battles).toEqual(hud().battles);
     expect(reopened.hud.getState().battleSmoke).toEqual(smoke);
-    expect(reopened.getSimulation().pois[victim].discovery).toBe('hidden');
+    expect(reopened.getSimulation().pois[victim].discoveryState).toBe('hidden');
     reopened.moveToPoi(hunter);
     reopened.moveToPoi(victim);
     expect(reopened.hud.getState()).toMatchObject({ arrivedPoiId: null, target: null });
@@ -473,7 +550,7 @@ describe('NPC battle world transactions', () => {
   it('refreshes both known strengths from live losses and removes smoke with the last volley', () => {
     prepareTimedBattle();
     update((draft) => {
-      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discovery = 'revealed';
+      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
     });
     const instance = controller();
     const hud = instance.hud.getState;
@@ -646,7 +723,6 @@ describe('NPC battle world transactions', () => {
       // The cowardly fixture has initialized awareness.
       observer.group!.awareness.observations[victim] = {
         priorityScore: 0,
-        minutesLeft: 2,
         until: draft.world.currentTime + 60 * 60000,
         lastSeenAt: draft.world.currentTime,
         lastKnownPosition: { x: 700, y: 800 },
@@ -669,7 +745,7 @@ describe('NPC battle world transactions', () => {
         300000,
     );
     expect(active.position).toEqual({ x: 700 - REGION_POI_CONTACT_DISTANCE / 2, y: 800 });
-    expect(instance.getSimulation().pois[victim].discovery).toBe('hidden');
+    expect(instance.getSimulation().pois[victim].discoveryState).toBe('hidden');
     instance.advance(30 / GAME_MINUTES_PER_REAL_SECOND);
     const [battle] = instance.getSimulation().groupBattles;
     expect(battle).toMatchObject({
@@ -726,7 +802,7 @@ describe('NPC battle world transactions', () => {
   });
   it('pauses and clears a player route when its target joins a battle', () => {
     update((draft) => {
-      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discovery = 'revealed';
+      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
     });
     const instance = controller();
     instance.moveToPoi(victim);
@@ -754,7 +830,7 @@ describe('NPC battle world transactions', () => {
   });
   it('shows the existing marker instead of both revealed parties until the battle ends', () => {
     update((draft) => {
-      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discovery = 'revealed';
+      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
     });
     const instance = controller();
     instance.togglePause();
@@ -806,11 +882,14 @@ describe('NPC battle world transactions', () => {
       expect(state().world.regions['0-0']?.lastSimulatedTime).toBe(time);
     },
   );
-  it('protects the visited speaker from an aggressive NPC throughout a conversation', () => {
+  it('protects the visited speaker across midnight throughout a conversation', () => {
+    setFixtureRegionTime(new Date('2069-05-10T23:30:00').getTime());
+    // Время последнего наблюдения охотника отсчитывается от момента перед встречей.
+    prepare();
     update((draft) => {
       // Same bootstrapped region; establish contact before opening the interaction.
       draft.world.regions['0-0']!.partyPosition = { x: 700, y: 800 };
-      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discovery = 'revealed';
+      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
     });
     const instance = controller();
     instance.moveToPoi(victim);

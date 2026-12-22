@@ -34,7 +34,6 @@ beforeEach(() => {
       // InitialWorldFactory создал awareness каравана из template с detection.
       poi.group!.awareness.observations[PLAYER_REGION_ACTOR_ID] = {
         priorityScore: 0,
-        minutesLeft: 2,
         until: draft.world.currentTime + 60 * 60_000,
         reaction: 'cowardly',
         lastSeenAt: draft.world.currentTime,
@@ -68,7 +67,6 @@ describe('Caught fleeing groups', () => {
           else delete awareness.observations[PLAYER_REGION_ACTOR_ID];
           awareness.observations.fixturePatrol = {
             priorityScore: 0,
-            minutesLeft: 2,
             until: draft.world.currentTime + 60 * 60_000,
             lastSeenAt: draft.world.currentTime,
             lastKnownPosition: { x: 500, y: 600 },
@@ -120,7 +118,6 @@ describe('Caught fleeing groups', () => {
         const awareness = poi.group!.awareness;
         awareness.observations.fixturePatrol = {
           priorityScore: 0,
-          minutesLeft: 2,
           until: draft.world.currentTime + 60 * 60_000,
           lastSeenAt: draft.world.currentTime,
           lastKnownPosition: { x: 500, y: 600 },

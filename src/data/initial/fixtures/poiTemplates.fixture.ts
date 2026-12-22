@@ -38,10 +38,36 @@ const DAYTIME_ONLY: PoiSchedule = {
 
 export const FIXTURE_POI_TEMPLATES = {
   ...LANDMARK_TEMPLATES,
+  fixtureDogDen: {
+    ...LANDMARK_TEMPLATES.fixtureDogDen,
+    population: {
+      headcount: 10,
+      maxHeadcount: 15,
+      nightlyRecovery: 1,
+      minGarrison: 5,
+      maxGroups: 3,
+    },
+    onDayPass: [
+      {
+        chance: 0.6,
+        effects: [{ type: 'spawnGroup', templateId: 'wildDogs', headcount: { min: 2, max: 5 } }],
+      },
+    ],
+    actionIds: ['fixtureDogDen:fight', 'fixture:leaveSite'],
+  },
+  wildDogs: {
+    archetypeId: 'wildDogs',
+    details: { faction: 'beasts', lifetimeDaysLeft: null },
+    population: {},
+    movement: { behavior: 'patrol', anchor: { type: 'source' }, radius: 200 },
+    detection: true,
+    interceptorIds: groupEncounterInterceptorIds('wildDogs'),
+    actionIds: ['wildDogs:fight', 'fixture:partWays'],
+  },
 
   /** Центральное место: slots всех групп, базовые actions и interceptors. */
   fixtureHub: {
-    markerIcon: 'tavern',
+    category: 'service',
     medallionSize: 'large',
     details: {
       faction: 'independents',
@@ -111,7 +137,7 @@ export const FIXTURE_POI_TEMPLATES = {
   },
 
   fixtureRegionCache: {
-    markerIcon: 'cache',
+    category: 'resourceSite',
     mapEffect: { type: 'smoke', visibility: 'always' },
     medallionSize: 'small',
     details: { discoveryDifficulty: 40 },
@@ -122,7 +148,7 @@ export const FIXTURE_POI_TEMPLATES = {
     interceptorIds: groupEncounterInterceptorIds('fixtureCaravan'),
     details: { faction: 'independents' },
     archetypeId: 'caravan',
-    headcount: 1,
+    population: { headcount: 1 },
     movement: { behavior: 'wander' },
     detection: true,
     reactionProfileId: 'cautious',
@@ -132,7 +158,7 @@ export const FIXTURE_POI_TEMPLATES = {
     interceptorIds: groupEncounterInterceptorIds('fixturePatrol'),
     details: { faction: 'raiders' },
     archetypeId: 'patrol',
-    headcount: 2,
+    population: { headcount: 2 },
     movement: {
       behavior: 'patrol',
       anchor: { type: 'poi', poiId: 'fixtureHub' },
@@ -145,7 +171,7 @@ export const FIXTURE_POI_TEMPLATES = {
     interceptorIds: groupEncounterInterceptorIds('fixtureAggressiveGroup'),
     details: { faction: 'raiders' },
     archetypeId: 'fixtureAggressive',
-    headcount: 3,
+    population: { headcount: 3 },
     movement: REGION_PATROL,
     detection: true,
     reactionProfileId: 'fixtureAggressive',
@@ -155,7 +181,7 @@ export const FIXTURE_POI_TEMPLATES = {
     interceptorIds: groupEncounterInterceptorIds('fixtureCowardlyGroup'),
     details: { faction: 'scavengers' },
     archetypeId: 'fixtureCowardly',
-    headcount: 1,
+    population: { headcount: 1 },
     movement: REGION_PATROL,
     detection: true,
     reactionProfileId: 'fixtureCowardly',
@@ -166,12 +192,12 @@ export const FIXTURE_POI_TEMPLATES = {
     interceptorIds: groupEncounterInterceptorIds('fixtureStealthGroup'),
     details: { faction: 'independents' },
     archetypeId: 'fixtureStealth',
-    headcount: 1,
+    population: { headcount: 1 },
     movement: { behavior: 'stationary' },
     actionIds: ['fixture:groupTalk', 'fixtureStealthGroup:fight', 'fixture:partWays'],
   },
   fixtureRegionWorkshop: {
-    markerIcon: 'workshop',
+    category: 'facility',
     mapEffect: { type: 'smoke', visibility: 'always' },
     details: { discoveryDifficulty: 100 },
     schedule: DAYTIME_ONLY,
@@ -188,7 +214,7 @@ export const FIXTURE_POI_TEMPLATES = {
     actionIds: ['fixture:lookAround', 'fixture:leaveSite'],
   },
 
-  /** Ежедневно повышает заражение своей клетки и имеет региональный override. */
+  /** Каждый день с шансом 30% повышает заражение своей клетки. */
   fixtureDecaySite: {
     details: {
       faction: 'scavengers',
@@ -207,11 +233,10 @@ export const FIXTURE_POI_TEMPLATES = {
 
     onDayPass: [
       {
-        type: 'changeRegionParameter',
-        cellParam: 'contamination',
-        delta: 1,
         chance: 0.3,
-        max: 700,
+        effects: [
+          { type: 'changeRegionParameter', cellParam: 'contamination', delta: 1, max: 700 },
+        ],
       },
     ],
   },

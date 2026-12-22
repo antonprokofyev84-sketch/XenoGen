@@ -48,26 +48,33 @@ describe('Mobile encounters and world synchronization', () => {
       expect(state().world.currentTime).toBe(time);
     },
   );
-  it('reveals a moving unknown group at contact and offers entry atomically on pause', () => {
-    const instance = controller();
-    instance.moveToPoi('fixtureCaravan');
-    instance.advance(300);
-    expect(instance.hud.getState()).toMatchObject({
-      paused: true,
-      arrivedPoiId: 'fixtureCaravan',
-      target: null,
-    });
-    expect(caravan().details.discovery).toBe('unknown');
-    expect(instance.getSimulation().pois.fixtureCaravan.discovery).toBe('revealed');
-    const changes = vi.fn();
-    const unsubscribe = useGameState.subscribe(changes);
-    instance.confirmEntry();
-    unsubscribe();
-    expect(changes).toHaveBeenCalledTimes(1);
-    expect(state().party.currentPartyPosition).toBe('fixtureCaravan');
-    expect(caravan().details.discovery).toBe('revealed');
-    expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe('fixtureCaravan');
-  });
+  it.each([
+    [71, 'fixtureCaravan'],
+    [812, 'fixtureCaravan:observe'],
+  ] as const)(
+    'reveals the moving group and enters its encounter atomically for seed %i',
+    (seed, frameId) => {
+      configureGameRng({ mode: 'seeded', seed });
+      const instance = controller();
+      instance.moveToPoi('fixtureCaravan');
+      instance.advance(300);
+      expect(instance.hud.getState()).toMatchObject({
+        paused: true,
+        arrivedPoiId: 'fixtureCaravan',
+        target: null,
+      });
+      expect(caravan().details.discoveryState).toBe('unknown');
+      expect(instance.getSimulation().pois.fixtureCaravan.discoveryState).toBe('revealed');
+      const changes = vi.fn();
+      const unsubscribe = useGameState.subscribe(changes);
+      instance.confirmEntry();
+      unsubscribe();
+      expect(changes).toHaveBeenCalledTimes(1);
+      expect(state().party.currentPartyPosition).toBe('fixtureCaravan');
+      expect(caravan().details.discoveryState).toBe('revealed');
+      expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe(frameId);
+    },
+  );
 
   it('holds the speaking caravan while another group advances through an hour of conversation, then resumes its old waypoint', () => {
     // Isolate travel from other groups whose observation can change the speaker's task.
@@ -82,7 +89,6 @@ describe('Mobile encounters and world synchronization', () => {
       // Мирный разговор сохраняет обычный waypoint; реакцию открытого разговора проверяют встречи.
       poi.group!.awareness.observations.$player = {
         priorityScore: 0,
-        minutesLeft: 2,
         until: draft.world.currentTime + 60 * 60_000,
         lastSeenAt: draft.world.currentTime,
         lastKnownPosition: { ...poi.regionPosition },
@@ -94,7 +100,7 @@ describe('Mobile encounters and world synchronization', () => {
           templateId: 'fixtureCaravan',
           parentId: '0-0',
           regionPosition: { x: 100, y: 100 },
-          details: { discovery: 'revealed' },
+          details: { discoveryState: 'revealed' },
         },
         draft.poiSlice.pois['0-0'] as CellNode,
         POI_TEMPLATES.fixtureCaravan,
@@ -128,7 +134,6 @@ describe('Mobile encounters and world synchronization', () => {
     expect(state().world.regions['0-0']).toMatchObject({
       travelMode: 'normal',
       lastSimulatedTime: state().world.currentTime,
-      scoutMinutesLeft: 5,
       movementTarget: null,
     });
     const reopened = controller();

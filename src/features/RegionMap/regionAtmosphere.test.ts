@@ -35,14 +35,16 @@ it('shows smoke over the hidden cache and keeps workshop smoke visible through i
   const hud = controller.hud.getState;
   const sources = hud().smokeSources;
   expect(sources).toEqual(['fixtureRegionCache', 'fixtureRegionWorkshop']);
-  expect(hud().medallions).toMatchObject([{ id: 'fixtureRegionWorkshop', discovery: 'unknown' }]);
+  expect(hud().medallions).toMatchObject([
+    { id: 'fixtureRegionWorkshop', discoveryState: 'unknown' },
+  ]);
   controller.moveToPoi('fixtureRegionCache');
   expect(hud().target).toBeNull();
   controller.moveToPoi('fixtureRegionWorkshop');
   controller.advance(20);
   expect(hud().arrivedPoiId).toBe('fixtureRegionWorkshop');
   expect(hud().medallions).toContainEqual(
-    expect.objectContaining({ id: 'fixtureRegionWorkshop', discovery: 'revealed' }),
+    expect.objectContaining({ id: 'fixtureRegionWorkshop', discoveryState: 'revealed' }),
   );
   expect(hud().smokeSources).toBe(sources);
   expect(state()).toBe(before);
@@ -72,8 +74,9 @@ it('drops the plume on the same step as a disappearing hidden source', () => {
   expect(controller.hud.getState().smokeSources).toEqual(['fixtureRegionWorkshop']);
 });
 
+const node = () => ({ style: { setProperty: vi.fn() } }) as unknown as HTMLElement;
+
 it('uses one projection for moving smoke and its medallion, including after a resize', () => {
-  const node = () => ({ style: { setProperty: vi.fn() } }) as unknown as HTMLElement;
   const smoke = node();
   const medallion = node();
   const elements = {

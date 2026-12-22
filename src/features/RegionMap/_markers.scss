@@ -1,0 +1,275 @@
+.regionMarker {
+  --marker-size: var(--marker-size-group);
+  --tone: var(--marker-neutral);
+  --fill: var(--marker-ink);
+  --plate: var(--marker-label);
+  --center: translate3d(var(--x), var(--y), 0);
+  --dx: calc(var(--to-x) - var(--x));
+  --dy: calc(var(--to-y) - var(--y));
+  --heading: atan2(var(--dy), var(--dx));
+  --show-name: none;
+
+  // Внутри категории: стрелки +10, знак +20, постоянная подпись +30.
+  // display: contents сохраняет этот порядок и при пересечении фишек одного типа.
+  display: contents;
+  color: var(--tone);
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+
+  &[data-kind='exit'] {
+    --marker-layer: var(--layer-places);
+    --marker-size: var(--marker-size-exit);
+  }
+  &[data-kind='place'] {
+    --marker-layer: var(--layer-places);
+    --marker-size: var(--marker-size-medium);
+    &[data-size='large'] {
+      --marker-size: var(--marker-size-large);
+    }
+    &[data-size='small'] {
+      --marker-size: var(--marker-size-small);
+    }
+    &[data-discovery='revealed'] {
+      --show-name: var(--marker-place-label);
+      --marker-label-gap: 12px;
+    }
+  }
+  &[data-kind='group'] {
+    --marker-layer: var(--layer-groups);
+  }
+  &[data-kind='battle'] {
+    --marker-layer: var(--layer-battles);
+    --marker-size: var(--marker-size-battle);
+    .regionHoverArea {
+      // Наведение совпадает с видимым ромбом. Выбор POI под ним обрабатывает selectGround.
+      z-index: calc(var(--marker-layer) + 20);
+      border-radius: 0;
+      clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    }
+    .regionLabel small {
+      white-space: pre-line;
+      line-height: 1.35;
+    }
+  }
+  &[data-kind='player'] {
+    --marker-layer: var(--layer-player);
+    --tone: var(--marker-player);
+    --fill: var(--marker-player);
+    .regionCrest {
+      color: var(--marker-ink);
+    }
+  }
+  &[data-relation='enemy'] {
+    --tone: var(--marker-enemy);
+    --fill: var(--marker-enemy-ink);
+    --plate: var(--marker-enemy-label);
+  }
+  &[data-relation='ally'],
+  &[data-relation='player'] {
+    --tone: var(--marker-ally);
+    --fill: var(--marker-ally-ink);
+    --plate: var(--marker-ally-label);
+  }
+
+  > :is(.regionHoverArea, .regionArt, .regionMotion, button) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--marker-size);
+    height: var(--marker-size);
+    transform: var(--center) translate(-50%, -50%);
+  }
+
+  .regionHoverArea {
+    // У игрока эта часть кнопки земли остаётся под кликабельными POI.
+    border-radius: 50%;
+  }
+
+  > button {
+    padding: 0;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+    &:disabled {
+      opacity: 1;
+      cursor: default;
+    }
+    &:focus-visible {
+      outline: var(--marker-label-stroke) solid currentColor;
+      outline-offset: 5px;
+    }
+  }
+  &[data-kind='group'] .regionPoiButton {
+    border-radius: 50%;
+  }
+
+  > button,
+  > .regionArt {
+    z-index: calc(var(--marker-layer) + 20);
+  }
+  > button .regionArt {
+    width: 100%;
+    height: 100%;
+  }
+  .regionArt,
+  .regionMotion {
+    display: block;
+    pointer-events: none;
+    overflow: visible;
+    filter: drop-shadow(0 3px 4px var(--marker-shadow));
+  }
+  &:is(:hover, :has(:focus-visible)) .regionArt,
+  [aria-pressed='true'] .regionArt {
+    filter: drop-shadow(0 2px 3px var(--region-ink)) drop-shadow(0 0 3px var(--tone));
+  }
+  .regionBase {
+    vector-effect: non-scaling-stroke;
+    fill: var(--fill);
+    stroke: var(--marker-edge);
+    stroke-width: calc(var(--marker-stroke) + var(--marker-outline));
+  }
+  &[data-discovery='unknown'] .regionBase {
+    fill-opacity: 0.4;
+  }
+  .regionRim {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--marker-stroke);
+    vector-effect: non-scaling-stroke;
+  }
+  .regionPlaceFrame {
+    opacity: 0;
+    stroke-width: 1.5px;
+  }
+  .regionPoiButton:is(:hover, :focus-visible, [aria-pressed='true']) .regionPlaceFrame {
+    opacity: 1;
+  }
+  .regionPlaceBadge {
+    fill: var(--fill);
+    stroke: currentColor;
+    stroke-width: 1.75px;
+    // Выступающая часть знака тоже выбирает место.
+    pointer-events: all;
+  }
+  [data-maneuver] .regionRim {
+    // pathLength равен ширине viewBox. При non-scaling-stroke шаг задаём в экранных пикселях.
+    --step: calc(var(--marker-size) / 10);
+    --gap: 0px;
+    stroke-dasharray: calc(var(--step) - var(--gap)) var(--gap);
+    stroke-dashoffset: calc(var(--gap) / -2);
+  }
+  [data-maneuver='flee'] .regionRim {
+    --gap: calc(var(--step) * 0.39);
+  }
+  .regionMotion,
+  .regionSpike {
+    fill: currentColor;
+    stroke: var(--marker-edge);
+    stroke-width: var(--marker-outline);
+    stroke-linejoin: round;
+    paint-order: stroke;
+  }
+  .regionSpike {
+    transform-box: fill-box;
+    transform-origin: left center;
+    transform: scaleX(0);
+  }
+  [data-maneuver='pursue'] .regionSpike {
+    transform: scaleX(1);
+  }
+  > .regionMotion {
+    z-index: calc(var(--marker-layer) + 10);
+    filter: drop-shadow(0 2px 2px var(--region-shadow));
+  }
+  .regionMotion g {
+    // Матрица даёт короткий поворот и при переходе через границу ±180°.
+    --cos: cos(var(--heading));
+    --sin: sin(var(--heading));
+    transform: matrix(var(--cos), var(--sin), calc(-1 * var(--sin)), var(--cos), 0, 0);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .regionMotion g {
+      transition: transform 160ms ease-out;
+    }
+    .regionSpike {
+      transition: transform 180ms ease-out;
+    }
+    [data-maneuver] .regionRim {
+      transition:
+        stroke-dasharray 180ms ease-out,
+        stroke-dashoffset 180ms ease-out;
+    }
+  }
+  .regionTrail {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: calc(var(--layer-guides) + 1);
+    width: hypot(var(--dx), var(--dy));
+    height: 3px;
+    transform-origin: left center;
+    // Начало пунктира закреплено в цели, укорачивается только конец под отрядом.
+    transform: translate3d(var(--to-x), var(--to-y), 0) translateY(-50%)
+      rotate(calc(var(--heading) + 180deg));
+    pointer-events: none;
+    background: repeating-linear-gradient(90deg, var(--region-route) 0 10px, transparent 10px 17px);
+    filter: drop-shadow(0 1px 2px var(--region-ink));
+  }
+
+  .regionLabel {
+    --gap: calc(var(--marker-size) / 2 + var(--marker-label-gap));
+    --right: calc(var(--x) + var(--gap));
+    // У правой границы переносим всю плашку на другую сторону, сохраняя зазор.
+    --flip: max(0, sign(var(--right) + 100% + 5px - 100cqw));
+    position: absolute;
+    z-index: calc(var(--marker-layer) + 30);
+    top: 0;
+    left: 0;
+    transform: translate3d(
+      calc(var(--right) - var(--flip) * (100% + 2 * var(--gap))),
+      clamp(5px, var(--y) - 50%, 100cqh - 100% - 5px),
+      0
+    );
+    display: var(--show-name);
+    flex-direction: column;
+    gap: 4px;
+    pointer-events: none;
+    width: max-content;
+    max-width: 440px;
+    padding: 7px 10px 6px;
+    border: var(--marker-label-stroke) solid var(--tone);
+    color: var(--marker-text);
+    background: var(--plate);
+    box-shadow: 0 2px 5px var(--region-shadow);
+    font-size: 20px;
+    font-variation-settings:
+      'wdth' 84,
+      'wght' 565;
+    line-height: 1.04;
+    overflow-wrap: anywhere;
+
+    small,
+    b {
+      color: var(--tone);
+      font-weight: inherit;
+    }
+    small {
+      font-size: 0.87em;
+      letter-spacing: 0.6px;
+      line-height: 1.1;
+    }
+  }
+  &[data-kind='place'] .regionLabel {
+    font-size: 19px;
+  }
+  &:is(:hover, :has(:focus-visible)) .regionLabel {
+    display: flex;
+    z-index: var(--layer-hints);
+  }
+  // Подсказка под курсором выше подсказки, открытой с клавиатуры.
+  &:hover .regionLabel {
+    z-index: calc(var(--layer-hints) + 1);
+  }
+}

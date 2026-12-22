@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createInitialDataBundle } from '@/data/initial/bundle';
+import { VALLEY_EAST_GATE } from '@/data/initial/fixtures/regions.fixture';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import { startingRegion } from '@/features/RegionMap/testPopulatedRegion';
@@ -41,6 +42,10 @@ function visit(sim: ReturnType<typeof createRegionSimulation>, id = 'fixtureCara
 }
 
 describe('Player attacks on an escorted group', () => {
+  it('keeps the short ambush independent of the den and its patrols', () => {
+    expect(state().poiSlice.pois.fixtureDogDen).toBeUndefined();
+  });
+
   it.each([
     [-100, 'enemy', 'aggressive'],
     [80, 'ally', 'neutral'],
@@ -130,7 +135,7 @@ describe('Player attacks on an escorted group', () => {
     state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
     const sim = createRegionSimulation(state());
     sim.pois.fixtureHiredGuard.position.x += 300;
-    sim.pois.fixtureHiredGuard.discovery = 'hidden';
+    sim.pois.fixtureHiredGuard.discoveryState = 'hidden';
     visit(sim);
     act('fixture:groupSpeak');
     read();
@@ -143,7 +148,7 @@ describe('Player attacks on an escorted group', () => {
       'fixturePatrol',
     ]);
     expect(interaction()?.currentEntry?.blocks).toHaveLength(3);
-    expect(guard().details.discovery).toBe('hidden');
+    expect(guard().details.discoveryState).toBe('hidden');
     expect(guard().group?.awareness.observations.$player).toBeDefined();
   });
 
@@ -216,7 +221,7 @@ describe('Escort fixture in the world', () => {
       'fixturePatrol',
       'fixturePlayerBase',
     ]);
-    for (const { id } of medallions) expect(sim.pois[id].discovery).toBe('revealed');
+    for (const { id } of medallions) expect(sim.pois[id].discoveryState).toBe('revealed');
   });
 
   it('creates a weak wealthy caravan with two independent guards and validates the loaded registries', () => {
@@ -225,7 +230,12 @@ describe('Escort fixture in the world', () => {
     expect(pois.fixtureCaravan.group).toMatchObject({
       headcount: 1,
       fighterPower: 1,
-      levels: { prosperity: 9 },
+    });
+    expect(pois.fixtureCaravan.regionLevelOverrides).toEqual({
+      techLevel: 0,
+      threat: 0,
+      prosperity: 9,
+      contamination: 0,
     });
     expect(pois.fixturePatrol.group?.longTermGoal).toMatchObject({
       type: 'escort',
@@ -277,7 +287,7 @@ describe('Escort fixture in the world', () => {
     for (let i = 0; i < 600 && sim.activeBattles.length === 0; i++) stepRegion(sim, 0.1);
     expect(sim.activeBattles[0]).toMatchObject({
       initiatorId: 'fixtureAggressiveGroup',
-      discovery: 'revealed',
+      discoveryState: 'revealed',
     });
     const battle = sim.activeBattles[0];
     // В этой расстановке на момент контакта оба патруля внутри радиуса защиты.
@@ -294,7 +304,7 @@ describe('Escort fixture in the world', () => {
     expect(guard().group?.longTermGoal).toEqual({
       type: 'route',
       stops: [],
-      exit: { x: 1552, y: 952 },
+      exit: VALLEY_EAST_GATE,
     });
     const sim = createRegionSimulation(state());
     expect(sim.pois.fixtureCaravan).toBeUndefined();
@@ -309,7 +319,7 @@ describe('Escort fixture in the world', () => {
     expect(reopened.pois.fixtureHiredGuard.group).toMatchObject({
       employerFactionId: 'independents',
       reputation: 70,
-      longTermGoal: { type: 'route', exit: { x: 1552, y: 952 } },
+      longTermGoal: { type: 'route', exit: VALLEY_EAST_GATE },
     });
     reopened.currentTime += 240 * 60_000;
     reopened.groupBattles.push(...catchUpGroups(reopened, 240));

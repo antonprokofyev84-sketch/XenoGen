@@ -2,19 +2,22 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ESCORT_TEMPLATES } from '@/data/initial/fixtures/escort.fixture';
 import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
-import { REGION_POI_CONTACT_DISTANCE } from '@/data/region.rules';
+import { ESCORT_RULES, REGION_POI_CONTACT_DISTANCE } from '@/data/region.rules';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { createParticipant, withdrawBattleGroup } from '@/systems/region/groupBattle';
-import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
+import {
+  battleContact,
+  orderBattleAssist,
+  startGroupBattles,
+} from '@/systems/region/groupContacts';
 import { createGroupGoal } from '@/systems/region/groupPatrol';
 import { assistanceChance } from '@/systems/region/groupReaction';
-import { planGroupStep } from '@/systems/region/groupStep';
 import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import type { RegionPoi, RegionPoiSnapshot } from '@/types/region.types';
 
 const size = { width: 1600, height: 1600 };
-const scouting = { strength: 100, innerRadius: 300, radius: 400 };
+const scouting = { strength: 100, innerRadius: 300, outerRadius: 400 };
 const escort = ESCORT_TEMPLATES.fixturePatrol.movement;
 const seed = (value: number) => configureGameRng({ mode: 'seeded', seed: value });
 beforeEach(() => seed(13));
@@ -23,11 +26,11 @@ afterEach(() => configureGameRng({ mode: 'random' }));
 function party(x: number, faction = 'independents') {
   return {
     templateId: 'fixturePatrol',
-    discovery: 'hidden',
+    discoveryState: 'hidden',
     discoveryDifficulty: 1000,
     lifetimeDaysLeft: null,
     position: { x, y: 800 },
-    group: createTestGroup({ faction, profile: REACTION_PROFILES.peaceful }),
+    ...createTestGroup({ faction, profile: REACTION_PROFILES.peaceful }),
   } satisfies RegionPoi;
 }
 
@@ -39,9 +42,14 @@ function scene(mutual = false, defenders = 1) {
   const group = patrol.group;
   group.assistance = 100;
   group.detection = scouting;
-  group.awareness.searchMinutesLeft = 0;
-  const sim = testRegionSnapshot({ a, b, patrol }, size, 0);
-  startGroupBattles(sim.pois, sim.activeBattles, [battleContact('a', 'b', mutual)], 0);
+  // Первый поиск через полминуты, залп через пять минут после контакта.
+  const sim = testRegionSnapshot({ a, b, patrol }, size, 4.5 * 60_000);
+  startGroupBattles(
+    sim.pois,
+    sim.activeBattles,
+    [battleContact('a', 'b', mutual)],
+    sim.currentTime,
+  );
   return { a, b, patrol, group, sim, battle: sim.activeBattles[0] };
 }
 
@@ -81,7 +89,7 @@ describe('Willingness and relative strength', () => {
       }
       // После обнаружения 77,27% проходит при 2:1 (80%), но не при 2:2 (50%).
       seed(5);
-      planGroupStep(sim).finish(0);
+      advance(sim, 0.5);
       expect(battle.decisions.patrol).toBe(extra ? 'ignore' : 'assist');
     },
   );
@@ -95,10 +103,10 @@ describe('Willingness and relative strength', () => {
     ally.group.fighterPower = 2;
     battle.sides[1].push(createParticipant('ally', ally));
     battle.sides[0].push(createParticipant('enemy', enemy));
-    withdrawBattleGroup(sim.activeBattles, 'a', a.group);
+    withdrawBattleGroup(sim.activeBattles, 'a', a.group.headcount, a.regionLevelOverrides);
     delete sim.pois.a;
     seed(5);
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(battle.decisions.patrol).toBe('assist');
   });
 });
@@ -113,14 +121,13 @@ describe('NPC discovery and battle decisions', () => {
       const { sim, battle, patrol, b } = scene();
       b.group = { ...b.group, faction: 'mercenarys', employerFactionId: 'independents' };
       patrol.group = { ...patrol.group, faction: 'mercenarys', employerFactionId };
-      planGroupStep(sim).finish(0);
+      advance(sim, 0.5);
       expect(battle.decisions.patrol).toBe(decision);
     },
   );
 
   it('sends a peaceful patrol to the hidden battle, preserving player knowledge and volley time', () => {
     const { sim, battle, group } = scene();
-    group.awareness.searchMinutesLeft = 0.5;
     advance(sim, 0.4);
     expect(battle.decisions).toEqual({});
     advance(sim, 0.1);
@@ -132,23 +139,23 @@ describe('NPC discovery and battle decisions', () => {
     });
     advance(sim, 4);
     expect(battle.sides[1].map(({ poiId }) => poiId)).toEqual(['b', 'patrol']);
-    expect(battle.discovery).toBe('hidden');
-    expect(battle.nextTickAt).toBe(300_000);
-    for (const poi of Object.values(sim.pois)) expect(poi.discovery).toBe('hidden');
+    expect(battle.discoveryState).toBe('hidden');
+    expect(battle.nextTickAt).toBe(9.5 * 60_000);
+    for (const poi of Object.values(sim.pois)) expect(poi.discoveryState).toBe('hidden');
   });
   it('makes no assistance roll before successful detection even if the player sees the battle', () => {
     const { sim, battle, group } = scene();
-    battle.discovery = 'revealed';
+    battle.discoveryState = 'revealed';
     group.detection = { ...scouting, strength: 29 };
     seed(5);
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(battle.decisions).toEqual({});
     const rng = createSeededRng(5);
     rng();
     expect(gameRng()).toBe(rng());
     group.detection = scouting;
-    group.awareness.searchMinutesLeft = 0;
-    planGroupStep(sim).finish(0);
+    seed(102);
+    advance(sim, 5);
     expect(battle.decisions.patrol).toBe('assist');
   });
   it('ignores a static battlefield and an active battle outside detection range', () => {
@@ -161,7 +168,7 @@ describe('NPC discovery and battle decisions', () => {
       discoveryDifficulty: 0,
     };
     seed(7);
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(battle.decisions).toEqual({});
     expect(gameRng()).toBe(createSeededRng(7)());
   });
@@ -169,7 +176,7 @@ describe('NPC discovery and battle decisions', () => {
     const { sim, group, battle } = scene();
     group.assistance = 0;
     group.profile = REACTION_PROFILES.fixtureAggressive;
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(battle.decisions.patrol).toBe('ignore');
     expect(group.awareness.maneuver.type).toBe('ordinary');
   });
@@ -188,7 +195,7 @@ describe('NPC discovery and battle decisions', () => {
     if (kind === 'both') a.group.faction = b.group.faction;
     if (kind === 'attacker') group.faction = a.group.faction;
     if (kind === 'neither') group.faction = 'scavengers';
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(battle.decisions.patrol).toBe('ignore');
     expect(group.awareness.maneuver.type).toBe('ordinary');
   });
@@ -196,8 +203,8 @@ describe('NPC discovery and battle decisions', () => {
     const { sim, group, battle } = scene();
     sim.pois.c = party(x);
     sim.pois.d = party(x, 'raiders');
-    startGroupBattles(sim.pois, sim.activeBattles, [battleContact('d', 'c')], 0);
-    planGroupStep(sim).finish(0);
+    startGroupBattles(sim.pois, sim.activeBattles, [battleContact('d', 'c')], sim.currentTime);
+    advance(sim, 0.5);
     const nearest = x === 740 ? sim.activeBattles[1] : battle;
     expect(group.awareness.maneuver).toMatchObject({
       type: 'assist',
@@ -213,7 +220,7 @@ describe('NPC discovery and battle decisions', () => {
     const { sim, group, battle } = scene();
     group.assistance = 50;
     seed(10);
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(battle.decisions.patrol).toBe('ignore');
     const reference = structuredClone(sim);
     // scene создаёт patrol с группой. В эталоне отключаем поиск после первого решения.
@@ -244,7 +251,11 @@ describe('NPC discovery and battle decisions', () => {
     advance(sim, 1, 'patrol');
     expect(battle.decisions).toEqual({});
     expect(group.awareness.maneuver.type).toBe('ordinary');
-    expect(group.awareness.searchMinutesLeft).toBeCloseTo(4);
+    seed(102);
+    advance(sim, 4.4);
+    expect(battle.decisions).toEqual({});
+    advance(sim, 0.1);
+    expect(battle.decisions.patrol).toBe('assist');
   });
 });
 
@@ -264,14 +275,14 @@ describe('Escort priority', () => {
   it('does not send a caravan to assist its own guard even if the faction always helps', () => {
     const { sim, group, b, battle } = scene();
     b.group.longTermGoal = createGroupGoal({ ...escort, targetPoiId: 'patrol' });
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(group.awareness.maneuver.type).toBe('ordinary');
     expect(battle.decisions.patrol).toBe('ignore');
   });
   it('never sends a guard to fight its own employer on behalf of its faction', () => {
     const { sim, group, battle } = scene();
     group.longTermGoal = createGroupGoal({ ...escort, targetPoiId: 'a' });
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(battle.decisions.patrol).toBe('ignore');
     expect(group.awareness.maneuver.type).toBe('ordinary');
   });
@@ -279,16 +290,21 @@ describe('Escort priority', () => {
     const { sim, group, battle } = scene();
     sim.pois.fixtureCaravan = party(810, 'scavengers');
     group.longTermGoal = createGroupGoal(escort);
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(group.awareness.maneuver).toMatchObject({ type: 'assist', battleId: battle.id });
     sim.pois.z = party(810, 'raiders');
-    startGroupBattles(sim.pois, sim.activeBattles, [battleContact('z', 'fixtureCaravan')], 0);
+    startGroupBattles(
+      sim.pois,
+      sim.activeBattles,
+      [battleContact('z', 'fixtureCaravan')],
+      sim.currentTime,
+    );
     advance(sim, 0.1);
     expect(group.awareness.maneuver).toMatchObject({
       type: 'assist',
       battleId: sim.activeBattles[1].id,
       escortTargetId: 'fixtureCaravan',
-      radius: escort.supportRadius,
+      radius: ESCORT_RULES.supportRadius,
     });
   });
   it('detects an attack on its employer beyond the signal even while aiding another faction member', () => {
@@ -296,18 +312,22 @@ describe('Escort priority', () => {
     const caravan = party(910, 'scavengers');
     sim.pois.fixtureCaravan = caravan;
     group.longTermGoal = createGroupGoal(escort);
-    planGroupStep(sim).finish(0);
+    orderBattleAssist(sim, 'patrol', battle, 1);
     expect(group.awareness.maneuver).toMatchObject({ type: 'assist', battleId: battle.id });
     sim.pois.z = party(910, 'raiders');
-    startGroupBattles(sim.pois, sim.activeBattles, [battleContact('z', 'fixtureCaravan')], 0);
+    startGroupBattles(
+      sim.pois,
+      sim.activeBattles,
+      [battleContact('z', 'fixtureCaravan')],
+      sim.currentTime,
+    );
     group.assistance = 0;
-    group.awareness.searchMinutesLeft = 0;
-    planGroupStep(sim).finish(0);
-    expect(caravan.position.x - patrol.position.x).toBeGreaterThan(escort.alertRadius);
+    advance(sim, 0.5);
+    expect(caravan.position.x - patrol.position.x).toBeGreaterThan(ESCORT_RULES.alertRadius);
     expect(group.awareness.maneuver).toMatchObject({
       type: 'assist',
       battleId: sim.activeBattles[1].id,
-      radius: escort.supportRadius,
+      radius: ESCORT_RULES.supportRadius,
       side: 0,
     });
   });
@@ -316,7 +336,7 @@ describe('Escort priority', () => {
     group.longTermGoal = createGroupGoal(escort);
     b.group.longTermGoal = createGroupGoal(escort);
     sim.pois.fixtureCaravan = party(850, 'scavengers');
-    planGroupStep(sim).finish(0);
+    advance(sim, 0.5);
     expect(battle.decisions.patrol).toBe('ignore');
     expect(group.awareness.maneuver.type).toBe('ordinary');
   });

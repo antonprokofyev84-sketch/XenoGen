@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ESCORT_TEMPLATES } from '@/data/initial/fixtures/escort.fixture';
-import { VALLEY_WEST_GATE } from '@/data/initial/fixtures/regions.fixture';
+import { VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
 import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import { MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE, NPC_PACE_SPEED } from '@/data/region.rules';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
@@ -22,11 +22,11 @@ const speed = 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE;
 function party(x: number) {
   return {
     position: { x, y: 800 },
-    discovery: 'revealed',
+    discoveryState: 'revealed',
     discoveryDifficulty: 0,
     lifetimeDaysLeft: null,
     templateId: 'fixtureCaravan',
-    group: createTestGroup({ faction: 'independents' }),
+    ...createTestGroup({ faction: 'independents' }),
   } satisfies RegionPoi;
 }
 
@@ -83,7 +83,7 @@ describe('Escort orders', () => {
     enemy.group.faction = 'raiders';
     for (const { group } of [c, d]) {
       group.fighterPower = 2;
-      group.detection = { strength: 1000, innerRadius: 300, radius: 300 };
+      group.detection = { strength: 1000, innerRadius: 300, outerRadius: 300 };
     }
     const pois = { b, c, d, enemy };
     advanceGroupAwareness(pois, 5, 5 * 60_000);
@@ -91,10 +91,10 @@ describe('Escort orders', () => {
     expect(d.group.awareness.observations.enemy.reaction).toBe('neutral');
     expect(c.group.awareness.maneuver.type).toBe('ordinary');
     enemy.position.x = 800;
-    advanceGroupAwareness(pois, 2, 7 * 60_000);
+    advanceGroupAwareness(pois, 1, 6 * 60_000);
     expect(c.group.awareness.maneuver).toMatchObject({ type: 'pursue', targetId: 'enemy' });
     expect(d.group.awareness.maneuver.type).toBe('ordinary');
-    const sim = testRegionSnapshot(pois, size, 7 * 60_000);
+    const sim = testRegionSnapshot(pois, size, 6 * 60_000);
     advance(sim, 10);
     expect(sim.activeBattles[0]).toMatchObject({ initiatorId: 'c', pair: ['c', 'enemy'] });
     expect(b.group.awareness.maneuver.type).toBe('ordinary');
@@ -130,19 +130,15 @@ describe('Escort orders', () => {
     expect(sim.activeBattles[0].nextTickAt).toBe(300_000);
   });
 
-  it.each([0, 1])(
-    'reaches the shared alert and support boundary %i ms after the first volley',
-    (delay) => {
-      const b = party(600);
-      const c = guard(680 + speed * (5 + delay / 60_000));
-      c.group.longTermGoal = createGroupGoal({ ...escort, targetPoiId: 'b', alertRadius: 80 });
-      const a = party(600);
-      pursue(a, 'b', b);
-      const sim = testRegionSnapshot({ a, b, c }, size, 0);
-      const outcomes = advance(sim, 5);
-      expect(outcomes[0].winnerIds).toEqual(delay === 0 ? ['c'] : ['a']);
-    },
-  );
+  it.each([0, 1])('reaches the support boundary %i ms after the first volley', (delay) => {
+    const b = party(600);
+    const c = guard(680 + speed * NPC_PACE_SPEED.run * (5 + delay / 60_000));
+    const a = party(600);
+    pursue(a, 'b', b);
+    const sim = testRegionSnapshot({ a, b, c }, size, 0);
+    const outcomes = advance(sim, 5);
+    expect(outcomes[0].winnerIds).toEqual(delay === 0 ? ['c'] : ['a']);
+  });
 
   it('keeps the pursuit outside the signal until returning into range', () => {
     const { sim, d } = raid();
@@ -181,7 +177,7 @@ describe('Escort orders', () => {
     expect(sim.pois.b).toBeUndefined();
     expect(sim.activeBattles[0].sides[1].map(({ poiId }) => poiId)).toEqual(['c']);
     expect(c.group.longTermGoal).toEqual({ type: 'wander' });
-    expect(d.group.longTermGoal).toEqual({ type: 'route', stops: [], exit: VALLEY_WEST_GATE });
+    expect(d.group.longTermGoal).toEqual({ type: 'route', stops: [], exit: VALLEY_SOUTH_GATE });
     expect(d.group.employerFactionId).toBe('independents');
     expect(d.group.awareness.maneuver.type).toBe('ordinary');
   });
@@ -194,7 +190,7 @@ describe('Escort orders', () => {
     advance(sim, 5);
     expect(sim.pois.b).toBeUndefined();
     expect(sim.activeBattles[0].sides[1].map(({ poiId }) => poiId)).toEqual(['c']);
-    expect(hired.group.longTermGoal).toEqual({ type: 'route', stops: [], exit: VALLEY_WEST_GATE });
+    expect(hired.group.longTermGoal).toEqual({ type: 'route', stops: [], exit: VALLEY_SOUTH_GATE });
     const position = { ...hired.position };
     advance(sim, 1);
     expect(hired.position).toEqual(position);
@@ -327,7 +323,7 @@ describe('Escort travel', () => {
     const c = guard(650);
     const d = guard(550);
     for (const poi of [b, c, d]) {
-      poi.group.detection = { strength: 1000, innerRadius: 300, radius: 300 };
+      poi.group.detection = { strength: 1000, innerRadius: 300, outerRadius: 300 };
       poi.group.profile =
         poi === b ? REACTION_PROFILES.fixtureCowardly : REACTION_PROFILES.fixtureAggressive;
     }
@@ -341,7 +337,7 @@ describe('Escort travel', () => {
     b.group.longTermGoal = { type: 'wander', waypoint: { x: 0, y: 800 } };
     const c = guard(899);
     c.group.profile = REACTION_PROFILES.fixtureAggressive;
-    c.group.detection = { strength: 1000, innerRadius: 300, radius: 300 };
+    c.group.detection = { strength: 1000, innerRadius: 300, outerRadius: 300 };
     const bait = party(1100);
     pursue(c, 'bait', bait);
     const sim = testRegionSnapshot({ b, c, bait }, size, 0);

@@ -58,7 +58,6 @@ function remember(reaction: GroupReaction, ignoreMinutes = 0) {
       };
     awareness.observations[PLAYER_REGION_ACTOR_ID] = {
       priorityScore: 0,
-      minutesLeft: 2,
       until: draft.world.currentTime + 60 * 60000,
       reaction,
       lastSeenAt: draft.world.currentTime,
@@ -81,7 +80,7 @@ function contact() {
   update((draft) => {
     // Bootstrap created this region; place the party in contact for pause-only entry.
     draft.world.regions['0-0']!.partyPosition = { x: 600, y: 800 };
-    (draft.poiSlice.pois[id] as NonCellPoiNode).details.discovery = 'revealed';
+    (draft.poiSlice.pois[id] as NonCellPoiNode).details.discoveryState = 'revealed';
   });
 }
 beforeEach(() => {
@@ -97,7 +96,7 @@ beforeEach(() => {
     group.regionPosition = { x: 600, y: 800 };
     // Сценарии синхронизации входа используют обычный ход на пороге запаса погони.
     group.group!.stamina = 20;
-    group.details.discovery = 'hidden';
+    group.details.discoveryState = 'hidden';
     // Starting runtime is initialized by bootstrap.
     draft.world.regions['0-0']!.partyPosition = { x: 700, y: 800 };
     draft.characters.byId.protagonist.stamina = 20;
@@ -117,6 +116,8 @@ describe('Player interception and shared entry', () => {
       update((draft) => {
         draft.world.currentTime = boundary - 6000;
         const hunter = draft.poiSlice.pois[id] as NonCellPoiNode;
+        // Изолируем завершение пути или отдыха от автопаузы разведки в полдень.
+        hunter.details.discoveryDifficulty = 100;
         const travel = kind === 'city' ? PLAYER_REGION_SPEED * 0.1 : 0;
         const contactX = 700 - REGION_POI_CONTACT_DISTANCE - travel;
         hunter.regionPosition = { x: contactX - hunterSpeed * 0.1, y: 800 };
@@ -141,7 +142,7 @@ describe('Player interception and shared entry', () => {
         instance.rest(0.1);
       }
       instance.advance(0.1);
-      expect(poi().details.discovery).toBe('hidden');
+      expect(poi().details.discoveryState).toBe('hidden');
       expect(state().world.currentTime).toBe(boundary);
       expect(instance.hud.getState()).toMatchObject({
         paused: true,
@@ -157,8 +158,6 @@ describe('Player interception and shared entry', () => {
       const noon = new Date('2069-05-10T12:00:00').getTime();
       update((draft) => {
         draft.world.currentTime = noon - 6000;
-        // The starting region is created by bootstrap. Its next scout is due at noon.
-        draft.world.regions['0-0']!.scoutMinutesLeft = 0.1;
         const hunter = draft.poiSlice.pois[id] as NonCellPoiNode;
         hunter.regionPosition = {
           x: 700 - REGION_POI_CONTACT_DISTANCE - hunterSpeed * 0.1,
@@ -183,8 +182,7 @@ describe('Player interception and shared entry', () => {
       unsubscribe();
       expect(changed).toHaveBeenCalledTimes(1);
       expect(state().world.currentTime).toBe(noon);
-      expect(state().world.regions['0-0']?.scoutMinutesLeft).toBe(5);
-      expect(poi().details.discovery).toBe('revealed');
+      expect(poi().details.discoveryState).toBe('revealed');
       expect(state().ui.currentScreen).toBe(entry === 'open' ? 'poiView' : 'regionMap');
       expect(instance.hud.getState().paused).toBe(true);
     },
@@ -194,8 +192,7 @@ describe('Player interception and shared entry', () => {
     update((draft) => {
       const hunter = draft.poiSlice.pois[id] as NonCellPoiNode;
       hunter.regionPosition = { x: 700 - REGION_POI_CONTACT_DISTANCE - hunterSpeed * 0.1, y: 800 };
-      // remember initialized the hunter and its observation of the player.
-      hunter.group!.awareness.searchMinutesLeft = 0.1;
+      draft.world.currentTime += 4.9 * 60_000;
       const other = draft.poiSlice.pois.fixtureStealthGroup as NonCellPoiNode;
       other.templateId = 'fixtureCowardlyGroup';
       other.regionPosition = { x: 800, y: 800 };
@@ -210,7 +207,7 @@ describe('Player interception and shared entry', () => {
       targetId: 'fixtureStealthGroup',
     });
     expect(state().ui.currentScreen).toBe('regionMap');
-    expect(poi().details.discovery).toBe('hidden');
+    expect(poi().details.discoveryState).toBe('hidden');
   });
   it.each(['closing', 'opening', 'removal'] as const)(
     'rechecks entry on %s at the exact interception time',
@@ -225,6 +222,8 @@ describe('Player interception and shared entry', () => {
           x: 700 - REGION_POI_CONTACT_DISTANCE - (PLAYER_REGION_SPEED + hunterSpeed) * 0.1,
           y: 800,
         };
+        // В этом сценарии группа может раскрыться только при доступном перехвате.
+        group.details.discoveryDifficulty = 100;
         if (change === 'removal') group.details.lifetimeDaysLeft = 1;
         else
           group.schedule = {
@@ -280,7 +279,7 @@ describe('Player interception and shared entry', () => {
         sim.pois.fixtureHub.position = { x: contactX, y: 800 };
         sim.movementTarget = { type: 'poi', poiId: 'fixtureHub' };
       } else sim.camp = { type: 'rest', until: end };
-      expect(stepRegion(sim, 1).event?.type).toBe(kind);
+      expect(stepRegion(sim, 1).pauseReason?.type).toBe(kind);
       expect(sim.movementTarget).toBeNull();
       if (!moving) expect(sim.camp).toEqual({ type: 'idle' });
       expect(stepRegion(sim, 0.1).minutes).toBeCloseTo(0.1);
@@ -288,13 +287,13 @@ describe('Player interception and shared entry', () => {
   );
   it('detects an unseen player, then intercepts without an extra discovery pause', () => {
     const sim = createRegionSimulation(state());
-    sim.scout = { strength: 0, innerRadius: 1, radius: 1, minutesLeft: 5 };
+    sim.scout = { strength: 0, innerRadius: 1, outerRadius: 1 };
     const instance = new RegionController(sim, synchronizeRegion);
     instance.togglePause();
     instance.advance(10);
     read();
     expect(frame()).toBe(`${id}:attack`);
-    expect(poi().details.discovery).toBe('revealed');
+    expect(poi().details.discoveryState).toBe('revealed');
   });
   it('reveals a hidden pursuer and atomically enters its hostile scene, clearing a route to the city', () => {
     remember('aggressive');
@@ -312,7 +311,7 @@ describe('Player interception and shared entry', () => {
     unsubscribe();
     expect(entered).toHaveLength(1);
     expect(frame()).toBe(`${id}:attack`);
-    expect(poi().details.discovery).toBe('revealed');
+    expect(poi().details.discoveryState).toBe('revealed');
     expect(state().world.currentTime).toBeGreaterThan(start);
     expect(state().world.regions['0-0']).toMatchObject({
       movementTarget: null,
@@ -359,7 +358,7 @@ describe('Player interception and shared entry', () => {
     remember('aggressive');
     const instance = controller();
     const start = state().world.currentTime;
-    instance.getSimulation().pois[id].discovery = 'revealed';
+    instance.getSimulation().pois[id].discoveryState = 'revealed';
     instance.makeCamp();
     instance.rest(60);
     instance.advance(1);
@@ -379,7 +378,7 @@ describe('Player interception and shared entry', () => {
       const weak = draft.poiSlice.pois[id] as NonCellPoiNode;
       weak.templateId = 'fixtureCowardlyGroup';
       // Начальная группа из bootstrap теперь играет роль одиночного разведчика.
-      weak.group!.headcount = 1;
+      weak.population!.headcount = 1;
       const weakSpeed = 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE;
       // Контакт между двумя последовательными проверками наблюдения.
       const time = 3;
@@ -406,7 +405,6 @@ describe('Player interception and shared entry', () => {
       memory.maneuver = { type: 'pursue', task: 'moveToLastKnown', targetId: id };
       memory.observations[id] = {
         priorityScore: 0,
-        minutesLeft: 2,
         until: draft.world.currentTime + 60000 * 60,
         reaction: 'aggressive',
         lastSeenAt: draft.world.currentTime,
@@ -417,15 +415,15 @@ describe('Player interception and shared entry', () => {
     });
     const sim = createRegionSimulation(state());
     // This deterministic crossing isolates contacts from new observations before the meeting.
-    sim.pois[id].group!.detection = { strength: 1, innerRadius: 1, radius: 1 };
+    sim.pois[id].group!.detection = { strength: 1, innerRadius: 1, outerRadius: 1 };
     // createPoiNode initialized the second detector, replaced only on this private simulation.
-    sim.pois.strong.group!.detection = { strength: 1, innerRadius: 1, radius: 1 };
+    sim.pois.strong.group!.detection = { strength: 1, innerRadius: 1, outerRadius: 1 };
     stepRegion(sim, 2);
     const result = stepRegion(sim, 2);
     expect(result.minutes).toBeCloseTo(1);
-    expect(result.interceptors).toEqual([]);
-    expect(sim.pois[id].discovery).toBe('hidden');
-    expect(result.event).toBeNull();
+    expect(result.interception).toBeNull();
+    expect(sim.pois[id].discoveryState).toBe('hidden');
+    expect(result.pauseReason).toBeNull();
     expect(sim.activeBattles).toMatchObject([{ sides: [[{ poiId: id }], [{ poiId: 'strong' }]] }]);
     expect(sim.groupBattles).toEqual([]);
   });
@@ -440,7 +438,6 @@ describe('Encounter choices and pairwise truce', () => {
       // Initial mobile awareness exists; use a neutral NPC record unrelated to the player.
       group.group!.awareness.observations.fixtureStealthGroup = {
         priorityScore: 0,
-        minutesLeft: 2,
         until: draft.world.currentTime + 60 * 60000,
         reaction: 'neutral',
         lastSeenAt: draft.world.currentTime,
@@ -602,7 +599,6 @@ describe('Unnoticed approach', () => {
           // The mobile fixture's awareness can be alerted about an NPC without knowing the player.
           group.group!.awareness.observations.fixtureStealthGroup = {
             priorityScore: 0,
-            minutesLeft: 2,
             until: draft.world.currentTime + 60000 * 60,
             reaction: 'cowardly',
             lastSeenAt: draft.world.currentTime,
@@ -616,7 +612,7 @@ describe('Unnoticed approach', () => {
         });
       // Arrival reveals an unknown group to the player without revealing the player to that group.
       update((draft) => {
-        (draft.poiSlice.pois[id] as NonCellPoiNode).details.discovery = 'unknown';
+        (draft.poiSlice.pois[id] as NonCellPoiNode).details.discoveryState = 'unknown';
       });
       enter();
       expect(frame()).toBe(`${id}:observe`);
@@ -632,7 +628,7 @@ describe('Unnoticed approach', () => {
   it('creates one player reaction on speaking and removes the ambush option', () => {
     contact();
     update((draft) => {
-      (draft.poiSlice.pois[id] as NonCellPoiNode).details.discovery = 'revealed';
+      (draft.poiSlice.pois[id] as NonCellPoiNode).details.discoveryState = 'revealed';
     });
     enter();
     configureGameRng({ mode: 'seeded', seed: 31 });
@@ -648,7 +644,7 @@ describe('Unnoticed approach', () => {
   it('opens the ambush test Frame only while the player is still unseen', () => {
     contact();
     update((draft) => {
-      (draft.poiSlice.pois[id] as NonCellPoiNode).details.discovery = 'revealed';
+      (draft.poiSlice.pois[id] as NonCellPoiNode).details.discoveryState = 'revealed';
     });
     enter();
     act(`${id}:ambush`);
@@ -663,7 +659,7 @@ describe('Unnoticed approach', () => {
       remember(reaction);
       contact();
       update((draft) => {
-        (draft.poiSlice.pois[id] as NonCellPoiNode).details.discovery = 'revealed';
+        (draft.poiSlice.pois[id] as NonCellPoiNode).details.discoveryState = 'revealed';
       });
       enter();
       expect(frame()).toBe(reaction === 'aggressive' ? `${id}:attack` : id);
@@ -675,7 +671,7 @@ describe('Unnoticed approach', () => {
     update((draft) => {
       const target = draft.poiSlice.pois[stealth] as NonCellPoiNode;
       target.regionPosition = { x: 700, y: 800 };
-      target.details.discovery = 'revealed';
+      target.details.discoveryState = 'revealed';
     });
     const instance = controller();
     instance.moveToPoi(stealth);

@@ -39,6 +39,17 @@ afterEach(() => {
 });
 
 describe('Instance regional levels and derived characteristics', () => {
+  it('creates population for an inhabited place without turning it into a mobile group', () => {
+    const cell = state().poiSlice.pois['0-0'] as CellNode;
+    const site = { id: 'den', parentId: cell.id, templateId: 'fixtureDogDen', details: {} };
+    const population = { headcount: 10, maxHeadcount: 15 };
+    const den = createPoiNode(site, cell, { category: 'lair', population });
+    expect(den.population).toEqual(population);
+    expect(den.population).not.toBe(population);
+    expect(den.group).toBeUndefined();
+    expect(state().poiSlice.pois.fixtureHub).not.toHaveProperty('population');
+  });
+
   it('keeps losses local to one instance through a POI visit and background simulation', () => {
     const template = POI_TEMPLATES.fixtureAggressiveGroup;
     update((draft) => {
@@ -49,24 +60,28 @@ describe('Instance regional levels and derived characteristics', () => {
           templateId: 'fixtureAggressiveGroup',
           parentId: cell.id,
           regionPosition: { x: 1400, y: 1400 },
-          details: { discovery: 'revealed' },
+          details: { discoveryState: 'revealed' },
         },
         cell,
-        template,
+        { ...template, population: { headcount: 3, maxHeadcount: 5 } },
       );
       cell.childPoiIds.push('copy');
     });
-    const stored = () => (state().poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode).group;
+    const stored = () => state().poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode;
     const sim = createRegionSimulation(state());
     const poi = sim.pois.fixtureAggressiveGroup;
     // Новая игра размещает отряд из трёх бойцов.
     const group = poi.group!;
-    expect(group.headcount).toBe(3);
-    expect(group.levels).toEqual(stored()?.levels);
-    expect(group.levels).not.toBe(stored()?.levels);
+    expect(group).toMatchObject({ headcount: 3, maxHeadcount: 3 });
+    expect(sim.pois.copy.group).toMatchObject({ headcount: 3, maxHeadcount: 5 });
+    expect(poi.regionLevelOverrides).toEqual(stored().regionLevelOverrides);
+    expect(poi.regionLevelOverrides).not.toBe(stored().regionLevelOverrides);
+    expect(group).not.toHaveProperty('regionLevels');
+    expect(stored().group).not.toHaveProperty('regionLevels');
+    expect(stored().group).not.toHaveProperty('headcount');
     const { fighterPower, maxStamina, detection } = group;
     group.headcount = 1;
-    expect(stored()?.headcount).toBe(3);
+    expect(stored().population).toEqual({ headcount: 3, maxHeadcount: 3 });
     const actors = createRegionActors(sim.pois);
     expect(actors.fixtureAggressiveGroup.power).toBe(fighterPower);
     expect(actors.copy.power).toBe(3 * fighterPower);
@@ -76,22 +91,25 @@ describe('Instance regional levels and derived characteristics', () => {
     sim.partyPosition = { ...sim.pois.fixtureHub.position };
     state().world.actions.synchronizeRegion(sim, { type: 'enterPoi', poiId: 'fixtureHub' });
     expect(state().party.currentPartyPosition).toBe('fixtureHub');
-    expect(stored()?.headcount).toBe(1);
+    expect(stored().population).toEqual({ headcount: 1, maxHeadcount: 3 });
     read();
     state().world.actions.changeTime(1);
     state().world.actions.travelToPoi('0-0');
     const reopened = createRegionSimulation(state());
+    expect(reopened.pois.fixtureAggressiveGroup.regionLevelOverrides).toEqual(
+      poi.regionLevelOverrides,
+    );
     expect(reopened.pois.fixtureAggressiveGroup.group).toMatchObject({
       headcount: 1,
-      levels: group.levels,
+      maxHeadcount: 3,
       fighterPower,
       maxStamina,
       detection,
     });
-    expect(reopened.pois.copy.group?.headcount).toBe(3);
+    expect(reopened.pois.copy.group).toMatchObject({ headcount: 3, maxHeadcount: 5 });
     expect(createRegionActors(reopened.pois).fixtureAggressiveGroup.power).toBe(fighterPower);
     expect(groupSpeed(reopened.pois.fixtureAggressiveGroup)).toBeCloseTo(groupSpeed(poi));
-    expect(template.headcount).toBe(3);
+    expect(template.population).toEqual({ headcount: 3 });
   });
 
   it('shares priority scores with open contact, persists them, and refreshes only on observation', () => {
@@ -134,7 +152,7 @@ describe('Instance regional levels and derived characteristics', () => {
           templateId: 'fixtureCaravan',
           parentId: '0-0',
           regionPosition: { x: 600, y: 600 },
-          details: { discovery: 'revealed' },
+          details: { discoveryState: 'revealed' },
         },
         cell,
         template,
@@ -148,23 +166,44 @@ describe('Instance regional levels and derived characteristics', () => {
     });
     const a = state().poiSlice.pois.copyA as NonCellPoiNode;
     const b = state().poiSlice.pois.copyB as NonCellPoiNode;
-    expect(a.group?.levels?.threat).toBe(7);
-    expect(a.group?.levels).not.toBe(b.group?.levels);
+    expect(a.regionLevelOverrides).toEqual({
+      threat: 7,
+      techLevel: 2,
+      prosperity: 3,
+      contamination: 0,
+    });
+    expect(a.regionLevelOverrides).not.toBe(b.regionLevelOverrides);
     update((draft) => {
-      (draft.poiSlice.pois['0-0'] as CellNode).details.regionParameters.threat = 300;
+      (draft.poiSlice.pois['0-0'] as CellNode).details.regionParameters = {
+        threat: 300,
+        techLevel: 700,
+        prosperity: 100,
+        contamination: 400,
+      };
       add(draft, 'copyC');
     });
-    expect((state().poiSlice.pois.copyC as NonCellPoiNode).group?.levels?.threat).toBe(5);
-    expect(resolveLocationPresentation(state(), 'copyA').levels?.threat).toBe(7);
-    expect(resolveLocationPresentation(state(), 'copyB').levels?.threat).toBe(7);
-    expect(resolveLocationPresentation(state(), 'fixtureHub').levels?.threat).toBe(3);
+    expect((state().poiSlice.pois.copyC as NonCellPoiNode).regionLevelOverrides).toEqual({
+      threat: 5,
+      techLevel: 7,
+      prosperity: 1,
+      contamination: 4,
+    });
+    expect(resolveLocationPresentation(state(), 'copyA').regionLevels).toEqual(
+      a.regionLevelOverrides,
+    );
+    expect(resolveLocationPresentation(state(), 'copyB').regionLevels).toEqual(
+      a.regionLevelOverrides,
+    );
+    expect(resolveLocationPresentation(state(), 'fixtureHub').regionLevels?.threat).toBe(3);
     const sim = createRegionSimulation(state());
     expect(createRegionActors(sim.pois).copyA.power).toBeCloseTo(4 ** (7 / 9) * 4 ** (2 / 9));
     sim.partyPosition = { ...sim.pois.copyA.position };
     state().world.actions.synchronizeRegion(sim, { type: 'enterPoi', poiId: 'copyA' });
     expect(state().party.currentPartyPosition).toBe('copyA');
-    expect(buildActionContext(state()).regionLevels.threat).toBe(7);
-    expect(resolveLocationPresentation(state(), 'copyA').levels?.threat).toBe(7);
+    expect(buildActionContext(state()).regionLevels).toEqual(a.regionLevelOverrides);
+    expect(resolveLocationPresentation(state(), 'copyA').regionLevels).toEqual(
+      a.regionLevelOverrides,
+    );
   });
 
   it('derives stealth only when the author did not specify difficulty, preserving explicit zero', () => {
@@ -238,7 +277,6 @@ describe('Player test settings', () => {
         reaction: 'aggressive',
         lastSeenAt: draft.world.currentTime - 20 * 60000,
         until: draft.world.currentTime + 30 * 60000,
-        minutesLeft: 1,
         lastKnownPosition: { x: 600, y: 800 },
       };
     });
@@ -266,7 +304,7 @@ describe('Player test settings', () => {
       state().party.actions.setRegionTestSettings({ playerPower: 2.5 });
       update((draft) => {
         // Мобильная группа создана при старте игры.
-        (draft.poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode).group!.headcount = 2;
+        (draft.poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode).population!.headcount = 2;
       });
       const spy = vi.spyOn(reactions, 'rollGroupReaction').mockReturnValue('neutral');
       if (operation === 'map') {

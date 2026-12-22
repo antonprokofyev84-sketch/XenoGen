@@ -1,0 +1,358 @@
+.regionHeading,
+.regionResources {
+  position: absolute;
+  z-index: var(--layer-hud);
+  display: flex;
+  align-items: center;
+  text-shadow:
+    0 1px 2px var(--region-ink),
+    0 0 4px var(--region-ink),
+    0 2px 7px var(--region-ink);
+  filter: drop-shadow(0 1px 1.5px var(--region-ink));
+  text-transform: uppercase;
+  line-height: 1;
+  .poiIcon {
+    filter: drop-shadow(0 1px 2px var(--region-ink));
+    flex: none;
+  }
+}
+.regionResources {
+  top: 24px;
+  left: 26px;
+  height: 31px;
+  gap: 26px;
+  color: var(--hud-stock);
+  font-size: 22px;
+  font-variation-settings:
+    'wdth' 84,
+    'wght' 610;
+  span[tabindex] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .poiIcon {
+    color: var(--hud-accent);
+    width: 23px;
+    height: 23px;
+  }
+}
+.regionHeading {
+  top: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: column;
+  gap: 8px;
+  max-width: 860px;
+  width: max-content;
+  pointer-events: none;
+  color: var(--hud-bright);
+  h2 {
+    display: flex;
+    margin: 0;
+    max-width: 100%;
+    align-items: center;
+    gap: 11px;
+    font: inherit;
+    font-size: 18px;
+    letter-spacing: 0.65px;
+    strong {
+      font-variation-settings:
+        'wdth' 81,
+        'wght' 630;
+      font-size: 21px;
+      overflow-wrap: anywhere;
+    }
+    span {
+      white-space: nowrap;
+      color: var(--hud-text);
+    }
+    span::before {
+      content: '//';
+      margin-right: 11px;
+    }
+    .poiIcon,
+    span::before,
+    b {
+      color: var(--hud-accent);
+    }
+    .poiIcon {
+      width: 25px;
+      height: 23px;
+    }
+  }
+  .gameRegionStats {
+    display: flex;
+    gap: 23px;
+    margin: 0;
+  }
+  .gameRegionStat {
+    font-size: 19px;
+    min-height: 0;
+    pointer-events: auto;
+  }
+  .gameRegionStat .poiIcon {
+    color: var(--hud-text);
+  }
+}
+
+.regionDock {
+  position: absolute;
+  z-index: var(--layer-hud);
+  bottom: 0;
+  inset-inline: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: var(--hud-dock-height);
+  padding: 0 22px;
+  background: var(--hud-floor);
+  border-top: var(--hud-border) solid var(--hud-rule);
+  box-shadow:
+    0 -4px 20px var(--region-shadow),
+    inset 0 3px var(--region-ink);
+  text-transform: uppercase;
+}
+
+.regionClock,
+.regionControls {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+}
+.regionClock {
+  width: 216px;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: 0.8px;
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    height: 1px;
+    width: 144px;
+    right: calc(100% + 24px);
+    background: linear-gradient(90deg, transparent, var(--hud-rule));
+  }
+  &::after {
+    right: auto;
+    left: calc(100% + 24px);
+    transform: rotate(180deg);
+  }
+  .poiIcon {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    color: var(--hud-accent);
+  }
+  strong {
+    font-variation-settings:
+      'wdth' 79,
+      'wght' 620;
+    font-size: 34px;
+    letter-spacing: 0.4px;
+    color: var(--hud-clock);
+  }
+  span {
+    margin-left: 7px;
+    padding-left: 16px;
+    border-left: 1.5px solid var(--hud-divider);
+  }
+  small {
+    display: block;
+    margin-top: 3px;
+    font-size: 15px;
+    color: var(--hud-muted);
+  }
+}
+
+.regionRoster,
+.regionMenu {
+  display: flex;
+  gap: 10px;
+}
+.regionRoster {
+  align-items: center;
+}
+.regionScene .regionMember {
+  --health: var(--hud-hp);
+  --energy: var(--hud-stamina);
+  --meter: var(--health);
+  &[data-hurt='true'] {
+    --health: var(--hud-hurt);
+  }
+  &[data-tired='true'] {
+    --energy: var(--hud-tired);
+  }
+  .regionEnergy {
+    --meter: var(--energy);
+  }
+  position: relative;
+  display: grid;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  width: 60px;
+  cursor: pointer;
+  background: transparent;
+  font: inherit;
+  text-transform: inherit;
+  color: inherit;
+  &:first-child .regionPortrait {
+    outline-color: var(--hud-rule);
+  }
+  &:is(:hover, :focus-visible) .regionPortrait {
+    outline-color: var(--hud-accent);
+  }
+  &:is(:hover, :focus-visible, [aria-expanded='true']) .regionMemberInfo {
+    display: grid;
+  }
+  &[data-tired='true'] .regionWarning {
+    color: var(--energy);
+  }
+}
+.regionPortrait {
+  position: relative;
+  display: grid;
+  grid-template: 100% / 100%;
+  place-items: center;
+  height: 60px;
+  outline: var(--hud-button-stroke) solid var(--hud-divider);
+  outline-offset: -1px;
+  background: var(--hud-button);
+  img {
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  > .poiIcon {
+    width: 34px;
+    height: 34px;
+    color: var(--hud-muted);
+  }
+}
+.regionWarning {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  right: -3px;
+  top: -3px;
+  width: 22px;
+  height: 22px;
+  border: 1px solid;
+  color: var(--health);
+  background: var(--hud-warning);
+}
+.regionMeter {
+  display: block;
+  height: 5px;
+  background: var(--hud-meter);
+  i {
+    display: block;
+    max-width: 100%;
+    height: 100%;
+    background: var(--meter);
+  }
+}
+.regionMemberInfo {
+  position: absolute;
+  display: none;
+  bottom: calc(100% + 17px);
+  left: -5px;
+  width: 70px;
+  padding: 10px 6px;
+  gap: 6px;
+  font-size: 17px;
+  line-height: 1;
+  background: var(--hud-panel);
+  border-top: var(--hud-border) solid var(--hud-rule);
+  border-inline: 1px solid var(--hud-divider);
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  span {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .poiIcon {
+    color: var(--meter);
+  }
+}
+.regionMemberInfo .poiIcon,
+.regionWarning .poiIcon {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+.regionScene .regionDock .game-button {
+  padding: 0;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  .poiIcon {
+    width: 29px;
+    height: 29px;
+    transform: translate(-1px, -2px);
+  }
+  small {
+    position: absolute;
+    right: 4px;
+    bottom: 2px;
+    font-size: 13px;
+    color: var(--hud-muted);
+  }
+  &:disabled {
+    opacity: 0.58;
+  }
+}
+.regionScene .regionDock .regionMenu .game-button {
+  border-color: var(--hud-divider);
+  color: var(--hud-button-icon);
+}
+.regionControls {
+  bottom: calc(100% + 15px);
+  .gameHint:nth-last-child(2) {
+    margin-left: 13px;
+  }
+}
+.regionScene .regionDock .regionControls .game-button {
+  box-shadow:
+    0 0 0 1.75px var(--hud-button-shadow),
+    0 3px 8px var(--region-shadow);
+  width: 44px;
+  height: 44px;
+  font-size: 21px;
+  .poiIcon {
+    width: 24px;
+    height: 24px;
+    transform: none;
+  }
+  &[aria-pressed='true'] {
+    color: var(--hud-button-active-ink);
+    background: var(--hud-button-active);
+    border-color: var(--hud-button-active-edge);
+  }
+}
+.regionControls .gameHint:first-child .poiIcon {
+  stroke-width: 4.5;
+  stroke-linecap: butt;
+}
+.regionRestSpeed {
+  width: 150px;
+  padding: 8px;
+  text-align: center;
+  color: var(--hud-accent);
+  background: var(--hud-panel);
+}

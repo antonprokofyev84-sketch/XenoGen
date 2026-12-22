@@ -10,7 +10,7 @@ import { groupDestination } from '@/systems/region/groupMovement';
 import { stepRegion } from '@/systems/region/stepRegion';
 import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
-import type { GroupAlert } from '@/types/groupReaction.types';
+import type { GroupAlert, RegionGroupSimulation } from '@/types/groupReaction.types';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { RegionPoi, RegionSimulation } from '@/types/region.types';
 
@@ -18,7 +18,6 @@ const now = new Date('2069-05-10T08:00:00').getTime();
 const player = { x: 100, y: 100 };
 const observation = (overrides: Partial<GroupAlert> = {}): GroupAlert => ({
   priorityScore: 0,
-  minutesLeft: 2,
   until: now + 60 * 60_000,
   lastSeenAt: now,
   lastKnownPosition: { ...player },
@@ -28,14 +27,16 @@ const observation = (overrides: Partial<GroupAlert> = {}): GroupAlert => ({
 function target({
   fighterPower = 1,
   ...overrides
-}: Partial<RegionPoi> & { fighterPower?: number } = {}): RegionPoi {
+}: Partial<RegionPoi & { group: RegionGroupSimulation }> & {
+  fighterPower?: number;
+} = {}): RegionPoi {
   return {
     position: { ...player },
-    discovery: 'hidden',
+    discoveryState: 'hidden',
     templateId: 'fixtureAggressiveGroup',
     lifetimeDaysLeft: null,
     discoveryDifficulty: 25,
-    group: createTestGroup({
+    ...createTestGroup({
       faction: 'independents',
       fighterPower,
       baseWalkSpeed: 0,
@@ -43,13 +44,14 @@ function target({
     ...overrides,
   };
 }
+const patrolScout = { strength: 50, innerRadius: 180, outerRadius: 320 };
 function snapshot(): RegionSimulation {
   return {
     travelMode: 'normal',
     partyBaseSpeed: PLAYER_REGION_SPEED,
     activeBattles: [],
     cellId: '0-0',
-    nextPoiSequence: 1,
+    nextDynamicPoiSequence: 1,
     groupBattles: [],
     playerProfile: { faction: 'player', power: 1, prosperity: 0 },
     size: { width: 1600, height: 1600 },
@@ -58,13 +60,13 @@ function snapshot(): RegionSimulation {
     movementTarget: null,
     members: [],
     camp: null,
-    scout: { strength: 50, innerRadius: 180, radius: 240, minutesLeft: 5 },
+    scout: { strength: 50, innerRadius: 180, outerRadius: 240 },
     pois: {
       patrol: target({
-        discovery: 'revealed',
-        group: createTestGroup({
+        discoveryState: 'revealed',
+        ...createTestGroup({
           baseWalkSpeed: 0,
-          detection: { strength: 50, innerRadius: 180, radius: 320 },
+          detection: patrolScout,
           reputation: -50,
         }),
       }),
@@ -84,8 +86,7 @@ function reliableSeed() {
   }
 }
 function reliable(sim: RegionSimulation) {
-  // snapshot() создаёт patrol с автоматическим detector; group() возвращает эту же группу.
-  group(sim.pois.patrol).detection!.strength = 1000;
+  group(sim.pois.patrol).detection = { ...patrolScout, strength: 1000 };
   configureGameRng({ mode: 'seeded', seed: reliableSeed() });
 }
 function tick(sim: RegionSimulation, minutes: number, position: typeof player | null = player) {
@@ -104,11 +105,11 @@ afterEach(() => configureGameRng({ mode: 'random' }));
 describe('Common mobile actors', () => {
   it('uses each employer on both sides of directed relations, including two mercenary groups', () => {
     const hired = (employerFactionId: string) =>
-      target({ group: createTestGroup({ faction: 'mercenarys', employerFactionId }) });
+      target(createTestGroup({ faction: 'mercenarys', employerFactionId }));
     const { west, east, raiders } = createRegionActors({
       west: hired('scavengers'),
       east: hired('raiders'),
-      raiders: target({ group: createTestGroup({ faction: 'raiders' }) }),
+      raiders: target(createTestGroup({ faction: 'raiders' })),
     });
     expect(resolveActorRelation(west, east, 0)).toBe(-70);
     expect(resolveActorRelation(east, west, 0)).toBe(-60);
@@ -123,7 +124,7 @@ describe('Common mobile actors', () => {
       templateId: 'fixtureHub',
       lifetimeDaysLeft: null,
       position: { x: 20, y: 20 },
-      discovery: 'revealed',
+      discoveryState: 'revealed',
       discoveryDifficulty: 0,
     };
     const actors = createRegionActors(sim.pois, sim);
@@ -152,6 +153,29 @@ describe('Common mobile actors', () => {
 });
 
 describe('Pairwise observation and independent intervals', () => {
+  it('matches active and background observations when the clock starts between marks', () => {
+    const sim = snapshot();
+    sim.currentTime = now + 4 * 60_000 + 37_123;
+    sim.partyPosition = { x: 1500, y: 1500 };
+    sim.pois.npc = target({ discoveryDifficulty: 0 });
+    const closed = structuredClone(sim);
+    reliable(sim);
+    const observations = group(sim.pois.patrol).awareness.observations;
+    stepRegion(sim, 2);
+    expect(observations.npc.lastSeenAt).toBe(now + 5 * 60_000);
+    stepRegion(sim, 2);
+    expect(observations.npc.lastSeenAt).toBe(now + 6 * 60_000);
+    const next = gameRng();
+
+    reliable(closed);
+    catchUpGroups(
+      testRegionSnapshot(closed.pois, closed.size, sim.currentTime),
+      (sim.currentTime - closed.currentTime) / 60_000,
+    );
+    expect(group(closed.pois.patrol).awareness.observations).toEqual(observations);
+    expect(gameRng()).toBe(next);
+  });
+
   it('keeps the complete movement, player scouting and NPC observation step deterministic across source order', () => {
     const a = snapshot();
     group(a.pois.patrol).baseWalkSpeed = 24;
@@ -178,17 +202,17 @@ describe('Pairwise observation and independent intervals', () => {
     const awareness = group(sim.pois.patrol).awareness;
     const npcMemory = structuredClone(awareness.observations.npc);
     sim.pois.npc.position = { x: 1000, y: 1000 };
-    tick(sim, 2, { x: 110, y: 100 });
-    expect(awareness.observations[PLAYER_REGION_ACTOR_ID].until).toBe(now + 67 * 60_000);
+    tick(sim, 1, { x: 110, y: 100 });
+    expect(awareness.observations[PLAYER_REGION_ACTOR_ID].until).toBe(now + 66 * 60_000);
     expect(awareness.observations.npc).toEqual(npcMemory);
   });
-  it('waits five active minutes, then observes the known player every two minutes without pausing', () => {
+  it('searches at 08:05, then rechecks the player at 08:06 without pausing', () => {
     const sim = snapshot();
     reliable(sim);
     const synchronize = vi.fn((value) => ({ simulation: structuredClone(value) }));
     const instance = new RegionController(sim, synchronize);
     instance.advance(100);
-    expect(group(sim.pois.patrol).awareness.searchMinutesLeft).toBe(5);
+    expect(instance.getSimulation().currentTime).toBe(now);
     instance.togglePause();
     instance.advance(4.9 / GAME_MINUTES_PER_REAL_SECOND);
     expect(group(instance.getSimulation().pois.patrol).awareness.observations).toEqual({});
@@ -200,7 +224,7 @@ describe('Pairwise observation and independent intervals', () => {
     expect(group(instance.getSimulation().pois.patrol).awareness.maneuver).toEqual({
       type: 'ordinary',
     });
-    instance.advance(1.9 / GAME_MINUTES_PER_REAL_SECOND);
+    instance.advance(0.9 / GAME_MINUTES_PER_REAL_SECOND);
     expect(
       group(instance.getSimulation().pois.patrol).awareness.observations[PLAYER_REGION_ACTOR_ID]
         .until,
@@ -209,7 +233,7 @@ describe('Pairwise observation and independent intervals', () => {
     expect(
       group(instance.getSimulation().pois.patrol).awareness.observations[PLAYER_REGION_ACTOR_ID]
         .until,
-    ).toBe(now + 67 * 60_000);
+    ).toBe(now + 66 * 60_000);
     expect(instance.hud.getState().paused).toBe(false);
     instance.pause();
     expect(synchronize).not.toHaveBeenCalled();
@@ -230,7 +254,7 @@ describe('Pairwise observation and independent intervals', () => {
     tick(sim, 5);
     expect(observer.awareness.observations[PLAYER_REGION_ACTOR_ID].reaction).toBe('cowardly');
     expect(observer.awareness.observations.caravan.reaction).toBe('aggressive');
-    expect(sim.pois.caravan.discovery).toBe('hidden');
+    expect(sim.pois.caravan.discoveryState).toBe('hidden');
     const powerSim = snapshot();
     reliable(powerSim);
     powerSim.pois.weak = target({ fighterPower: 0.5 });
@@ -261,38 +285,47 @@ describe('Pairwise observation and independent intervals', () => {
     tick(sim, 5, null);
     const awareness = group(sim.pois.patrol).awareness;
     expect(Object.keys(awareness.observations)).toEqual(['a']);
-    expect(awareness.searchMinutesLeft).toBe(5);
-    tick(sim, 2, null);
-    expect(awareness.searchMinutesLeft).toBe(3);
-    expect(awareness.observations.a.until).toBe(now + 67 * 60_000);
+    expect(nextGroupAwarenessEvent(sim.pois, sim.currentTime)).toBe(1);
+    tick(sim, 1, null);
+    expect(nextGroupAwarenessEvent(sim.pois, sim.currentTime)).toBe(2);
+    expect(awareness.observations.a.until).toBe(now + 66 * 60_000);
     expect(awareness.observations.b).toBeUndefined();
-    // В 05: обнаружение A, реакция A, неудача B; в 07: только повторное обнаружение A.
+    // В 08:05 видим A, выбираем реакцию и пропускаем B. В 08:06 проверяем только A.
     for (let i = 0; i < 4; i++) reference();
     expect(gameRng()).toBe(reference());
+  });
+  it('does not recheck a known target on a search-only mark', () => {
+    const sim = snapshot();
+    reliable(sim);
+    const { observations } = group(sim.pois.patrol).awareness;
+    observations[PLAYER_REGION_ACTOR_ID] = observation();
+    sim.currentTime = now + 4 * 60_000;
+    tick(sim, 1);
+    expect(observations[PLAYER_REGION_ACTOR_ID].lastSeenAt).toBe(now);
+    expect(gameRng()).toBe(createSeededRng(reliableSeed())());
   });
   it('does not double-check a known target when search and observation coincide', () => {
     const sim = snapshot();
     reliable(sim);
     const awareness = group(sim.pois.patrol).awareness;
-    awareness.searchMinutesLeft = 2;
+    sim.currentTime = now + 8 * 60_000;
     awareness.observations[PLAYER_REGION_ACTOR_ID] = observation();
     const reference = createSeededRng(reliableSeed());
     reference();
     tick(sim, 2);
     expect(gameRng()).toBe(reference());
-    expect(awareness.searchMinutesLeft).toBe(5);
+    expect(awareness.observations[PLAYER_REGION_ACTOR_ID].lastSeenAt).toBe(now + 10 * 60_000);
   });
-  it('keeps observations and deadlines after failure and resets only the due observation timer', () => {
+  it('keeps observations and deadlines after failure until the next even minute', () => {
     const sim = snapshot();
     reliable(sim);
     tick(sim, 5);
     const awareness = group(sim.pois.patrol).awareness;
     const previous = structuredClone(awareness.observations[PLAYER_REGION_ACTOR_ID]);
-    // reliable() настроил detector патруля, созданного snapshot().
-    group(sim.pois.patrol).detection!.strength = 1;
-    tick(sim, 2, { x: 120, y: 100 });
+    group(sim.pois.patrol).detection = { ...patrolScout, strength: 1 };
+    tick(sim, 1, { x: 120, y: 100 });
     expect(awareness.observations[PLAYER_REGION_ACTOR_ID]).toEqual(previous);
-    expect(awareness.searchMinutesLeft).toBe(3);
+    expect(nextGroupAwarenessEvent(sim.pois, sim.currentTime)).toBe(2);
   });
   it('refreshes advantage from both live headcounts only on successful observation', () => {
     const sim = snapshot();
@@ -301,13 +334,13 @@ describe('Pairwise observation and independent intervals', () => {
     observer.priorityWeights = { advantage: 1, prosperity: 0, hostility: 0 };
     observer.headcount = 2;
     const caravan = createTestGroup({ headcount: 2 });
-    sim.pois.caravan = target({ group: caravan });
+    sim.pois.caravan = target(caravan);
     const score = () => observer.awareness.observations.caravan.priorityScore;
     tick(sim, 5, null);
     expect(score()).toBe(0.5);
-    caravan.headcount = 1;
+    caravan.group.headcount = 1;
     expect(score()).toBe(0.5);
-    tick(sim, 2, null);
+    tick(sim, 1, null);
     expect(score()).toBe(0.75);
     observer.headcount = 1;
     tick(sim, 2, null);
@@ -322,10 +355,10 @@ describe('Pairwise observation and independent intervals', () => {
     observer.reputation = 100;
     observer.profile = REACTION_PROFILES.peaceful;
     observer.headcount = 100;
-    tick(sim, 2, { x: 110, y: 100 });
+    tick(sim, 1, { x: 110, y: 100 });
     expect(observer.awareness.observations[PLAYER_REGION_ACTOR_ID]).toMatchObject({
       reaction,
-      until: now + 67 * 60_000,
+      until: now + 66 * 60_000,
       lastKnownPosition: { x: 110, y: 100 },
     });
   });
@@ -359,7 +392,7 @@ describe('Pairwise observation and independent intervals', () => {
     delete sim.pois.b;
     tick(sim, 1, null);
     expect(Object.keys(awareness.observations)).toEqual(['c']);
-    expect(awareness.observations.c.minutesLeft).toBe(1);
+    expect(awareness.observations.c).toEqual(observation());
     expect(groupDestination(sim.pois.patrol)).toEqual({ x: 400, y: 100 });
     expect(nextGroupAwarenessEvent(sim.pois, sim.currentTime)).toBe(1);
   });
@@ -412,12 +445,12 @@ describe('Pairwise observation and independent intervals', () => {
       templateId: 'fixtureHub',
       lifetimeDaysLeft: null,
       position: { ...player },
-      discovery: 'hidden',
+      discoveryState: 'hidden',
       discoveryDifficulty: 0,
     };
     tick(sim, 5, null);
     expect(group(sim.pois.patrol).awareness.observations).toEqual({});
-    expect(sim.pois.hub.discovery).toBe('hidden');
+    expect(sim.pois.hub.discoveryState).toBe('hidden');
     expect(gameRng()).toBe(createSeededRng(reliableSeed())());
   });
   it.each([3, 60, 3 * 24 * 60])(
@@ -433,9 +466,8 @@ describe('Pairwise observation and independent intervals', () => {
         'patrol',
       );
       expect(awareness.observations[PLAYER_REGION_ACTOR_ID] === undefined).toBe(minutes >= 60);
-      expect(awareness.searchMinutesLeft).toBeCloseTo(minutes === 3 ? 2 : 5);
       if (minutes === 3)
-        expect(awareness.observations[PLAYER_REGION_ACTOR_ID].minutesLeft).toBeCloseTo(1);
+        expect(awareness.observations[PLAYER_REGION_ACTOR_ID].lastSeenAt).toBe(now);
       expect(gameRng()).toBe(createSeededRng(44)());
     },
   );
@@ -445,12 +477,10 @@ describe('Pairwise observation and independent intervals', () => {
     sim.pois.npc = target();
     tick(sim, 5, null);
     sim.pois.npc.position = { x: 120, y: 100 };
-    // reliable() настроил detector патруля из snapshot().
-    group(sim.pois.patrol).detection!.strength = 1;
-    tick(sim, 2, null);
+    group(sim.pois.patrol).detection = { ...patrolScout, strength: 1 };
+    tick(sim, 1, null);
     expect(group(sim.pois.patrol).awareness.observations.npc.lastKnownPosition).toEqual(player);
-    // Тот же detector не удалялся во время неудачного наблюдения.
-    group(sim.pois.patrol).detection!.strength = 1000;
+    group(sim.pois.patrol).detection = { ...patrolScout, strength: 1000 };
     tick(sim, 2, null);
     expect(group(sim.pois.patrol).awareness.observations.npc.lastKnownPosition).toEqual({
       x: 120,

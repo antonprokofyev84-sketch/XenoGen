@@ -25,7 +25,6 @@ const weights = { advantage: 1 / 3, prosperity: 1 / 3, hostility: 1 / 3 };
 const record = (priorityScore: number, x = 900) =>
   observedTarget(undefined, { x, y: 800 }, 'aggressive', 0, priorityScore);
 const memory = (maneuver: GroupManeuver = { type: 'ordinary' }): GroupAwareness => ({
-  searchMinutesLeft: 5,
   observations: { a: record(0.3), b: record(0.3, 810) },
   maneuver,
 });
@@ -149,16 +148,16 @@ describe('Choosing and switching pursuit targets', () => {
         prosperity: number,
       ): RegionPoi & { group: RegionGroupSimulation } => ({
         position: { x, y: 800 },
-        discovery: 'revealed',
+        discoveryState: 'revealed',
         templateId: 'fixtureAggressiveGroup',
         lifetimeDaysLeft: null,
         discoveryDifficulty: 0,
-        group: createTestGroup({
-          levels: { threat: 0, techLevel: 0, prosperity, contamination: 0 },
+        ...createTestGroup({
           priorityWeights: { advantage: 0, prosperity: 1, hostility: 0 },
           profile: REACTION_PROFILES.fixtureAggressive,
           reputation: -50,
         }),
+        regionLevelOverrides: { threat: 0, techLevel: 0, prosperity, contamination: 0 },
       });
       configureGameRng({ mode: 'seeded', seed: 18 });
       const observer = group(800, 0),
@@ -169,16 +168,16 @@ describe('Choosing and switching pursuit targets', () => {
       advanceGroupAwareness(pois, 5, 300000);
       expect(observer.group.awareness.maneuver).toMatchObject({ targetId: 'a' });
       observer.group.awareness.maneuver = maneuver();
-      a.group.levels.prosperity = 0;
-      b.group.levels.prosperity = 9;
+      a.regionLevelOverrides.prosperity = 0;
+      b.regionLevelOverrides.prosperity = 9;
       a.discoveryDifficulty = 1000;
       b.discoveryDifficulty = 1000;
-      advanceGroupAwareness(pois, 2, 420000);
+      advanceGroupAwareness(pois, 1, 360000);
       expect(observer.group.awareness.observations.a.priorityScore).toBeCloseTo(1 / 3);
       expect(observer.group.awareness.observations.b.priorityScore).toBeCloseTo(2 / 9);
       expect(observer.group.awareness.maneuver).toEqual(maneuver());
       b.discoveryDifficulty = 0;
-      advanceGroupAwareness(pois, 2, 540000);
+      advanceGroupAwareness(pois, 2, 480000);
       expect(observer.group.awareness.observations.b.priorityScore).toBe(1);
       expect(observer.group.awareness.maneuver).toEqual({
         type: 'pursue',

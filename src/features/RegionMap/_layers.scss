@@ -1,0 +1,15 @@
+// Каждой категории отведена сотня. Столкновения занимают верхнюю половину слоя групп.
+.regionScene {
+  --layer-map: 0;
+  --layer-terrain: 100;
+  --layer-guides: 150;
+  --layer-places: 200;
+  --layer-groups: 300;
+  --layer-battles: calc(var(--layer-groups) + 50);
+  --layer-player: 400;
+  --layer-hints: 450;
+  --layer-sky: 500;
+  --layer-hud: 600;
+  --layer-panels: 700;
+  --layer-debug: 800;
+}

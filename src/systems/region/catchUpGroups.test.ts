@@ -8,6 +8,7 @@ import {
   NPC_PACE_SPEED,
   PLAYER_REGION_SPEED,
   REGION_POI_CONTACT_DISTANCE,
+  REGION_STEP_GAME_MINUTES,
 } from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
@@ -29,15 +30,15 @@ const size = { width: 1600, height: 1600 };
 function group(x: number, speed = 24): RegionPoi & { group: NonNullable<RegionPoi['group']> } {
   return {
     position: { x, y: 800 },
-    discovery: 'unknown',
+    discoveryState: 'unknown',
     templateId: 'fixtureAggressiveGroup',
     lifetimeDaysLeft: null,
     discoveryDifficulty: 0,
-    group: createTestGroup({
+    ...createTestGroup({
       faction: 'independents',
       baseWalkSpeed: speed,
       longTermGoal: { type: 'wander' },
-      detection: { strength: 1000, innerRadius: 1130, radius: 3000 },
+      detection: { strength: 1000, innerRadius: 1130, outerRadius: 3000 },
       profile: REACTION_PROFILES.peaceful,
     }),
   };
@@ -50,13 +51,13 @@ function activeRun(pois: RegionSimulation['pois'], minutes: number) {
     currentTime: 0,
     partyPosition: { x: 10_000, y: 10_000 },
     playerProfile: { faction: 'player', power: 1, prosperity: 0 },
-    scout: { strength: 50, innerRadius: 180, radius: 205, minutesLeft: 5 },
+    scout: { strength: 50, innerRadius: 180, outerRadius: 205 },
     travelMode: 'normal',
     partyBaseSpeed: PLAYER_REGION_SPEED,
     movementTarget: null,
     activeBattles: [],
     cellId: '0-0',
-    nextPoiSequence: 1,
+    nextDynamicPoiSequence: 1,
     groupBattles: [],
     members: [],
     camp: null,
@@ -67,7 +68,10 @@ function activeRun(pois: RegionSimulation['pois'], minutes: number) {
   expect(simulation.currentTime).toBeCloseTo(minutes * 60_000);
   return simulation.groupBattles;
 }
-function expectSameGroups(actual: Record<string, RegionPoi>, expected: Record<string, RegionPoi>) {
+function expectSameGroups(
+  actual: Record<string, ReturnType<typeof group>>,
+  expected: Record<string, ReturnType<typeof group>>,
+) {
   const approximate = (value: unknown): unknown => {
     if (typeof value === 'number') return expect.closeTo(value, 6);
     if (value !== null && typeof value === 'object')
@@ -79,27 +83,18 @@ function expectSameGroups(actual: Record<string, RegionPoi>, expected: Record<st
   expect(Object.keys(actual)).toEqual(Object.keys(expected));
   for (const id of Object.keys(actual)) {
     expect(regionDistance(actual[id].position, expected[id].position)).toBeLessThan(1e-6);
-    expect(actual[id].group?.stamina).toBeCloseTo(expected[id].group?.stamina ?? 0, 6);
-    const a = actual[id].group?.awareness;
-    const b = expected[id].group?.awareness;
-    expect(actual[id].group?.longTermGoal).toEqual(approximate(expected[id].group?.longTermGoal));
-    expect(a?.maneuver).toEqual(approximate(b?.maneuver));
-    expect(a?.searchMinutesLeft).toEqual(expect.closeTo(b?.searchMinutesLeft ?? 0, 6));
-    expect(Object.keys(a?.observations ?? {})).toEqual(Object.keys(b?.observations ?? {}));
-    for (const target of Object.keys(a?.observations ?? {})) {
-      expect(a?.observations[target]).toMatchObject({
-        reaction: b?.observations[target].reaction,
-        lastSeenAt: b?.observations[target].lastSeenAt,
-        until: b?.observations[target].until,
-      });
-      expect(
-        regionDistance(
-          // Цикл обходит существующие наблюдения двух сопоставленных мобильных групп.
-          a!.observations[target].lastKnownPosition,
-          // Наличие той же записи проверено сравнением ключей перед циклом.
-          b!.observations[target].lastKnownPosition,
-        ),
-      ).toBeLessThan(1e-6);
+    const a = actual[id].group;
+    const b = expected[id].group;
+    expect(a.stamina).toBeCloseTo(b.stamina, 6);
+    expect(a.longTermGoal).toEqual(approximate(b.longTermGoal));
+    expect(a.awareness.maneuver).toEqual(approximate(b.awareness.maneuver));
+    const observations = a.awareness.observations;
+    const reference = b.awareness.observations;
+    expect(Object.keys(observations)).toEqual(Object.keys(reference));
+    for (const [target, record] of Object.entries(observations)) {
+      const { reaction, lastSeenAt, until, lastKnownPosition } = reference[target];
+      expect(record).toMatchObject({ reaction, lastSeenAt, until });
+      expect(regionDistance(record.lastKnownPosition, lastKnownPosition)).toBeLessThan(1e-6);
     }
   }
 }
@@ -307,7 +302,7 @@ describe('Bounded exact catch-up', () => {
           templateId: 'battlefield',
           createdAt: start + 1450 * 60000,
           position: { x: expect.closeTo(center), y: 800 },
-          discovery: 'hidden',
+          discoveryState: 'hidden',
         });
         expect(a.group.awareness.observations.b).toBeUndefined();
       }
@@ -351,6 +346,25 @@ describe('Bounded exact catch-up', () => {
     expect(a.group.awareness.observations).toEqual({});
   });
 
+  it('shares the first 1440 exact minutes across midnight and subsequent catch-ups', () => {
+    const planner = vi.spyOn(groupStep, 'planGroupStep');
+    const start = new Date('2069-05-10T18:00:00').getTime();
+    const end = start + 1440 * 60_000;
+    const snapshot = testRegionSnapshot({ a: group(600) }, size, start + 360 * 60_000);
+    configureGameRng({ mode: 'seeded', seed: 812 });
+    catchUpGroups(snapshot, 360, undefined, start);
+    expect(planner.mock.calls[0][2]).toBe(start);
+    planner.mockClear();
+    snapshot.currentTime += 1440 * 60_000;
+    catchUpGroups(snapshot, 1440, undefined, start);
+    expect(planner.mock.calls[0][2]).toBe(start + 360 * 60_000);
+    expect(planner.mock.calls.at(-1)?.[2]).toBe(end - REGION_STEP_GAME_MINUTES * 60_000);
+    planner.mockClear();
+    snapshot.currentTime += 60 * 60_000;
+    catchUpGroups(snapshot, 60, undefined, start);
+    expect(planner).not.toHaveBeenCalled();
+  });
+
   it.each([1441, 4320])(
     'uses the same exact first day and only the remaining %i-minute distance, with no later battles',
     (minutes) => {
@@ -378,7 +392,7 @@ describe('Bounded exact catch-up', () => {
       );
       expect(full.b.position).toEqual(day.b.position);
       expect(full.a.group.awareness.maneuver).toEqual({ type: 'ordinary' });
-      expect(full.a.discovery).toBe('unknown');
+      expect(full.a.discoveryState).toBe('unknown');
     },
   );
 

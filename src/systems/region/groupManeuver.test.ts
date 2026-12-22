@@ -31,24 +31,22 @@ const observe = (point: RegionPoint, reaction: GroupReaction = 'aggressive'): Gr
   lastKnownPosition: { ...point },
   reaction,
   until: 60 * 60_000,
-  minutesLeft: 2,
 });
 const memory = (observations: GroupAwareness['observations']): GroupAwareness => ({
   observations,
-  searchMinutesLeft: 5,
   maneuver: { type: 'ordinary' },
 });
 const hunter = (awareness: GroupAwareness): RegionPoi => {
   prepare(awareness);
   return {
     position: { ...center },
-    discovery: 'revealed',
+    discoveryState: 'revealed',
     templateId: 'fixtureAggressiveGroup',
     lifetimeDaysLeft: null,
     discoveryDifficulty: 25,
-    group: createTestGroup({
+    ...createTestGroup({
       longTermGoal: { type: 'wander' },
-      detection: { strength: 1, innerRadius: 131, radius: 1600 },
+      detection: { strength: 1, innerRadius: 131, outerRadius: 1600 },
       awareness,
     }),
   };
@@ -186,7 +184,7 @@ describe('Selecting and retaining a pursuit target', () => {
     prepareGroupMovement(pois, size, 0);
     expect(groupDestination(poi)).toEqual({ x: 600, y: 800 });
     // hunter() создаёт group с detection; повышаем силу только этого наблюдателя.
-    poi.group!.detection!.strength = 1000;
+    poi.group!.detection = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });
@@ -205,7 +203,7 @@ describe('Selecting and retaining a pursuit target', () => {
     prepareGroupMovement(pois, size, 0);
     expect(state.maneuver.type).toBe('ordinary');
     // hunter() создал реагирующую группу с detection.
-    poi.group!.detection!.strength = 1000;
+    poi.group!.detection = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });
@@ -381,7 +379,7 @@ describe('Multi-threat steering', () => {
     prepareGroupMovement(pois, size, 0);
     expect(groupDestination(poi)).toEqual(first);
     // hunter() создал group с detection; новый успешный осмотр видит цель с другой стороны.
-    poi.group!.detection!.strength = 1000;
+    poi.group!.detection = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });

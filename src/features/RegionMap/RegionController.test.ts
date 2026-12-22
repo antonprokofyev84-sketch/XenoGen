@@ -17,7 +17,7 @@ function simulation(): RegionSimulation {
     partyBaseSpeed: PLAYER_REGION_SPEED,
     activeBattles: [],
     cellId: '0-0',
-    nextPoiSequence: 1,
+    nextDynamicPoiSequence: 1,
     groupBattles: [],
     playerProfile: { faction: 'player', power: 1, prosperity: 0 },
     size: { width: 1600, height: 1600 },
@@ -26,13 +26,13 @@ function simulation(): RegionSimulation {
     movementTarget: null,
     members: [],
     camp: null,
-    scout: { strength: 50, innerRadius: 180, radius: 240, minutesLeft: 5 },
+    scout: { strength: 50, innerRadius: 180, outerRadius: 240 },
     pois: {
       hub: {
         templateId: 'fixtureHub',
         lifetimeDaysLeft: null,
         position: { x: 1000, y: 1000 },
-        discovery: 'revealed',
+        discoveryState: 'revealed',
         discoveryDifficulty: 0,
       },
     },
@@ -174,7 +174,7 @@ describe('Region movement and fixed steps', () => {
     expect(snapshot.partyPosition).toEqual({ x: 1000 - REGION_POI_CONTACT_DISTANCE, y: 1000 });
     expect(result.minutes).toBeCloseTo((100 - REGION_POI_CONTACT_DISTANCE) / PLAYER_REGION_SPEED);
     expect(snapshot.currentTime - time).toBeCloseTo(result.minutes * 60_000);
-    expect(result.event).toEqual({ type: 'arrived', target: { type: 'poi', poiId: 'hub' } });
+    expect(result.pauseReason).toEqual({ type: 'arrived', target: { type: 'poi', poiId: 'hub' } });
   });
 
   it.each([30, 60, 120, 144])('matches a single large frame at %i FPS', (fps) => {
@@ -282,7 +282,7 @@ describe('Region movement and fixed steps', () => {
     instance.moveToPoint({ x: -40, y: 3000 });
     expect(instance.hud.getState().target).toEqual({ type: 'point', position: { x: 0, y: 1600 } });
     const hidden = simulation();
-    hidden.pois.hub.discovery = 'hidden';
+    hidden.pois.hub.discoveryState = 'hidden';
     const invisible = controller(hidden).instance;
     invisible.moveToPoi('hub');
     expect(invisible.hud.getState()).toMatchObject({ paused: true, target: null });

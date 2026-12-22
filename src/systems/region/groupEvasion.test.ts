@@ -25,7 +25,6 @@ const size = { width: 1600, height: 1600 };
 const threat = { x: 800, y: 800 };
 const alert = (reaction: GroupReaction, position = threat): GroupAlert => ({
   priorityScore: 0,
-  minutesLeft: 2,
   until: 60 * 60_000,
   reaction,
   lastSeenAt: 0,
@@ -47,7 +46,7 @@ function snapshot(reaction: GroupReaction): RegionSimulation {
     partyBaseSpeed: PLAYER_REGION_SPEED,
     activeBattles: [],
     cellId: '0-0',
-    nextPoiSequence: 1,
+    nextDynamicPoiSequence: 1,
     groupBattles: [],
     playerProfile: { faction: 'player', power: 1, prosperity: 0 },
     size,
@@ -56,19 +55,18 @@ function snapshot(reaction: GroupReaction): RegionSimulation {
     movementTarget: null,
     members: [],
     camp: null,
-    scout: { strength: 1, innerRadius: 1, radius: 1, minutesLeft: 5 },
+    scout: { strength: 1, innerRadius: 1, outerRadius: 1 },
     pois: {
       group: {
         position: { x: 600, y: 800 },
-        discovery: 'revealed',
+        discoveryState: 'revealed',
         templateId: 'fixtureAggressiveGroup',
         lifetimeDaysLeft: null,
         discoveryDifficulty: 100,
-        group: createTestGroup({
+        ...createTestGroup({
           longTermGoal: { type: 'wander' },
-          detection: { strength: 1, innerRadius: 131, radius: 1600 },
+          detection: { strength: 1, innerRadius: 131, outerRadius: 1600 },
           awareness: {
-            searchMinutesLeft: 5,
             maneuver: initialManeuver(reaction),
             observations: { [PLAYER_REGION_ACTOR_ID]: alert(reaction) },
           },
@@ -196,7 +194,7 @@ describe('Executing group reactions', () => {
     sim.partyPosition = { ...sim.pois.group.position };
     // snapshot initializes an ordinary mobile group for this neutral observation.
     sim.pois.group.group!.longTermGoal = { type: 'wander', waypoint: { x: 1200, y: 800 } };
-    expect(stepRegion(sim, 1).event).toBeNull();
+    expect(stepRegion(sim, 1).pauseReason).toBeNull();
     expect(sim.pois.group.position.x).toBeCloseTo(
       600 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE,
     );
@@ -220,7 +218,7 @@ describe('Executing group reactions', () => {
       while (createSeededRng(seed)() < 0.9) seed++;
       configureGameRng({ mode: 'seeded', seed });
       // Группа snapshot всегда имеет detection; увеличиваем силу для успешного наблюдения.
-      poi.group!.detection!.strength = 100;
+      poi.group!.detection = { strength: 100, innerRadius: 131, outerRadius: 1600 };
       advanceGroupAwareness(sim.pois, 2, 4 * 60_000, sim);
       prepareGroupMovement(sim.pois, size, 0);
       expect(currentAlert(poi).lastKnownPosition).toEqual(sim.partyPosition);
@@ -249,7 +247,7 @@ describe('Executing group reactions', () => {
     (reaction) => {
       const active = snapshot(reaction);
       // Группа snapshot имеет detection; исключаем броски только активной карты при сравнении.
-      active.pois.group.group!.detection!.radius = 1;
+      active.pois.group.group!.detection = { strength: 1, innerRadius: 1, outerRadius: 1 };
       currentAlert(active.pois.group).until = 2 * 60_000;
       const closed = structuredClone(active);
       configureGameRng({ mode: 'seeded', seed: 91 });
@@ -335,7 +333,7 @@ describe('Search limits and threat freshness', () => {
       waypoint: { x: 700, y: 800 },
     };
     sim.partyPosition = { x: 630, y: 800 };
-    expect(stepRegion(sim, 1).interceptors).toEqual(['group']);
+    expect(stepRegion(sim, 1).interception).toMatchObject({ poiIds: ['group'], scoutDue: false });
     expect(currentAlert(sim.pois.group).lastSeenAt).toBe(0);
   });
 

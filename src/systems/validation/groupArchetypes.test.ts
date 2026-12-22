@@ -29,11 +29,14 @@ describe('Group archetype initial data', () => {
         ...bundle,
         poiTemplates: {
           ...bundle.poiTemplates,
-          fixtureCaravan: { ...FIXTURE_POI_TEMPLATES.fixtureCaravan, headcount: 1.5 },
+          fixtureCaravan: {
+            ...FIXTURE_POI_TEMPLATES.fixtureCaravan,
+            population: { headcount: 1.5 },
+          },
         },
       }),
     ).toContainEqual({
-      path: 'POI_TEMPLATES.fixtureCaravan.headcount',
+      path: 'POI_TEMPLATES.fixtureCaravan.population.headcount',
       message: expect.any(String),
     });
   });

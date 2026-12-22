@@ -55,20 +55,53 @@ describe('Mobile POI initial data', () => {
       poisByCell: { ...bundle.poisByCell, '0-0': ESCORT_PLACEMENTS },
     });
   });
-  it.each(['activeGuard', 'passiveGuard'])('requires the randomly assigned profile %s', (id) => {
+  it('requires an employer when placing a mercenary group', () => {
     const bundle = createInitialDataBundle();
-    const reactionProfiles = { ...bundle.reactionProfiles };
-    delete reactionProfiles[id];
-    expect(
-      validateInitialData({
-        ...bundle,
-        reactionProfiles,
-        poiTemplates: { ...bundle.poiTemplates, ...ESCORT_TEMPLATES },
-        poisByCell: { ...bundle.poisByCell, '0-0': ESCORT_PLACEMENTS },
-      }),
-    ).toContainEqual({
+    const issues = validateInitialData({
+      ...bundle,
+      poisByCell: {
+        ...bundle.poisByCell,
+        '0-0': bundle.poisByCell['0-0']?.map((poi) =>
+          poi.id === 'fixturePatrol' ? { ...poi, details: { faction: 'mercenarys' } } : poi,
+        ),
+      },
+    });
+    expect(issues).toContainEqual({
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixturePatrol',
+      message: expect.stringContaining('нанимателя'),
+    });
+  });
+
+  it('requires an exit for the surviving mercenaries', () => {
+    const bundle = createInitialDataBundle();
+    // В расстановке сопровождения все группы находятся на карте долины.
+    const valley = bundle.regionMaps['0-0']!;
+    const issues = validateInitialData({
+      ...bundle,
+      regionMaps: { ...bundle.regionMaps, '0-0': { ...valley, exits: [] } },
+      poiTemplates: { ...bundle.poiTemplates, ...ESCORT_TEMPLATES },
+      poisByCell: { ...bundle.poisByCell, '0-0': ESCORT_PLACEMENTS },
+    });
+    expect(issues).toContainEqual({
       path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard',
-      message: expect.stringContaining(id),
+      message: expect.stringContaining('выход'),
+    });
+  });
+  it('rejects a mercenary escort whose direct employer also lacks diplomatic relations', () => {
+    const bundle = createInitialDataBundle();
+    const issues = validateInitialData({
+      ...bundle,
+      poiTemplates: { ...bundle.poiTemplates, ...ESCORT_TEMPLATES },
+      poisByCell: {
+        ...bundle.poisByCell,
+        '0-0': ESCORT_PLACEMENTS.map((poi) =>
+          poi.id === 'fixtureCaravan' ? { ...poi, details: { faction: 'mercenarys' } } : poi,
+        ),
+      },
+    });
+    expect(issues).toContainEqual({
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard.movement.targetPoiId',
+      message: expect.stringContaining('Нанимателю'),
     });
   });
   it.each(['missing', 'fixtureCaravan', 'fixtureHub', 'fixtureOpenSite', 'fixtureDecaySite'])(
@@ -92,21 +125,25 @@ describe('Mobile POI initial data', () => {
       message: expect.stringContaining('Цикл'),
     });
   });
-  it.each([
-    { followDistance: -1 },
-    { followDistance: 81 },
-    { supportRadius: 201 },
-    { alertRadius: 301 },
-    { maxPursuitDistance: Infinity },
-    { alertRadius: NaN },
-    { followDistance: 50, supportRadius: 50, alertRadius: 50, maxPursuitDistance: 50 },
-  ])('rejects invalid escort distances %o', (changes) => {
+  it.each([-1, 81, NaN, Infinity])(
+    'rejects invalid escort follow distance %s',
+    (followDistance) => {
+      expect(
+        validateInitialData(
+          withMovement({ ...escort, targetPoiId: 'fixturePatrol', followDistance }),
+        ),
+      ).toContainEqual({
+        path: 'POI_TEMPLATES.fixtureCaravan.movement.followDistance',
+        message: expect.any(String),
+      });
+    },
+  );
+  it.each([0, 80])('accepts escort follow distance %i at the boundary', (followDistance) => {
     expect(
-      validateInitialData(withMovement({ ...escort, targetPoiId: 'fixturePatrol', ...changes })),
-    ).toContainEqual({
-      path: 'POI_TEMPLATES.fixtureCaravan.movement',
-      message: expect.any(String),
-    });
+      validateInitialData(
+        withMovement({ ...escort, targetPoiId: 'fixturePatrol', followDistance }),
+      ),
+    ).toEqual([]);
   });
   it('requires a guard that can move', () => {
     const bundle = withMovement({ ...escort, targetPoiId: 'fixturePatrol' });

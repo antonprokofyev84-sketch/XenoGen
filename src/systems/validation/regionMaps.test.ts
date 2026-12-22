@@ -33,6 +33,22 @@ function bundleWithPoiPosition(poiId: string, regionPosition: RegionPoint | unde
 
 describe('Region map initial data', () => {
   it.each([
+    ['fixtureRegionWorkshop', 'workshop'],
+    ['fixtureCaravan', 'tradingPost'],
+  ])('rejects category %s / %s outside the static POI contract', (templateId, category) => {
+    const bundle = bundleWithMap();
+    const template = { ...bundle.poiTemplates[templateId] };
+    Object.assign(template, { category });
+    const issues = validateInitialData({
+      ...bundle,
+      poiTemplates: { ...bundle.poiTemplates, [templateId]: template },
+    });
+    expect(issues).toEqual([
+      { path: `POI_TEMPLATES.${templateId}.category`, message: expect.any(String) },
+    ]);
+  });
+
+  it.each([
     { type: 'smoke' },
     { type: 'fog', visibility: 'always' },
     { type: 'smoke', visibility: 'hidden' },
@@ -124,7 +140,7 @@ describe('Region map initial data', () => {
     expect(bundle.poisByCell['0-0']?.find((poi) => poi.id === 'fixtureHub')).toMatchObject({
       parentId: '0-0',
       regionPosition: { x: 1136, y: 1104 },
-      details: { discovery: 'revealed' },
+      details: { discoveryState: 'revealed' },
     });
   });
 

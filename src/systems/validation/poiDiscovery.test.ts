@@ -41,8 +41,8 @@ describe('POI discovery initial data', () => {
 
   it('validates the new regional fixtures and all three initial discovery states', () => {
     expect(() => assertValidInitialData(createInitialDataBundle())).not.toThrow();
-    for (const discovery of ['hidden', 'unknown', 'revealed'] as const) {
-      expect(validateInitialData(bundleWithDetails({ discovery }))).toEqual([]);
+    for (const discoveryState of ['hidden', 'unknown', 'revealed'] as const) {
+      expect(validateInitialData(bundleWithDetails({ discoveryState }))).toEqual([]);
     }
   });
 
@@ -52,32 +52,34 @@ describe('POI discovery initial data', () => {
     expect(
       createPoiNode(placement, createCellNode(INITIAL_CELLS[0]), template).details,
     ).toMatchObject({
-      discovery: 'hidden',
+      discoveryState: 'hidden',
       discoveryDifficulty: 50,
     });
     expect(
       createPoiNode(
-        { ...placement, details: { discovery: 'unknown', discoveryDifficulty: 0 } },
+        { ...placement, details: { discoveryState: 'unknown', discoveryDifficulty: 0 } },
         createCellNode(INITIAL_CELLS[0]),
         template,
       ).details,
-    ).toMatchObject({ discovery: 'unknown', discoveryDifficulty: 0 });
+    ).toMatchObject({ discoveryState: 'unknown', discoveryDifficulty: 0 });
     expect(
       createPoiNode(placement, createCellNode(INITIAL_CELLS[0]), undefined).details,
     ).toMatchObject({
-      discovery: 'hidden',
+      discoveryState: 'hidden',
       discoveryDifficulty: 0,
     });
   });
 
   it('reports an invalid state from external data at its placement path', () => {
-    const bundle = bundleWithDetails({ discovery: 'invalid' as InitialPoiDetails['discovery'] });
+    const bundle = bundleWithDetails({
+      discoveryState: 'invalid' as InitialPoiDetails['discoveryState'],
+    });
     const issues = validateInitialData(bundle);
     expect(issues).toContainEqual({
       path: expect.stringMatching(/fixture|POIS_BY_CELL/),
       message: expect.stringContaining('состояние обнаружения'),
     });
-    expect(issues.some((issue) => issue.path.endsWith('.details.discovery'))).toBe(true);
+    expect(issues.some((issue) => issue.path.endsWith('.details.discoveryState'))).toBe(true);
   });
 
   it.each([-1, NaN, Infinity, -Infinity])(

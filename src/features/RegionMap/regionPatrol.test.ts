@@ -9,6 +9,7 @@ import { prepareGroupMovement } from '@/systems/region/groupMovement';
 import { resolveGroupPresentation } from '@/systems/region/groupPresentation';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
+import { setFixtureRegionTime } from '@/systems/world/testRegionEntry';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 const state = () => useGameState.getState();
@@ -70,7 +71,6 @@ describe('Patrol world persistence', () => {
             lastKnownPosition: { x: 960, y: 560 },
             lastSeenAt: draft.world.currentTime,
             until: draft.world.currentTime + 600000,
-            minutesLeft: 2,
           };
           awareness.maneuver = {
             type: 'pursue',
@@ -95,13 +95,14 @@ describe('Patrol world persistence', () => {
       expect(pois.fixtureRegionWorkshop).toBeUndefined();
       expect(pois.fixturePatrol.group?.longTermGoal).toEqual({ type: 'wander' });
       expect(pois.fixturePatrol.group).not.toHaveProperty('movement');
-      expect(resolveGroupPresentation(patrol().details.discovery, patrol().group)?.activity).toBe(
-        pursuing ? 'Searching the area' : 'Roaming',
-      );
+      expect(
+        resolveGroupPresentation(patrol().details.discoveryState, patrol().group)?.activity,
+      ).toBe(pursuing ? 'Searching the area' : 'Roaming');
     },
   );
 
-  it('loses a daily-expired anchor before the closed map is rebuilt', () => {
+  it('loses its anchor at the midnight tick after the final minute of patrol', () => {
+    setFixtureRegionTime(new Date('2069-05-10T23:59:00').getTime());
     update((draft) => {
       const poi = draft.poiSlice.pois.fixturePatrol as NonCellPoiNode;
       // The fixture patrol has a mobile runtime from bootstrap.
@@ -112,7 +113,7 @@ describe('Patrol world persistence', () => {
       };
       (draft.poiSlice.pois.fixtureRegionWorkshop as NonCellPoiNode).details.lifetimeDaysLeft = 1;
     });
-    state().world.actions.changeTime(1440);
+    state().world.actions.changeTime(1);
     expect(state().poiSlice.pois.fixtureRegionWorkshop).toBeUndefined();
     expect(patrol().group?.longTermGoal).toEqual({ type: 'wander' });
     expect(createRegionSimulation(state()).pois.fixturePatrol.group?.longTermGoal).toEqual({
@@ -129,12 +130,12 @@ describe('Patrol world persistence', () => {
         radius: 0,
       };
     });
-    expect(resolveGroupPresentation(patrol().details.discovery, patrol().group)?.activity).toBe(
-      'Guarding a post',
-    );
+    expect(
+      resolveGroupPresentation(patrol().details.discoveryState, patrol().group)?.activity,
+    ).toBe('Guarding a post');
     update((draft) => {
-      (draft.poiSlice.pois.fixturePatrol as NonCellPoiNode).details.discovery = 'unknown';
+      (draft.poiSlice.pois.fixturePatrol as NonCellPoiNode).details.discoveryState = 'unknown';
     });
-    expect(resolveGroupPresentation(patrol().details.discovery, patrol().group)).toBeNull();
+    expect(resolveGroupPresentation(patrol().details.discoveryState, patrol().group)).toBeNull();
   });
 });

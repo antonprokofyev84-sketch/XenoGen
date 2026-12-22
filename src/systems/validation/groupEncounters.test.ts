@@ -9,6 +9,23 @@ describe('Group encounter initial data', () => {
   it('accepts all encounter Frames, Interceptors and Actions', () => {
     expect(validateInitialData(createInitialDataBundle())).toEqual([]);
   });
+  it('rejects a map attack and its follow-up inside a nested POI', () => {
+    const bundle = createInitialDataBundle();
+    const issues = validateInitialData({
+      ...bundle,
+      poiTemplates: {
+        ...bundle.poiTemplates,
+        fixtureOpenSite: {
+          ...bundle.poiTemplates.fixtureOpenSite,
+          actionIds: ['fixtureDogDen:fight'],
+        },
+      },
+    });
+    expect(issues.map(({ path }) => path)).toEqual([
+      'ACTION_DEFINITIONS.fixtureDogDen:fight',
+      'ACTION_DEFINITIONS.fixture:groupEndTestBattle',
+    ]);
+  });
   it.each([
     { type: 'groupAlerted', value: 1 },
     { type: 'groupIgnoringPlayer', value: 'yes' },
@@ -127,6 +144,7 @@ describe('Group encounter initial data', () => {
           name: 'Timer',
           description: 'Timer',
           stages: { initialStage: {} },
+          // @ts-expect-error Проверяем внешние данные с эффектом встречи в таймере.
           timeLimit: { days: 1, showInJournal: false, onExpire: [effect] },
         },
       },

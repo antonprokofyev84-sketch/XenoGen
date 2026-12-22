@@ -19,7 +19,7 @@ describe('Faction assistance in a synchronized region', () => {
   });
 
   it.each([
-    [10, 'ignore'],
+    [21, 'ignore'],
     [1, 'assist'],
   ] as const)('persists the decision for seed %i through a real world sync', (seed, decision) => {
     const sim = startingRegion();
@@ -28,7 +28,7 @@ describe('Faction assistance in a synchronized region', () => {
     // В начальной расстановке патруль — мобильная группа с разведкой.
     const group = patrol.group!;
     group.longTermGoal = { type: 'stationary' };
-    group.awareness.searchMinutesLeft = 0;
+    sim.currentTime += 4.9 * 60_000;
     sim.pois.fixtureCaravan.position = { x: 300, y: 300 };
     sim.pois.fixtureAggressiveGroup.position = { x: 300, y: 300 };
     startGroupBattles(
@@ -49,7 +49,6 @@ describe('Faction assistance in a synchronized region', () => {
     // После синхронизации свободный патруль сохранил собственную память и манёвр.
     const memory = reopened.pois.fixturePatrol.group!.awareness;
     expect(memory.maneuver.type).toBe(decision === 'assist' ? 'assist' : 'ordinary');
-    memory.searchMinutesLeft = 0;
     configureGameRng({ mode: 'seeded', seed: 1 });
     stepRegion(reopened, 0.1);
     expect(gameRng()).toBe(createSeededRng(1)());

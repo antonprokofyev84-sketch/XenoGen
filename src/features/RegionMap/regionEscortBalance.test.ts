@@ -71,7 +71,6 @@ function raid(assistance: number) {
     const group = poi.group!;
     group.longTermGoal = { type: 'stationary' };
     group.assistance = assistance;
-    group.awareness.searchMinutesLeft = 5;
     const run =
       groupWalkSpeed(group) * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * NPC_PACE_SPEED.run;
     poi.position = { x: x + REGION_POI_CONTACT_DISTANCE + (5 + index) * run, y };
@@ -94,7 +93,7 @@ function result({
   pois,
   activeBattles,
   groupBattles,
-  nextPoiSequence,
+  nextDynamicPoiSequence,
 }: RegionSimulation) {
   // Сроки боёв хранятся в целых мс. Дробные отрезки движения дают погрешность double.
   const snapshot = {
@@ -102,7 +101,7 @@ function result({
     pois,
     activeBattles,
     groupBattles,
-    nextPoiSequence,
+    nextDynamicPoiSequence,
   };
   return JSON.parse(
     JSON.stringify(snapshot, (_key, value: unknown) =>
@@ -176,7 +175,7 @@ function measure(initial: RegionSimulation, seed: number, fullDay: boolean) {
       helpAt = (sim.currentTime - start) / minute;
   }
   const survived = Boolean(sim.pois.fixtureCaravan);
-  const place = sim.nextPoiSequence > initial.nextPoiSequence;
+  const place = sim.nextDynamicPoiSequence > initial.nextDynamicPoiSequence;
   const size = participants(raid).length;
   if (!fullDay) return { survived, place, size, helpAt };
   advanceClosed(sim, 1440 - (sim.currentTime - start) / minute);

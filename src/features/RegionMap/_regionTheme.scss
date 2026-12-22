@@ -1,0 +1,78 @@
+// Палитра карты и HUD. В DevTools значения можно менять на .regionScene.
+.regionScene,
+body:has(.regionScene) .poiTooltip {
+  // Карта. Независимые цвета рамки, фона и плашки для каждого типа.
+  --marker-player: #f8eaca;
+  --marker-neutral: #f8eaca;
+  --marker-enemy: #ff6559;
+  --marker-ally: #8dd8ff;
+  --marker-ink: #131a1c;
+  --marker-enemy-ink: #301a1a;
+  --marker-ally-ink: #112631;
+  --marker-edge: #0b0f11;
+  --marker-shadow: #080f13bc;
+  --marker-label: #1e201e;
+  --marker-enemy-label: #341c16;
+  --marker-ally-label: #14292f;
+  --marker-text: #f8eaca;
+  --marker-stroke: 2.5px;
+  --marker-outline: 2.5px;
+  --marker-label-stroke: 1px;
+  --marker-label-gap: 8px;
+  --marker-size-group: 44px;
+  --marker-size-small: 44px;
+  --marker-size-medium: 48px;
+  --marker-size-large: 52px;
+  --marker-size-exit: 64px;
+  // Габарит ромба — диагональ квадрата со стороной в диаметр группы.
+  --marker-size-battle: calc(var(--marker-size-group) * sqrt(2));
+  // flex показывает названия раскрытых мест постоянно, none — при наведении и фокусе.
+  --marker-place-label: none;
+
+  --region-ground: #10150e;
+  --region-vignette: #07111468;
+  --region-haze: #06131958;
+  --region-radius: #f8f3c695;
+  --region-radius-glow: #ffe49a11;
+  --region-birds: #20231c;
+  --region-cloud-shadow: #20282040;
+  --region-route: var(--marker-player);
+  --region-shadow: #081010ad;
+  --region-ink: #07100f;
+
+  // HUD и всплывающие панели.
+  --hud-text: #f5f0df;
+  --hud-bright: #fff9e8;
+  --hud-muted: #bdc6c1;
+  --hud-accent: #ffd58b;
+  --hud-rule: #ba9a66;
+  --hud-divider: #53605c;
+  --hud-stock: #fff6e2;
+  --hud-clock: #fff3d8;
+  --hud-panel: #151d1e;
+  --hud-panel-light: #222b2b;
+  --hud-floor: linear-gradient(104deg, #202a2a, #121b1d 49%, #1d2626);
+  --hud-border: 2px;
+  --hud-button-edge: #8f9383;
+  --hud-button-ink: #f3efe0;
+  --hud-button-icon: #eddfbc;
+  --hud-button-shadow: #101a1a;
+  --hud-button: linear-gradient(145deg, #2c3736, #192323 76%);
+  --hud-button-active: linear-gradient(#ffda98, #dfac55);
+  --hud-button-active-edge: #fbe2a7;
+  --hud-button-active-ink: #241a0c;
+  --hud-button-stroke: 1.5px;
+  --hud-meter: #404847;
+  --hud-hp: #86ca91;
+  --hud-stamina: #e9bb60;
+  --hud-hurt: #ff7966;
+  --hud-tired: #ff995f;
+  --hud-warning: #391d16;
+  --hud-dock-height: 96px;
+
+  --poi-ink: var(--hud-text);
+  --poi-ink-muted: var(--hud-muted);
+  --poi-ink-active: var(--hud-accent);
+  --poi-edge: var(--hud-rule);
+  --poi-divider: var(--hud-divider);
+}

@@ -14,7 +14,7 @@ function patrol(reaction: GroupReaction | null) {
       id: 'patrol',
       templateId: 'fixturePatrol',
       parentId: '0-0',
-      details: { discovery: 'revealed' },
+      details: { discoveryState: 'revealed' },
     },
     createCellNode(INITIAL_CELLS[0]),
     POI_TEMPLATES.fixturePatrol,
@@ -26,7 +26,6 @@ function patrol(reaction: GroupReaction | null) {
       : {
           [PLAYER_REGION_ACTOR_ID]: {
             priorityScore: 0,
-            minutesLeft: 2,
             until: 1000,
             reaction,
             lastSeenAt: 0,
@@ -42,7 +41,7 @@ describe('Group medallion information', () => {
     const awareness = poi.group!.awareness;
     awareness.observations.caravan = awareness.observations[PLAYER_REGION_ACTOR_ID];
     delete awareness.observations[PLAYER_REGION_ACTOR_ID];
-    expect(resolveGroupPresentation(poi.details.discovery, poi.group)).toEqual({
+    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)).toEqual({
       state: 'ordinary',
       hint: 'Patrolling',
       activity: 'Patrolling',
@@ -55,7 +54,7 @@ describe('Group medallion information', () => {
     ['cowardly', 'cowardly', 'Frightened'],
   ] as const)('shows state %s for a revealed group', (reaction, state, hint) => {
     const poi = patrol(reaction);
-    expect(resolveGroupPresentation(poi.details.discovery, poi.group)).toEqual({
+    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)).toEqual({
       state,
       activity: 'Patrolling',
       hint: reaction ? hint + ' · Patrolling' : hint,
@@ -70,45 +69,50 @@ describe('Group medallion information', () => {
       task: 'moveToLastKnown',
       targetId: PLAYER_REGION_ACTOR_ID,
     };
-    expect(resolveGroupPresentation(poi.details.discovery, poi.group)?.hint).toBe(
+    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
       'Aggressive · Pursuing you',
     );
     awareness.maneuver.targetId = 'hiddenNpc';
-    expect(resolveGroupPresentation(poi.details.discovery, poi.group)?.hint).toBe(
+    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
       'Aggressive · In pursuit',
     );
     awareness.maneuver = { type: 'pursue', task: 'searchArea', targetId: 'hiddenNpc', until: 1000 };
-    expect(resolveGroupPresentation(poi.details.discovery, poi.group)?.hint).toBe(
+    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
       'Aggressive · Searching the area',
     );
     awareness.maneuver = { type: 'flee', task: 'evade' };
-    expect(resolveGroupPresentation(poi.details.discovery, poi.group)?.hint).toBe(
+    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
       'Aggressive · Fleeing',
     );
     awareness.maneuver = { type: 'flee', task: 'withdraw', until: 1000, waypoint: { x: 1, y: 2 } };
-    expect(resolveGroupPresentation(poi.details.discovery, poi.group)?.hint).toBe(
+    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
       'Aggressive · Withdrawing',
     );
   });
   it.each(['hidden', 'unknown'] as const)(
     'keeps %s group behavior and identity undisclosed for every reaction',
-    (discovery) => {
+    (discoveryState) => {
       for (const reaction of ['aggressive', 'neutral', 'cowardly'] as const) {
         const poi = patrol(reaction);
-        poi.details.discovery = discovery;
-        expect(resolveGroupPresentation(poi.details.discovery, poi.group)).toBeNull();
-        expect(resolveRegionPoiName(poi.templateId, poi.details.discovery)).toBe(
-          discovery === 'unknown' ? 'Unidentified party' : 'Unidentified location',
+        poi.details.discoveryState = discoveryState;
+        expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)).toBeNull();
+        expect(resolveRegionPoiName(poi.templateId, poi.details.discoveryState)).toBe(
+          discoveryState === 'unknown' ? 'Unidentified party' : 'Unidentified location',
         );
       }
     },
   );
   it('does not add group state to a static location', () => {
     const poi = createPoiNode(
-      { id: 'hub', templateId: 'fixtureHub', parentId: '0-0', details: { discovery: 'revealed' } },
+      {
+        id: 'hub',
+        templateId: 'fixtureHub',
+        parentId: '0-0',
+        details: { discoveryState: 'revealed' },
+      },
       createCellNode(INITIAL_CELLS[0]),
       POI_TEMPLATES.fixtureHub,
     );
-    expect(resolveGroupPresentation(poi.details.discovery, poi.group)).toBeNull();
+    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)).toBeNull();
   });
 });

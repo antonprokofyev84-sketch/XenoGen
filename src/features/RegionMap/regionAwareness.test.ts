@@ -43,8 +43,7 @@ function prepareNearbyPatrol() {
     poi.regionPosition = { ...draft.world.regions['0-0']!.partyPosition };
     // Сценарий изолирует обнаружение на заранее заданном прямом участке.
     poi.group!.longTermGoal = { type: 'wander', waypoint: { x: 1500, y: 832 } };
-    // InitialWorldFactory создал awareness патруля; первая проверка через короткий участок.
-    poi.group!.awareness.searchMinutesLeft = 0.1;
+    draft.world.currentTime += 4.9 * 60_000;
     // Bootstrap создал память этой мобильной группы.
     (draft.poiSlice.pois.fixtureCaravan as NonCellPoiNode).group!.longTermGoal = {
       type: 'wander',
@@ -91,14 +90,13 @@ describe('Awareness persistence and world transactions', () => {
     update((draft) => {
       placeStationaryGuards(draft);
       const poi = draft.poiSlice.pois.fixturePatrol as NonCellPoiNode;
-      poi.details.discovery = 'revealed';
+      poi.details.discoveryState = 'revealed';
       poi.regionPosition = { x: 20, y: 20 };
       // Bootstrap создаёт память патруля независимо от видимости.
       const awareness = poi.group!.awareness;
       awareness.observations[PLAYER_REGION_ACTOR_ID] = {
         priorityScore: 0,
         reaction: 'aggressive',
-        minutesLeft: 2,
         until: draft.world.currentTime + 3600000,
         lastSeenAt: draft.world.currentTime,
         lastKnownPosition: { ...poi.regionPosition },
@@ -134,7 +132,6 @@ describe('Awareness persistence and world transactions', () => {
       awareness.observations = {
         fixtureCowardlyGroup: {
           priorityScore: 0,
-          minutesLeft: 2,
           until: draft.world.currentTime + 60 * 60_000,
           lastSeenAt: draft.world.currentTime,
           lastKnownPosition: { x: 888, y: 832 },
@@ -142,7 +139,6 @@ describe('Awareness persistence and world transactions', () => {
         },
         fixtureCaravan: {
           priorityScore: 0,
-          minutesLeft: 2,
           until: draft.world.currentTime + 60 * 60_000,
           lastSeenAt: draft.world.currentTime,
           lastKnownPosition: { x: 500, y: 832 },
@@ -180,7 +176,7 @@ describe('Awareness persistence and world transactions', () => {
     expect(poi().group?.awareness.maneuver).toEqual({ type: 'ordinary' });
     expect(poi().group?.awareness.observations.fixtureCaravan.reaction).toBe('aggressive');
   });
-  it('commits several pair memories and keeps independent copies and timers through inventory and overview', () => {
+  it('commits several pair memories and keeps independent copies through inventory and overview', () => {
     update((draft) => {
       placeStationaryGuards(draft);
       // Оба наблюдаемых отряда попадают во внутренний круг за один поиск.
@@ -201,7 +197,9 @@ describe('Awareness persistence and world transactions', () => {
     expect(awareness?.observations[PLAYER_REGION_ACTOR_ID].reaction).toBe('aggressive');
     expect(awareness?.maneuver.type).toBe('pursue');
     expect(poi().group?.longTermGoal).not.toHaveProperty('waypoint');
-    expect(awareness?.searchMinutesLeft).toBeCloseTo(5);
+    expect(awareness?.observations[PLAYER_REGION_ACTOR_ID].lastSeenAt).toBe(
+      state().world.currentTime,
+    );
     const reopened = controller();
     const memory = reopened.getSimulation().pois.fixtureAggressiveGroup.group?.awareness;
     expect(memory).toEqual(awareness);
@@ -242,7 +240,6 @@ describe('Awareness persistence and world transactions', () => {
           id,
           {
             priorityScore: 0,
-            minutesLeft: 2,
             until: draft.world.currentTime + 60 * 60_000,
             lastSeenAt: draft.world.currentTime,
             lastKnownPosition: { x: 800, y: 800 },
@@ -287,9 +284,9 @@ describe('Awareness persistence and world transactions', () => {
       time + 6000 + 60 * 60_000,
     );
     const awareness = structuredClone(patrol().group?.awareness);
-    expect(resolveGroupPresentation(patrol().details.discovery, patrol().group)?.state).not.toBe(
-      'ordinary',
-    );
+    expect(
+      resolveGroupPresentation(patrol().details.discoveryState, patrol().group)?.state,
+    ).not.toBe('ordinary');
     state().ui.closeCharacterDetails();
     const next = controller();
     next.navigate('strategicMap');
@@ -330,7 +327,7 @@ describe('Awareness persistence and world transactions', () => {
     expect(state().world.currentTime).toBe(time + 60 * 60_000);
     expect(patrol().regionPosition).toEqual(position);
     expect(patrol().group?.awareness.observations[PLAYER_REGION_ACTOR_ID]).toBeUndefined();
-    expect(resolveGroupPresentation(patrol().details.discovery, patrol().group)?.state).toBe(
+    expect(resolveGroupPresentation(patrol().details.discoveryState, patrol().group)?.state).toBe(
       'ordinary',
     );
     expect(controller().hud.getState().paused).toBe(true);

@@ -41,17 +41,19 @@ describe('Shared location HUD and occupant presentation', () => {
   });
 
   it('shows the current region on first entry and hides other unvisited cells', () => {
-    expect(resolveLocationPresentation(state(), '0-0').levels).toBeDefined();
-    expect(resolveLocationPresentation(state(), '1-0').levels).toBeUndefined();
+    expect(resolveLocationPresentation(state(), '0-0').regionLevels).toBeDefined();
+    expect(resolveLocationPresentation(state(), '1-0').regionLevels).toBeUndefined();
     enterFixtureHub();
     expect(resolveLocationPresentation(state(), 'fixtureHub')).toMatchObject({
       title: 'The Red Boar',
       parentTitle: 'Plains (0, 0)',
       status: 'Open',
-      levels: { prosperity: 4, techLevel: 2, contamination: 0, threat: 1 },
+      regionLevels: { prosperity: 4, techLevel: 2, contamination: 0, threat: 1 },
     });
     // A child uses the root cell, not its parent's local prosperity modifier.
-    expect(resolveLocationPresentation(state(), 'fixtureOpenSite').levels?.prosperity).toBe(3);
+    expect(resolveLocationPresentation(state(), 'fixtureOpenSite').regionLevels?.prosperity).toBe(
+      3,
+    );
   });
 
   it('retains the occupants during an NPC conversation and an internal Frame', () => {

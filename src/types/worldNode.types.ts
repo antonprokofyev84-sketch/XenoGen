@@ -1,8 +1,16 @@
+import type { GroupAwareness } from '@/types/groupReaction.types';
+
 import type { CellTerrain } from './cellContent.types';
 import type { RemainingDays } from './common.types';
 import type { CellId, FactionId, PoiId, PoiTemplateId } from './ids.types';
 import type { PoiSchedule } from './poiContent.types';
-import type { RegionParameters } from './region.types';
+import type {
+  PoiDiscoveryState,
+  PoiInstanceData,
+  RegionGroupGoal,
+  RegionParameters,
+  RegionPoint,
+} from './region.types';
 
 /**
  * Runtime-узлы мира.
@@ -34,14 +42,12 @@ export interface CellDetails {
 
   visitedTimes: number;
   lastTimeVisited: number | null;
-  explorationLevel: number;
-  explorationDaysLeft: RemainingDays;
 }
 
 /** Нормализованные details POI: после инициализации обязательные поля всегда заданы. */
 export interface PoiDetails {
-  isDiscovered: boolean;
-  explorationThreshold: number;
+  discovery: PoiDiscoveryState;
+  discoveryDifficulty: number;
   lifetimeDaysLeft: RemainingDays;
 
   faction?: FactionId;
@@ -69,7 +75,17 @@ export interface CellNode {
   details: CellDetails;
 }
 
-export interface NonCellPoiNode {
+/** Создаётся целиком при размещении мобильного POI. */
+export interface RegionGroupRuntime {
+  /** Заполняется при связывании POI и сохраняется до ухода наёмников с карты. */
+  employerFactionId?: FactionId;
+  headcount: number;
+  stamina: number;
+  awareness: GroupAwareness;
+  longTermGoal: RegionGroupGoal;
+}
+
+export type NonCellPoiNode = PoiInstanceData<RegionGroupRuntime> & {
   id: PoiId;
 
   /** Непосредственный родитель: клетка либо другой POI. Никогда не `null`. */
@@ -83,16 +99,19 @@ export interface NonCellPoiNode {
 
   details: PoiDetails;
 
+  /** Текущая несжатая позиция прямого ребёнка клетки с региональной картой. */
+  regionPosition?: RegionPoint;
+
   /** Копируется из template, поэтому может быть изменено в runtime без мутации template. */
   schedule?: PoiSchedule;
 
   /**
    * Runtime-пометка завершённости. Помеченный узел не предлагается для новых
    * взаимодействий и не выполняет `onDayPass`; физическое удаление выполняется
-   * одним общим проходом в конце дня.
+   * общим sweep в конце дня либо при фиксации исхода регионального NPC-боя.
    */
   pendingRemoval?: true;
-}
+};
 
 export type WorldNode = CellNode | NonCellPoiNode;
 

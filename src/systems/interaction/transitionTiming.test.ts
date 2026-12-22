@@ -279,7 +279,13 @@ describe('Transition duration and mandatory continuation', () => {
         log: [],
       });
       read();
+      const midnight = getNextTimeOfDayStart(state().world.currentTime, 'late_night');
+      state().world.actions.restUntilMorning();
+      expect(state().world.regions['0-0']?.lastSimulatedTime).toBe(midnight);
+      expect(state().world.regions['1-0']?.lastSimulatedTime).toBe(midnight);
       state().world.actions.travelToPoi('1-0');
+      expect(state().world.regions['1-0']?.lastSimulatedTime).toBe(state().world.currentTime);
+      expect(state().world.regions['0-0']?.lastSimulatedTime).toBe(midnight);
       expect(state().world.regions['1-0']?.partyPosition).toEqual({ x: 400, y: 500 });
     } else {
       expect(state().interactionSlice.currentInteraction).toBeNull();
@@ -378,9 +384,28 @@ describe('Transition duration and mandatory continuation', () => {
     expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe('fixtureOpenSite');
   });
 
+  it('applies region effects in Action order using the current POI and inclusive thresholds', () => {
+    const effect = {
+      type: 'changeRegionParameter',
+      cellParam: 'contamination',
+      delta: 10,
+      max: 80,
+    } as const;
+    install({ label: 'Pollute the valley', result: { effects: [effect, effect] } });
+    act();
+    expect(state().poiSlice.pois['0-0']).toMatchObject({
+      details: { regionParameters: { contamination: 90 } },
+    });
+  });
+
   it('uses the configured seed across an Action, a day boundary, arrival and a combat roll', () => {
     state().world.actions.travelToPoi('fixtureOpenSite');
     read();
+    // Изолируем броски сцены и загрязнения от отправки стай и боёв NPC.
+    state().poiSlice.actions.markPoiForRemoval('fixtureDogDen');
+    for (const poi of Object.values(state().poiSlice.pois)) {
+      if (isNonCellNode(poi) && poi.group) state().poiSlice.actions.markPoiForRemoval(poi.id);
+    }
     const before = state();
     const morning = getNextTimeOfDayStart(before.world.currentTime, 'morning');
     const minutes = (morning - before.world.currentTime) / 60000;

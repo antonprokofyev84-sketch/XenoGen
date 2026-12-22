@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { PLAYER_SCOUT_INTERVAL_GAME_MINUTES, REGION_BATTLE_RULES } from '@/data/region.rules';
+import { REGION_BATTLE_RULES, SCOUT_INTERVAL_GAME_MINUTES } from '@/data/region.rules';
 import { populatedRegion, startingRegion } from '@/features/RegionMap/testPopulatedRegion';
 import { battlefieldChance } from '@/systems/region/battlefield';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
@@ -30,17 +30,17 @@ function party(headcount: number, fighterPower = 1): RegionPoi {
   return {
     templateId: 'fixtureAggressiveGroup',
     position: { ...center },
-    discovery: 'hidden',
+    discoveryState: 'hidden',
     discoveryDifficulty: 100,
     lifetimeDaysLeft: null,
-    group: createTestGroup({ headcount, fighterPower }),
+    ...createTestGroup({ headcount, fighterPower }),
   };
 }
 
-function encounter(seed: number, a: number, b: number, powerA = 1) {
+function encounter(seed: number, a: number, b: number, powerA = 1, start = 0) {
   configureGameRng({ mode: 'seeded', seed });
-  const snapshot = testRegionSnapshot({ a: party(a, powerA), b: party(b) }, size, 0);
-  startGroupBattles(snapshot.pois, snapshot.activeBattles, [battleContact('a', 'b')], 0);
+  const snapshot = testRegionSnapshot({ a: party(a, powerA), b: party(b) }, size, start);
+  startGroupBattles(snapshot.pois, snapshot.activeBattles, [battleContact('a', 'b')], start);
   return snapshot;
 }
 
@@ -112,20 +112,25 @@ it.each([
 
 // Только два отряда и прямая дорога без помех. Шаг делится на разведку, залп и прибытие.
 function approach(initial: RegionSimulation, seed: number, a: number, b: number, distance: number) {
+  // Сдвигаем начало боя, чтобы до плановой разведки оставалось от одной до пяти минут.
+  const start = (SCOUT_INTERVAL_GAME_MINUTES - (seed % SCOUT_INTERVAL_GAME_MINUTES)) * 60_000;
   const sim: RegionSimulation = {
     ...initial,
-    ...encounter(seed, a, b),
+    ...encounter(seed, a, b, 1, start),
     groupBattles: [],
     partyPosition: { x: center.x - distance, y: center.y },
     movementTarget: { type: 'point', position: center },
-    scout: { ...initial.scout, minutesLeft: 1 + ((seed - 1) % PLAYER_SCOUT_INTERVAL_GAME_MINUTES) },
   };
   let detected = false;
   while (sim.movementTarget) {
-    stepRegion(sim, PLAYER_SCOUT_INTERVAL_GAME_MINUTES);
-    if (sim.activeBattles.some((battle) => battle.discovery !== 'hidden')) detected = true;
+    stepRegion(sim, SCOUT_INTERVAL_GAME_MINUTES);
+    if (sim.activeBattles.some((battle) => battle.discoveryState !== 'hidden')) detected = true;
   }
-  return { detected, inTime: sim.activeBattles.length > 0, minutes: sim.currentTime / 60000 };
+  return {
+    detected,
+    inTime: sim.activeBattles.length > 0,
+    minutes: (sim.currentTime - start) / 60000,
+  };
 }
 
 it('measures how often the party sees the diamond and reaches the smoke before the final volley', () => {

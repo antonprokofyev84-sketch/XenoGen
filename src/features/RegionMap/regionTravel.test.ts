@@ -98,7 +98,7 @@ describe('Regional travel state and transactions', () => {
     });
     const sim = createRegionSimulation(state());
     sim.partyPosition = { ...sim.pois.fixtureCaravan.position };
-    sim.pois.fixtureCaravan.discovery = 'revealed';
+    sim.pois.fixtureCaravan.discoveryState = 'revealed';
     const controller = new RegionController(sim, synchronizeRegion);
     controller.setTravelMode('stealth');
     controller.moveToPoi('fixtureCaravan');
@@ -115,7 +115,7 @@ describe('Regional travel state and transactions', () => {
     expect(reopened.pois.fixtureCaravan.group?.stamina).toBeCloseTo(60);
     expect(state().characters.byId.protagonist.stamina).toBe(stamina);
   });
-  it('switches stealth at zero stamina without resetting the route or scout timer', () => {
+  it('switches stealth at zero stamina without resetting the route or clock', () => {
     update((draft) => {
       draft.characters.byId.protagonist.stamina = 0;
     });
@@ -126,10 +126,10 @@ describe('Regional travel state and transactions', () => {
     const target = sim.movementTarget;
     controller.setTravelMode('stealth');
     expect(controller.hud.getState()).toMatchObject({ travelMode: 'stealth', target });
-    expect(sim.scout.minutesLeft).toBeCloseTo(4);
+    expect(sim.currentTime).toBe(state().world.currentTime + 60_000);
     expect(createRegionActors({}, sim).$player.discoveryDifficulty).toBe(37.5);
     controller.advance(0.4);
-    expect(sim.scout.minutesLeft).toBeCloseTo(3);
+    expect(sim.currentTime).toBe(state().world.currentTime + 120_000);
     controller.setTravelMode('normal');
     expect(createRegionActors({}, sim).$player.discoveryDifficulty).toBe(25);
     controller.setTravelMode('stealth');

@@ -10,7 +10,7 @@ import {
 import { resolveReactionChance } from '@/systems/region/groupReaction';
 import type { ResolvedRegionLevels } from '@/types/region.types';
 
-const levels = (threat: number, techLevel: number): ResolvedRegionLevels => ({
+const regionLevels = (threat: number, techLevel: number): ResolvedRegionLevels => ({
   threat,
   techLevel,
   prosperity: 3,
@@ -19,7 +19,10 @@ const levels = (threat: number, techLevel: number): ResolvedRegionLevels => ({
 describe('Group characteristics', () => {
   it('keeps mathematically equal powers equal across different headcounts', () => {
     const power = (headcount: number, threat: number, tech: number) =>
-      groupPower({ headcount, ...resolveGroupCharacteristics('caravan', levels(threat, tech)) });
+      groupPower({
+        headcount,
+        ...resolveGroupCharacteristics('caravan', regionLevels(threat, tech)),
+      });
     expect(power(3, 0, 5)).toBe(power(3, 1, 4));
     for (let sum = 0; sum <= 9; sum++) expect(power(12, 0, sum)).toBe(power(3, 9, sum));
   });
@@ -29,7 +32,7 @@ describe('Group characteristics', () => {
     [0, 9, 4],
     [9, 9, 16],
   ])('computes power for threat=%i, tech=%i', (threat, tech, perFighter) => {
-    const stats = resolveGroupCharacteristics('caravan', levels(threat, tech));
+    const stats = resolveGroupCharacteristics('caravan', regionLevels(threat, tech));
     expect(stats.fighterPower).toBe(perFighter);
     for (const headcount of [1, 3, 10])
       expect(groupPower({ ...stats, headcount })).toBe(headcount * perFighter);
@@ -53,7 +56,7 @@ describe('Group characteristics', () => {
         [0, 9, 0.5],
         [9, 9, 1],
       ]) {
-        const stats = resolveGroupCharacteristics(archetypeId, levels(threat, tech));
+        const stats = resolveGroupCharacteristics(archetypeId, regionLevels(threat, tech));
         for (const name of ['scouting', 'stealth', 'maxStamina'] as const) {
           const range = profile[name];
           const expected = range.min + (range.max - range.min) * t;

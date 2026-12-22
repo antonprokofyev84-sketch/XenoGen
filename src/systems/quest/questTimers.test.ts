@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { QUEST_DEFINITIONS } from '@/data/initial/quests';
 import { useGameState } from '@/state/useGameState';
-import type { Effect, SetQuestStageEffect } from '@/types/gameEffect.types';
+import type { QuestTimerEffect, SetQuestStageEffect } from '@/types/gameEffect.types';
 import type { QuestDefinition, QuestTimeLimit } from '@/types/questContent.types';
 
 import { EXPIRED_TIMER_JOURNAL_ENTRY } from './questTimers';
@@ -16,7 +16,7 @@ const setStage = (stageId: string): SetQuestStageEffect => ({
   questId,
   stageId,
 });
-const oneDay = (...onExpire: Effect[]): QuestTimeLimit => ({
+const oneDay = (...onExpire: QuestTimerEffect[]): QuestTimeLimit => ({
   days: 1,
   showInJournal: true,
   onExpire,

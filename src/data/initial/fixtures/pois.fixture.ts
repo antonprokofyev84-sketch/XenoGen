@@ -1,5 +1,7 @@
 import type { InitialPoisByCell } from '@/types/poiContent.types';
 
+import { LANDMARK_PLACEMENTS } from './regionLandmarks.fixture';
+
 /**
  * Технические фикстуры размещения POI.
  *
@@ -13,8 +15,9 @@ export const FIXTURE_POIS_BY_CELL: InitialPoisByCell = {
       id: 'fixtureHub',
       templateId: 'fixtureHub',
       parentId: '0-0',
+      regionPosition: { x: 1136, y: 1104 },
       details: {
-        isDiscovered: true,
+        discoveryState: 'revealed',
       },
     },
 
@@ -23,8 +26,59 @@ export const FIXTURE_POIS_BY_CELL: InitialPoisByCell = {
       templateId: 'fixtureOpenSite',
       parentId: 'fixtureHub',
       details: {
-        isDiscovered: true,
+        discoveryState: 'revealed',
       },
+    },
+
+    {
+      id: 'fixtureRegionCache',
+      templateId: 'fixtureRegionCache',
+      parentId: '0-0',
+      regionPosition: { x: 400, y: 832 },
+      details: {},
+    },
+    {
+      id: 'fixtureCaravan',
+      templateId: 'fixtureCaravan',
+      parentId: '0-0',
+      regionPosition: { x: 960, y: 560 },
+      details: { discoveryState: 'unknown' },
+    },
+    {
+      id: 'fixturePatrol',
+      templateId: 'fixturePatrol',
+      parentId: '0-0',
+      // Начальное совпадение с hub проверяет выбор группы поверх места на стартовой паузе.
+      regionPosition: { x: 1136, y: 1104 },
+      details: { discoveryState: 'revealed' },
+    },
+    {
+      id: 'fixtureRegionWorkshop',
+      templateId: 'fixtureRegionWorkshop',
+      parentId: '0-0',
+      regionPosition: { x: 320, y: 656 },
+      details: { discoveryState: 'unknown' },
+    },
+    {
+      id: 'fixtureAggressiveGroup',
+      templateId: 'fixtureAggressiveGroup',
+      parentId: '0-0',
+      regionPosition: { x: 488, y: 832 },
+      details: { discoveryState: 'revealed' },
+    },
+    {
+      id: 'fixtureCowardlyGroup',
+      templateId: 'fixtureCowardlyGroup',
+      parentId: '0-0',
+      regionPosition: { x: 888, y: 832 },
+      details: { discoveryState: 'revealed' },
+    },
+    {
+      id: 'fixtureStealthGroup',
+      templateId: 'fixtureStealthGroup',
+      parentId: '0-0',
+      regionPosition: { x: 1200, y: 280 },
+      details: { discoveryState: 'unknown' },
     },
 
     {
@@ -32,12 +86,12 @@ export const FIXTURE_POIS_BY_CELL: InitialPoisByCell = {
       templateId: 'fixtureClosedSite',
       parentId: 'fixtureHub',
       details: {
-        isDiscovered: true,
+        discoveryState: 'revealed',
       },
     },
 
     {
-      // isDiscovered отсутствует → false: открывается через explorationLevel.
+      // Вложенное помещение остаётся hidden: региональная разведка его не проверяет.
       id: 'fixtureHiddenSite',
       templateId: 'fixtureHiddenSite',
       parentId: 'fixtureHub',
@@ -49,7 +103,7 @@ export const FIXTURE_POIS_BY_CELL: InitialPoisByCell = {
       templateId: 'fixtureTempSite',
       parentId: 'fixtureHub',
       details: {
-        isDiscovered: true,
+        discoveryState: 'revealed',
         lifetimeDaysLeft: 2,
       },
     },
@@ -59,10 +113,12 @@ export const FIXTURE_POIS_BY_CELL: InitialPoisByCell = {
       templateId: 'fixtureBlockedSite',
       parentId: 'fixtureHub',
       details: {
-        isDiscovered: true,
+        discoveryState: 'revealed',
         isEntryDisabled: true,
       },
     },
+
+    ...LANDMARK_PLACEMENTS,
   ],
 
   '1-0': [
@@ -71,7 +127,7 @@ export const FIXTURE_POIS_BY_CELL: InitialPoisByCell = {
       templateId: 'fixtureDecaySite',
       parentId: '1-0',
       details: {
-        isDiscovered: true,
+        discoveryState: 'revealed',
       },
     },
   ],

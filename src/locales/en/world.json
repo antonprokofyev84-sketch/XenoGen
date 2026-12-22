@@ -6,10 +6,12 @@
     "regionParameters": "Region parameters",
     "unknown": "Unknown",
     "day": "Day {{day}}",
+    "partyStatus": "Party health and stamina",
     "expeditionPoints": "Expedition points",
     "expeditionUnavailable": "Expedition points are not implemented yet",
     "systemMenu": "System menu",
     "inventory": "Inventory",
+    "journal": "Journal",
     "map": "Map",
     "party": "Party",
     "settings": "Settings",
@@ -43,30 +45,7 @@
   },
   "mapUi": {
     "pointsOfInterest": "Points of interest",
-    "emptyPois": "No points of interest discovered.",
-    "regionCommands": "Region commands",
-    "returnToLocation": "Return to location",
-    "restHour": "Rest (1 hour)",
-    "restMorning": "Rest until morning",
-    "fatigued": "Party is fatigued!"
-  },
-  "strategicMap": {
-    "sectorInfo": "Sector Info",
-    "selectSector": "Select a sector on the map to see details.",
-    "travelTo": "Travel to",
-    "scout": "Scout",
-    "moveHere": "Move Here",
-    "scoutSector": "Scout Sector",
-    "statusUnexplored": "Unexplored",
-    "statusPermanent": "Explored (Permanent)",
-    "statusActive": "Scouted ({{days}} days)",
-    "statusOutdated": "Scout Data Outdated",
-    "scoutScoreLabel": "Scout Score"
-  },
-  "travelModes": {
-    "normal": "Normal",
-    "fast": "Fast",
-    "stealth": "Stealth"
+    "emptyPois": "No points of interest discovered."
   },
   "mapCellTypes": {
     "forest": "Forest",

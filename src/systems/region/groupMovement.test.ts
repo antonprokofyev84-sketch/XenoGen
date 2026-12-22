@@ -27,21 +27,23 @@ function group(
 ): RegionPoi {
   const movement =
     'movement' in overrides ? overrides.movement : { speed: 24, behavior: 'wander' as const };
-  return {
+  const poi = {
     position: overrides.position ?? { x: 800, y: 800 },
-    discovery: overrides.discovery ?? 'revealed',
+    discoveryState: overrides.discoveryState ?? 'revealed',
     templateId: 'fixtureAggressiveGroup',
     lifetimeDaysLeft: null,
     discoveryDifficulty: overrides.discoveryDifficulty ?? 100,
-    group: movement
-      ? createTestGroup({
-          baseWalkSpeed: movement.speed,
-          longTermGoal:
-            movement.behavior === 'wander'
-              ? { type: 'wander', waypoint: overrides.waypoint }
-              : createGroupGoal(movement),
-        })
-      : undefined,
+  } satisfies RegionPoi;
+  if (!movement) return poi;
+  return {
+    ...poi,
+    ...createTestGroup({
+      baseWalkSpeed: movement.speed,
+      longTermGoal:
+        movement.behavior === 'wander'
+          ? { type: 'wander', waypoint: overrides.waypoint }
+          : createGroupGoal(movement),
+    }),
   };
 }
 function simulation(pois: RegionSimulation['pois'] = { caravan: group() }): RegionSimulation {
@@ -50,14 +52,14 @@ function simulation(pois: RegionSimulation['pois'] = { caravan: group() }): Regi
     partyBaseSpeed: PLAYER_REGION_SPEED,
     activeBattles: [],
     cellId: '0-0',
-    nextPoiSequence: 1,
+    nextDynamicPoiSequence: 1,
     groupBattles: [],
     playerProfile: { faction: 'player', power: 1, prosperity: 0 },
     size: { width: 1600, height: 1600 },
     currentTime: new Date('2069-05-10T08:00:00').getTime(),
     partyPosition: { x: 100, y: 100 },
     movementTarget: null,
-    scout: { strength: 50, innerRadius: 180, radius: 240, minutesLeft: 5 },
+    scout: { strength: 50, innerRadius: 180, outerRadius: 240 },
     members: [],
     camp: null,
     pois,
@@ -68,7 +70,7 @@ afterEach(() => configureGameRng({ mode: 'random' }));
 describe('Mobile POI movement and contact', () => {
   it('moves hidden groups and preserves their next waypoint across snapshots', () => {
     const initial = simulation({
-      caravan: group({ discovery: 'hidden', waypoint: { x: 1200, y: 800 } }),
+      caravan: group({ discoveryState: 'hidden', waypoint: { x: 1200, y: 800 } }),
     });
     const synchronize = vi.fn((value: RegionSimulation) => ({
       simulation: structuredClone(value),
@@ -78,7 +80,7 @@ describe('Mobile POI movement and contact', () => {
     instance.advance(1);
     instance.navigate('strategicMap');
     expect(instance.getSimulation().pois.caravan.position.x).toBeCloseTo(823.04);
-    expect(instance.getSimulation().pois.caravan.discovery).toBe('hidden');
+    expect(instance.getSimulation().pois.caravan.discoveryState).toBe('hidden');
     expect(groupDestination(instance.getSimulation().pois.caravan)).toEqual({ x: 1200, y: 800 });
     const reopened = new RegionController(structuredClone(instance.getSimulation()), synchronize);
     reopened.advance(100);
@@ -120,7 +122,7 @@ describe('Mobile POI movement and contact', () => {
         position: { x: 300, y: 100 },
         movement: { speed: 1000, behavior: 'wander' },
         waypoint: { x: 0, y: 100 },
-        discovery: 'unknown',
+        discoveryState: 'unknown',
       }),
       other: group({ waypoint: { x: 1600, y: 800 } }),
     });
@@ -130,12 +132,15 @@ describe('Mobile POI movement and contact', () => {
       (200 - REGION_POI_CONTACT_DISTANCE) /
       (1000 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE + PLAYER_REGION_SPEED);
     expect(result.minutes).toBeCloseTo(elapsed);
-    expect(result.event).toEqual({ type: 'arrived', target: { type: 'poi', poiId: 'caravan' } });
+    expect(result.pauseReason).toEqual({
+      type: 'arrived',
+      target: { type: 'poi', poiId: 'caravan' },
+    });
     expect(regionDistance(snapshot.partyPosition, snapshot.pois.caravan.position)).toBeCloseTo(
       REGION_POI_CONTACT_DISTANCE,
     );
     expect(snapshot.pois.other.position.x).toBeCloseTo(800 + elapsed * caravanSpeed);
-    expect(snapshot.pois.caravan.discovery).toBe('revealed');
+    expect(snapshot.pois.caravan.discoveryState).toBe('revealed');
     expect(snapshot.movementTarget).toBeNull();
   });
 
@@ -144,12 +149,12 @@ describe('Mobile POI movement and contact', () => {
       caravan: group({
         position: { x: 150, y: 100 },
         waypoint: { x: 0, y: 100 },
-        discovery: 'unknown',
+        discoveryState: 'unknown',
       }),
     });
     snapshot.movementTarget = { type: 'point', position: { x: 900, y: 100 } };
-    expect(stepRegion(snapshot, 1).event).toBeNull();
-    expect(snapshot.pois.caravan.discovery).toBe('unknown');
+    expect(stepRegion(snapshot, 1).pauseReason).toBeNull();
+    expect(snapshot.pois.caravan.discoveryState).toBe('unknown');
   });
 
   it('follows the moving POI beyond the scout radius until reaching its actual position', () => {
@@ -157,7 +162,7 @@ describe('Mobile POI movement and contact', () => {
       caravan: group({
         position: { x: 400, y: 100 },
         waypoint: { x: 1500, y: 100 },
-        discovery: 'unknown',
+        discoveryState: 'unknown',
       }),
     });
     const instance = new RegionController(snapshot, (value) => ({
@@ -263,18 +268,18 @@ describe('Group discovery auto pause', () => {
     const snapshot = simulation({
       caravan: group({
         position: { x: 100, y: 100 },
-        discovery: 'hidden',
+        discoveryState: 'hidden',
         discoveryDifficulty: 50,
         movement: { speed: 0, behavior: 'stationary' },
       }),
     });
-    snapshot.scout.minutesLeft = 0.001;
+    snapshot.currentTime -= 60;
     const instance = new RegionController(snapshot, (value) => ({
       simulation: structuredClone(value),
     }));
     instance.moveToPoint({ x: 900, y: 100 });
     instance.advance(1);
-    expect(instance.getSimulation().pois.caravan.discovery).toBe('unknown');
+    expect(instance.getSimulation().pois.caravan.discoveryState).toBe('unknown');
     expect(instance.hud.getState()).toMatchObject({
       paused: true,
       target: { type: 'point', position: { x: 900, y: 100 } },
@@ -292,24 +297,24 @@ describe('Group discovery auto pause', () => {
     ['unknown', false, true, 'groupDiscovered'],
   ] as const)(
     'handles %s with independent detection=%s identification=%s flags',
-    (discovery, firstDetection, identification, event) => {
+    (discoveryState, firstDetection, identification, pauseReason) => {
       const snapshot = simulation({
         caravan: group({
           position: { x: 100, y: 100 },
-          discovery,
+          discoveryState,
           discoveryDifficulty: 0,
           movement: { speed: 0, behavior: 'stationary' },
         }),
       });
-      snapshot.scout.minutesLeft = 0.1;
+      snapshot.currentTime -= 6000;
       snapshot.movementTarget = { type: 'point', position: { x: 900, y: 100 } };
       const result = stepRegion(snapshot, 1, { autoPause: { firstDetection, identification } });
-      expect(result.event?.type).toBe(event);
-      expect(snapshot.pois.caravan.discovery).toBe('revealed');
+      expect(result.pauseReason?.type).toBe(pauseReason);
+      expect(snapshot.pois.caravan.discoveryState).toBe('revealed');
       expect(snapshot.movementTarget).not.toBeNull();
       expect(
         stepRegion(snapshot, 0.1, { autoPause: { firstDetection: true, identification: true } })
-          .event,
+          .pauseReason,
       ).toBeNull();
     },
   );
@@ -340,7 +345,6 @@ describe('Movement while the region is closed', () => {
       ).toBeLessThan(1e-7);
     }
     expect(closed.partyPosition).toEqual({ x: 100, y: 100 });
-    expect(closed.scout.minutesLeft).toBe(5);
     expect(gameRng()).toBe(next);
   });
 

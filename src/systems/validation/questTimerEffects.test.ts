@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { createInitialDataBundle } from '@/data/initial/bundle';
-import type { Effect } from '@/types/gameEffect.types';
+import type { Effect, QuestTimerEffect } from '@/types/gameEffect.types';
 import { CURRENT_POI_TARGET } from '@/types/gameEffect.types';
 
 import { validateInitialData } from './validateInitialData';
 
 function validateTimers(onExpire: Effect[]) {
   const bundle = createInitialDataBundle();
-  const timeLimit = { days: 1, showInJournal: false, onExpire };
+  // Внешние данные могут содержать эффекты, требующие контекста сцены.
+  const timeLimit = { days: 1, showInJournal: false, onExpire: onExpire as QuestTimerEffect[] };
   return validateInitialData({
     ...bundle,
     quests: {

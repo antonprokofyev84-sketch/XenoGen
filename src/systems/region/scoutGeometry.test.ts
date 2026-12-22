@@ -14,10 +14,15 @@ afterEach(() => {
   configureGameRng({ mode: 'random' });
 });
 describe('Shared detection geometry', () => {
-  it.each([0, 50, 340])(
-    'handles both boundaries and their neighbors with strength %i',
-    (strength) => {
+  it.each([
+    [0, 130, 130],
+    [50, 180, 205],
+    [340, 470, 640],
+  ])(
+    'derives both radii and handles their boundaries with strength %i',
+    (strength, innerRadius, outerRadius) => {
       const profile = scoutProfile(strength);
+      expect(profile).toEqual({ strength, innerRadius, outerRadius });
       const source = vi.spyOn(Math, 'random').mockReturnValue(0);
       configureGameRng({ mode: 'random' });
       expect(detectionRange(profile, 0)).toEqual({ min: strength, max: strength });
@@ -26,15 +31,15 @@ describe('Shared detection geometry', () => {
         max: strength,
       });
       expect(detectionRange(profile, profile.innerRadius - 0.001).max).toBe(strength);
-      expect(detectionRange(profile, profile.radius)).toEqual({ min: 0, max: 0 });
+      expect(detectionRange(profile, profile.outerRadius)).toEqual({ min: 0, max: 0 });
       const before = source.mock.calls.length;
-      expect(rollDetection(profile, profile.radius + 0.001)).toBeUndefined();
+      expect(rollDetection(profile, profile.outerRadius + 0.001)).toBeUndefined();
       expect(source).toHaveBeenCalledTimes(before);
-      expect(rollDetection(profile, profile.radius)).toBe(0);
+      expect(rollDetection(profile, profile.outerRadius)).toBe(0);
       expect(resolveScoutDiscovery('hidden', 0, 0)).toBe('revealed');
       if (strength > 0) {
         expect(detectionRange(profile, profile.innerRadius + 0.001).max).toBe(strength - 1);
-        expect(detectionRange(profile, profile.radius - 0.001)).toEqual({ min: 0, max: 0 });
+        expect(detectionRange(profile, profile.outerRadius - 0.001)).toEqual({ min: 0, max: 0 });
       }
     },
   );
@@ -59,7 +64,7 @@ describe('Shared detection geometry', () => {
           configureGameRng({ mode: 'seeded', seed });
           for (const minute of [5, 10, 15]) {
             const distance = Math.hypot(-300 + PLAYER_REGION_SPEED * minute, offset);
-            if (distance > profile.radius) continue;
+            if (distance > profile.outerRadius) continue;
             const roll =
               plateau === 'constant'
                 ? randomInt(0, detectionRange(profile, distance).max)

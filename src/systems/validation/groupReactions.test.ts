@@ -37,6 +37,26 @@ function profileIssues(value: ReactionProfileDefinition) {
   }).filter((issue) => issue.path.startsWith('REACTION_PROFILES.test'));
 }
 
+function withPopulatedHub(maxHeadcount: number, nightlyRecovery?: number, minGarrison?: number) {
+  const bundle = createInitialDataBundle();
+  const fixtureHub = {
+    ...bundle.poiTemplates.fixtureHub,
+    population: { headcount: 3, maxHeadcount, nightlyRecovery, minGarrison },
+  };
+  return { ...bundle, poiTemplates: { ...bundle.poiTemplates, fixtureHub } };
+}
+
+function withGroupBase(id: string, basePoiId: string) {
+  const bundle = withPopulatedHub(5, 0, 0);
+  return {
+    ...bundle,
+    poisByCell: {
+      ...bundle.poisByCell,
+      '0-0': bundle.poisByCell['0-0']?.map((poi) => (poi.id === id ? { ...poi, basePoiId } : poi)),
+    },
+  };
+}
+
 describe('Reaction initial data', () => {
   it.each([-1, 100.1, NaN, Infinity, -Infinity])(
     'rejects assistance %s in both sources',
@@ -96,15 +116,63 @@ describe('Reaction initial data', () => {
           poiTemplates: {
             ...bundle.poiTemplates,
             // @ts-expect-error Проверяем невалидные внешние данные.
-            fixtureCaravan: { ...bundle.poiTemplates.fixtureCaravan, headcount },
+            fixtureCaravan: { ...bundle.poiTemplates.fixtureCaravan, population: { headcount } },
           },
         }),
       ).toContainEqual({
-        path: 'POI_TEMPLATES.fixtureCaravan.headcount',
+        path: 'POI_TEMPLATES.fixtureCaravan.population.headcount',
         message: expect.any(String),
       });
     },
   );
+  it('requires population on mobile templates', () => {
+    const bundle = createInitialDataBundle();
+    const fixtureCaravan = { ...bundle.poiTemplates.fixtureCaravan, population: undefined };
+    const issues = validateInitialData({
+      ...bundle,
+      // @ts-expect-error Проверяем внешние данные без обязательного блока.
+      poiTemplates: { ...bundle.poiTemplates, fixtureCaravan },
+    });
+    expect(issues).toContainEqual({
+      path: 'POI_TEMPLATES.fixtureCaravan.population',
+      message: expect.any(String),
+    });
+  });
+  it.each([0, -1, 2, 3.5, NaN, Infinity])(
+    'rejects invalid population threshold %s on a static POI',
+    (maxHeadcount) => {
+      expect(validateInitialData(withPopulatedHub(maxHeadcount))).toContainEqual({
+        path: 'POI_TEMPLATES.fixtureHub.population.maxHeadcount',
+        message: expect.any(String),
+      });
+    },
+  );
+  it.each([3, 5])('accepts a populated static site with a threshold of %s', (maxHeadcount) => {
+    assertValidInitialData(withPopulatedHub(maxHeadcount));
+  });
+  it.each([-1, 0.5, NaN, Infinity])('rejects invalid recovery and garrison %s', (value) => {
+    const issues = validateInitialData(withPopulatedHub(5, value, value));
+    for (const field of ['nightlyRecovery', 'minGarrison'])
+      expect(issues).toContainEqual({
+        path: `POI_TEMPLATES.fixtureHub.population.${field}`,
+        message: expect.any(String),
+      });
+  });
+  it('accepts a placed group with a populated base and zero recovery and reserve', () => {
+    assertValidInitialData(withGroupBase('fixturePatrol', 'fixtureHub'));
+  });
+  it.each([
+    ['fixtureHub', 'fixtureHub'],
+    ['fixturePatrol', 'unknown'],
+    ['fixturePatrol', 'fixtureAggressiveGroup'],
+    ['fixturePatrol', 'fixtureRegionCache'],
+    ['fixturePatrol', 'fixtureOpenSite'],
+  ])('rejects invalid base link from %s to %s', (id, basePoiId) => {
+    expect(validateInitialData(withGroupBase(id, basePoiId))).toContainEqual({
+      path: `INITIAL_POIS_BY_CELL.0-0.${id}.basePoiId`,
+      message: expect.any(String),
+    });
+  });
   it('requires a faction even for mobile targets without their own detection', () => {
     const bundle = createInitialDataBundle();
     expect(
@@ -191,7 +259,7 @@ describe('Reaction initial data', () => {
       poiTemplates: {
         ...bundle.poiTemplates,
         // @ts-expect-error Проверяем невалидные внешние данные.
-        fixtureHub: { ...bundle.poiTemplates.fixtureHub, headcount: 1 },
+        fixtureHub: { ...bundle.poiTemplates.fixtureHub, archetypeId: 'caravan' },
       },
     });
     for (const path of [
@@ -331,24 +399,6 @@ describe('Reaction initial data', () => {
     });
     expect(issues).toEqual([]);
   });
-  it.each([-0.01, 1.01, NaN, Infinity])(
-    'rejects invalid nightly reinforcement chance %s',
-    (nightlyReinforcementChance) => {
-      const bundle = createInitialDataBundle();
-      expect(
-        validateInitialData({
-          ...bundle,
-          factions: {
-            ...bundle.factions,
-            raiders: { ...bundle.factions.raiders, nightlyReinforcementChance },
-          },
-        }),
-      ).toContainEqual({
-        path: 'FACTION_DEFINITIONS.raiders.nightlyReinforcementChance',
-        message: expect.any(String),
-      });
-    },
-  );
   it.each([-101, 101, NaN, Infinity])(
     'rejects invalid initial reputation %s',
     (initialReputation) => {
