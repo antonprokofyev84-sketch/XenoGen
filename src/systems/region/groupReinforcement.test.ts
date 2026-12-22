@@ -11,12 +11,12 @@ import type { InitialPoi, PoiPopulationDefinition, PoiTemplateMap } from '@/type
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 import { isNonCellNode } from '@/types/worldNode.types';
 
-function group(id: string, basePoiId?: string, templateId = 'pack'): InitialPoi {
+function group(id: string, shelterId?: string, templateId = 'pack'): InitialPoi {
   return {
     id,
     templateId,
     parentId: '0-0',
-    basePoiId,
+    shelterId,
     regionPosition: { x: 1400, y: 1200 },
     details: { discoveryState: 'hidden' },
   };
@@ -159,7 +159,7 @@ describe('Nightly POI population', () => {
     nextDay();
     expect(counts('den', 'a')).toEqual([0, 3]);
     expect(nodes.den).toMatchObject({ pendingRemoval: true });
-    expect((nodes.a as NonCellPoiNode).group).not.toHaveProperty('basePoiId');
+    expect((nodes.a as NonCellPoiNode).group).not.toHaveProperty('shelterId');
     nextDay();
     expect(counts('den', 'a')).toEqual([0, 3]);
   });
@@ -174,7 +174,7 @@ describe('Nightly POI population', () => {
     expect(counts('den', 'a', 'b')).toEqual([10, 4, 6]);
     population('b').headcount = 3;
     markPoiForRemoval(nodes, 'den', 0);
-    expect((nodes.b as NonCellPoiNode).group).not.toHaveProperty('basePoiId');
+    expect((nodes.b as NonCellPoiNode).group).not.toHaveProperty('shelterId');
     nextDay();
     expect(counts('den', 'a', 'b')).toEqual([10, 4, 4]);
   });

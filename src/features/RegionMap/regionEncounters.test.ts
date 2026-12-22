@@ -286,6 +286,7 @@ describe('Player interception and shared entry', () => {
     },
   );
   it('detects an unseen player, then intercepts without an extra discovery pause', () => {
+    configureGameRng({ mode: 'seeded', seed: 1 });
     const sim = createRegionSimulation(state());
     sim.scout = { strength: 0, innerRadius: 1, outerRadius: 1 };
     const instance = new RegionController(sim, synchronizeRegion);

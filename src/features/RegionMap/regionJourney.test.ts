@@ -87,7 +87,7 @@ describe('The first regional journey', () => {
     onTestFinished,
   }) => {
     // В обоих боях остаются места сражений, а патруль при встрече выбирает агрессию.
-    configureGameRng({ mode: 'seeded', seed: 197 });
+    configureGameRng({ mode: 'seeded', seed: 1108 });
     // Для двух боёв на одном маршруте часовые должны видеть даже разведчика со скрытностью 100.
     const resolve = groupProfiles.resolveGroupProfile;
     const sentries = vi

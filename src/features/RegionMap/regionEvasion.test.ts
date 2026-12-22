@@ -7,7 +7,7 @@ import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import { useGameState } from '@/state/useGameState';
 import { groupDestination } from '@/systems/region/groupMovement';
 import { createRegionSimulation } from '@/systems/region/snapshot';
-import { configureGameRng, createSeededRng } from '@/systems/rolls/rng';
+import { configureGameRng } from '@/systems/rolls/rng';
 import type { GroupFleeManeuver } from '@/types/groupReaction.types';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
@@ -94,10 +94,8 @@ describe('Caught fleeing groups', () => {
         read();
       }
       state().interactionSlice.actions.performAction('fixture:partWays');
-      let expected = 'neutral';
-      if (playerState === 'unseen' && createSeededRng(33)() < 0.8) expected = 'cowardly';
       expect(caravan().group?.awareness.observations[PLAYER_REGION_ACTOR_ID]).toMatchObject({
-        reaction: expected,
+        reaction: 'neutral',
         until: state().world.currentTime + 60 * 60_000,
         lastKnownPosition: prior?.lastKnownPosition ?? state().world.regions['0-0']?.partyPosition,
       });

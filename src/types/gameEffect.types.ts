@@ -1,18 +1,7 @@
 import type { QuestVarValue } from './condition.types';
-import type { EnemyTypeId, ItemId, PoiId, QuestId, QuestStageId } from './ids.types';
+import type { GroupReaction } from './groupReaction.types';
+import type { EnemyTypeId, ItemId, PoiId, PoiTemplateId, QuestId, QuestStageId } from './ids.types';
 import type { ChangeRegionParameterEffect } from './region.types';
-
-/**
- * Каталог effects первой версии.
- *
- * Union намеренно закрыт: в него входят утверждённые quest effects,
- * структурные effects, узкий `modifyTension` для `forceExit`, партийная
- * stamina и rewards инвентаря протагониста. Остальные социальные, stat/skill
- * и arbitrary-target inventory effects добавляются только под конкретный
- * принятый сценарий.
- *
- * Все варианты используют общий discriminator `type`.
- */
 
 /** Цель эффектов, адресующих POI: конкретный экземпляр либо текущий. */
 export const CURRENT_POI_TARGET = '$currentPoi';
@@ -82,7 +71,7 @@ export function isQuestLifecycleEffect(effect: Effect): effect is QuestLifecycle
 }
 
 // ============================================================
-// Structural effects
+// POI
 // ============================================================
 
 /**
@@ -108,8 +97,11 @@ export interface SetPoiEntryDisabledEffect {
   isDisabled: boolean;
 }
 
+export type PoiEntryEffect = DisablePoiEntryForDaysEffect | SetPoiEntryDisabledEffect;
+export type PoiEffect = MarkCurrentPoiForRemovalEffect | PoiEntryEffect;
+
 // ============================================================
-// Interaction and party effects
+// NPC and party
 // ============================================================
 
 /**
@@ -123,6 +115,8 @@ export interface ModifyTensionEffect {
   delta: number;
 }
 
+export type NpcEffect = ModifyTensionEffect;
+
 /**
  * Изменение партийного пула stamina.
  *
@@ -134,6 +128,8 @@ export interface ModifyPartyStaminaEffect {
   type: 'modifyPartyStamina';
   delta: number;
 }
+
+export type PartyEffect = ModifyPartyStaminaEffect;
 
 // ============================================================
 // Protagonist inventory rewards
@@ -157,17 +153,59 @@ export interface RemoveItemEffect {
 }
 
 // ============================================================
-// Union
+// Inventory, region and group encounters
 // ============================================================
 
+export type InventoryEffect = AddMoneyEffect | AddItemEffect | RemoveItemEffect;
+export type RegionEffect = ChangeRegionParameterEffect;
+
+export type GroupEffect =
+  | { type: 'noticePlayer' }
+  | { type: 'startGroupBattle' }
+  | { type: 'groupReprieve' }
+  | {
+      type: 'setGroupReaction';
+      poiId: typeof CURRENT_POI_TARGET;
+      reaction: GroupReaction;
+      memoryMinutes?: number;
+    };
+
+/** Action и Interceptor исполняются в контексте открываемой сцены. */
 export type Effect =
   | QuestEffect
-  | ChangeRegionParameterEffect
-  | MarkCurrentPoiForRemovalEffect
-  | DisablePoiEntryForDaysEffect
-  | SetPoiEntryDisabledEffect
-  | ModifyTensionEffect
-  | ModifyPartyStaminaEffect
-  | AddMoneyEffect
-  | AddItemEffect
-  | RemoveItemEffect;
+  | InventoryEffect
+  | PartyEffect
+  | NpcEffect
+  | PoiEffect
+  | RegionEffect
+  | GroupEffect;
+
+/** У таймера нет текущей сцены. Для блокировки входа нужен явный ID места. */
+export type QuestTimerEffect = QuestEffect | InventoryEffect | PartyEffect | PoiEntryEffect;
+
+export interface SpawnGroupEffect {
+  type: 'spawnGroup';
+  templateId: PoiTemplateId;
+  headcount: { min: number; max: number };
+}
+
+/** У дневного правила есть владелец POI. Шанс задаётся один раз на весь блок. */
+export type DayPassEffect = (RegionEffect | SpawnGroupEffect) & { chance?: never };
+
+export function isGroupEffect(effect: Effect): effect is GroupEffect {
+  return (
+    effect.type === 'noticePlayer' ||
+    effect.type === 'startGroupBattle' ||
+    effect.type === 'groupReprieve' ||
+    effect.type === 'setGroupReaction'
+  );
+}
+
+export function isQuestEffect(effect: Effect): effect is QuestEffect {
+  return (
+    isQuestLifecycleEffect(effect) ||
+    effect.type === 'setQuestVar' ||
+    effect.type === 'snapshotDefeatedCount' ||
+    effect.type === 'setQuestJournalVisibility'
+  );
+}

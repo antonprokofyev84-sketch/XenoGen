@@ -5,11 +5,13 @@ import type { RemainingDays } from './common.types';
 import type { CellId, FactionId, PoiId, PoiTemplateId } from './ids.types';
 import type { PoiSchedule } from './poiContent.types';
 import type {
+  MobilePoiData,
   PoiDiscoveryState,
-  PoiInstanceData,
+  PoiPopulation,
   RegionGroupGoal,
   RegionParameters,
   RegionPoint,
+  StaticPoiData,
 } from './region.types';
 
 /**
@@ -46,7 +48,7 @@ export interface CellDetails {
 
 /** Нормализованные details POI: после инициализации обязательные поля всегда заданы. */
 export interface PoiDetails {
-  discovery: PoiDiscoveryState;
+  discoveryState: PoiDiscoveryState;
   discoveryDifficulty: number;
   lifetimeDaysLeft: RemainingDays;
 
@@ -79,13 +81,20 @@ export interface CellNode {
 export interface RegionGroupRuntime {
   /** Заполняется при связывании POI и сохраняется до ухода наёмников с карты. */
   employerFactionId?: FactionId;
-  headcount: number;
+  /** Отряд получает пополнение из этого POI и учитывается в его лимите maxGroups. */
+  shelterId?: PoiId;
   stamina: number;
   awareness: GroupAwareness;
   longTermGoal: RegionGroupGoal;
 }
 
-export type NonCellPoiNode = PoiInstanceData<RegionGroupRuntime> & {
+export interface MobilePoiInstance extends MobilePoiData<RegionGroupRuntime> {
+  population: PoiPopulation;
+}
+
+export type WorldPoiData = MobilePoiInstance | (StaticPoiData & { population?: PoiPopulation });
+
+export type NonCellPoiNode = WorldPoiData & {
   id: PoiId;
 
   /** Непосредственный родитель: клетка либо другой POI. Никогда не `null`. */

@@ -21,11 +21,11 @@ const interval = 5 * 60_000;
 function party(x: number, headcount: number, fighterPower = 1) {
   return {
     position: { x, y: 200 },
-    discovery: 'revealed',
+    discoveryState: 'revealed',
     templateId: 'fixtureAggressiveGroup',
     lifetimeDaysLeft: null,
     discoveryDifficulty: 10,
-    group: createTestGroup({ headcount, fighterPower }),
+    ...createTestGroup({ headcount, fighterPower }),
   } satisfies RegionPoi;
 }
 
@@ -82,7 +82,7 @@ describe('Battlefield chance', () => {
       c.group.headcount -= lost;
       battle.sides[0][1].damageTaken = lost;
       if (withdrawn) {
-        withdrawBattleGroup(snapshot.activeBattles, 'c', c.group);
+        withdrawBattleGroup(snapshot.activeBattles, 'c', c.group.headcount, c.regionLevelOverrides);
         delete snapshot.pois.c;
       }
 
@@ -117,18 +117,20 @@ describe('Multiple groups on a battle side', () => {
       const b = party(120, 1);
       const c = party(100, 2, 2);
       const d = party(120, 3);
-      b.group.levels = { techLevel: 8, prosperity: 0, threat: 9, contamination: 5 };
-      d.group.levels = { techLevel: 0, prosperity: 8, threat: 7, contamination: 4 };
+      b.regionLevelOverrides = { techLevel: 8, prosperity: 0, threat: 9, contamination: 5 };
+      d.regionLevelOverrides = { techLevel: 0, prosperity: 8, threat: 7, contamination: 4 };
       const { battle, snapshot, tick } = squadBattle(10, { d, c, b, a });
       if (reverse) for (const side of battle.sides) side.reverse();
 
       expect(tick()).toMatchObject([{ winnerIds: [], loserIds: ['b'] }]);
       expect(snapshot.pois.b).toBeUndefined();
-      expect(snapshot.nextPoiSequence).toBe(1);
-      expect(battle.departed).toEqual([{ poiId: 'b', lost: 1, levels: b.group.levels }]);
+      expect(snapshot.nextDynamicPoiSequence).toBe(1);
+      expect(battle.departed).toEqual([
+        { poiId: 'b', lost: 1, regionLevels: b.regionLevelOverrides },
+      ]);
       expect(battle.nextTickAt).toBe(start + 2 * interval);
       expect(d.group.headcount).toBe(1);
-      b.group.levels.techLevel = 0;
+      b.regionLevelOverrides.techLevel = 0;
       expect(tick()).toMatchObject([
         { winnerIds: ['a', 'c'], loserIds: ['d'], time: start + 2 * interval },
       ]);
@@ -197,13 +199,15 @@ describe('Multiple groups on a battle side', () => {
     const d = party(120, 3);
     const { battle, snapshot } = squadBattle(45, { a: party(100, 6), b, d });
     d.group.headcount = 2;
-    withdrawBattleGroup(snapshot.activeBattles, 'd', d.group);
-    expect(battle.departed).toEqual([{ poiId: 'd', lost: 1, levels: d.group.levels }]);
+    withdrawBattleGroup(snapshot.activeBattles, 'd', d.group.headcount, d.regionLevelOverrides);
+    expect(battle.departed).toEqual([
+      { poiId: 'd', lost: 1, regionLevels: d.regionLevelOverrides },
+    ]);
     expect(snapshot.activeBattles).toHaveLength(1);
-    withdrawBattleGroup(snapshot.activeBattles, 'b', b.group);
+    withdrawBattleGroup(snapshot.activeBattles, 'b', b.group.headcount, b.regionLevelOverrides);
     expect(snapshot.activeBattles).toEqual([]);
     expect(resolveBattleTicks(snapshot, start + interval)).toEqual([]);
-    expect(snapshot.nextPoiSequence).toBe(1);
+    expect(snapshot.nextDynamicPoiSequence).toBe(1);
     expectDrawCount(45, 1);
   });
 });
@@ -212,10 +216,10 @@ describe('Regional NPC battle', () => {
   it('weights the battlefield by actual casualties and keeps the levels after later losses', () => {
     const a = party(100, 6, 2);
     const b = party(120, 10);
-    a.group.levels = { techLevel: 5, prosperity: 9, threat: 9, contamination: 5 };
-    b.group.levels = { techLevel: 2, prosperity: 0, threat: 2, contamination: 7 };
+    a.regionLevelOverrides = { techLevel: 5, prosperity: 9, threat: 9, contamination: 5 };
+    b.regionLevelOverrides = { techLevel: 2, prosperity: 0, threat: 2, contamination: 7 };
     const { battle } = startBattle(11, a, b);
-    battle.discovery = 'unknown';
+    battle.discoveryState = 'unknown';
     const snapshot = testRegionSnapshot({ a, b }, { width: 1600, height: 1600 }, start, [battle]);
     for (let tick = 1; tick <= 7; tick++) {
       snapshot.currentTime = start + tick * interval;
@@ -229,16 +233,16 @@ describe('Regional NPC battle', () => {
     const site = snapshot.pois['dynamic:0-0:1'];
     expect(site).toMatchObject({
       templateId: 'battlefield',
-      discovery: 'revealed',
+      discoveryState: 'revealed',
       position: { x: 110, y: 200 },
       createdAt: start + 7 * interval,
     });
     // Потери 3 и 10. Уровни равны round(35 / 13), round(27 / 13) и round(11 / 2).
-    const levels = { techLevel: 3, prosperity: 2, threat: 6 };
-    expect(site.regionLevelOverrides).toEqual(levels);
+    const regionLevels = { techLevel: 3, prosperity: 2, threat: 6 };
+    expect(site.regionLevelOverrides).toEqual(regionLevels);
     a.group.headcount = 1;
     a.position.x = 700;
-    expect(site.regionLevelOverrides).toEqual(levels);
+    expect(site.regionLevelOverrides).toEqual(regionLevels);
     expect(site.position).toEqual({ x: 110, y: 200 });
   });
 
@@ -247,10 +251,10 @@ describe('Regional NPC battle', () => {
     (seed) => {
       const a = party(100, 6, 4);
       const b = party(120, 1);
-      a.group.levels = { techLevel: 5, prosperity: 9, threat: 9, contamination: 5 };
-      b.group.levels = { techLevel: 2, prosperity: 0, threat: 2, contamination: 7 };
+      a.regionLevelOverrides = { techLevel: 5, prosperity: 9, threat: 9, contamination: 5 };
+      b.regionLevelOverrides = { techLevel: 2, prosperity: 0, threat: 2, contamination: 7 };
       const { battle } = startBattle(seed, a, b);
-      battle.discovery = 'hidden';
+      battle.discoveryState = 'hidden';
       const snapshot = testRegionSnapshot(
         { a, b },
         { width: 1600, height: 1600 },
@@ -267,11 +271,11 @@ describe('Regional NPC battle', () => {
       expect(snapshot.pois.b).toBeUndefined();
       if (seed === 140) {
         const site = snapshot.pois['dynamic:0-0:1'];
-        expect(site.discovery).toBe('hidden');
+        expect(site.discoveryState).toBe('hidden');
         expect(site.regionLevelOverrides).toEqual({ techLevel: 2, prosperity: 0, threat: 6 });
       } else {
         expect(Object.keys(snapshot.pois)).toEqual(['a']);
-        expect(snapshot.nextPoiSequence).toBe(1);
+        expect(snapshot.nextDynamicPoiSequence).toBe(1);
       }
     },
   );
@@ -284,7 +288,7 @@ describe('Regional NPC battle', () => {
     expect(battle).toMatchObject({
       initiatorId: 'a',
       position: { x: 110, y: 205 },
-      discovery: 'revealed',
+      discoveryState: 'revealed',
       nextTickAt: start + interval,
       sides: [
         [{ poiId: 'a', initialHeadcount: 2, damageTaken: 0 }],
@@ -298,10 +302,10 @@ describe('Regional NPC battle', () => {
       initiatorId: 'b',
       defendingSide: 0,
     });
-    const unknown = { ...a, discovery: 'unknown' } as const;
-    expect(createRegionBattle({ a: unknown, b }, battleContact('a', 'b'), start).discovery).toBe(
-      'hidden',
-    );
+    const unknown = { ...a, discoveryState: 'unknown' } as const;
+    expect(
+      createRegionBattle({ a: unknown, b }, battleContact('a', 'b'), start).discoveryState,
+    ).toBe('hidden');
     a.position.x = 0;
     expect(battle.position.x).toBe(110);
   });
@@ -342,7 +346,9 @@ describe('Regional NPC battle', () => {
     const { battle, tick } = startBattle(118, a, b);
     expect(tick()).toEqual({ winnerIds: ['a'], loserIds: ['b'] });
     expect(battle.sides[1]).toEqual([]);
-    expect(battle.departed).toEqual([{ poiId: 'b', lost: 5, levels: b.group.levels }]);
+    expect(battle.departed).toEqual([
+      { poiId: 'b', lost: 5, regionLevels: b.regionLevelOverrides },
+    ]);
     expect([a.group.headcount, b.group.headcount]).toEqual([3, 0]);
     expectDrawCount(118, 1 + 1 + 3);
   });

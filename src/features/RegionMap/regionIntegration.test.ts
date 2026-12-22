@@ -67,11 +67,11 @@ afterEach(() => {
 describe('Regional integration across frame rates and time speeds', () => {
   it.each([
     { count: 10, peaceful: false, seed: 61, completed: 1, ongoing: 0, places: 0 },
-    { count: 15, peaceful: false, seed: 16, completed: 0, ongoing: 2, places: 0 },
+    { count: 15, peaceful: false, seed: 20, completed: 0, ongoing: 2, places: 0 },
     { count: 10, peaceful: true, seed: 812, completed: 0, ongoing: 0, places: 0 },
     { count: 15, peaceful: true, seed: 812, completed: 0, ongoing: 0, places: 0 },
-    { count: 15, peaceful: false, seed: 48, completed: 1, ongoing: 1, places: 1 },
-    { count: 15, peaceful: false, seed: 202, completed: 2, ongoing: 0, places: 2 },
+    { count: 15, peaceful: false, seed: 8, completed: 1, ongoing: 1, places: 1 },
+    { count: 15, peaceful: false, seed: 133, completed: 2, ongoing: 0, places: 2 },
   ])(
     'keeps observations, battles, stamina, deadlines and RNG with $count mobile POIs, peaceful=$peaceful, seed=$seed',
     ({ count, peaceful, seed, completed, ongoing, places }) => {
@@ -82,7 +82,8 @@ describe('Regional integration across frame rates and time speeds', () => {
       expect(survivors).toBe(count - completed);
       expect(groupBattles).toHaveLength(completed);
       expect(activeBattles).toHaveLength(ongoing);
-      if (seed === 48) expect(activeBattles[0].decisions).toEqual({ 'group-06': 'ignore' });
+      if (seed === 8)
+        expect(activeBattles[0].decisions).toEqual({ 'group-01': 'ignore', 'group-06': 'ignore' });
       expect(Object.values(pois).filter((poi) => poi.templateId === 'battlefield')).toHaveLength(
         places,
       );

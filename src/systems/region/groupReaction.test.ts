@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import {
   resolveReactionChance,
-  resolveReactionProfile,
   rollGroupReaction,
   selectGroupReaction,
 } from '@/systems/region/groupReaction';
@@ -83,14 +82,23 @@ describe('Reaction profiles', () => {
       flee: 0,
     });
   });
-  it('prefers the group profile, then the faction, without copying the matrix into runtime', () => {
-    expect(resolveReactionProfile({ reactionProfileId: 'cautious' }, 'raiders')).toBe(
-      REACTION_PROFILES.cautious,
-    );
-    expect(resolveReactionProfile({}, 'raiders')).toBe(REACTION_PROFILES.raiders);
-    expect(resolveReactionProfile({ reactionProfileId: 'peaceful' }, undefined)).toBe(
-      REACTION_PROFILES.peaceful,
-    );
+  it.each([
+    // Отношение, сила наблюдателя и цели, проценты атаки и бегства.
+    [-100, 1, 4, 0, 60],
+    [-50, 1, 2, 0, 60],
+    [-100, 1, 1, 0, 0],
+    [-50, 2, 1, 10, 0],
+    [-100, 4, 1, 10, 0],
+    [-35, 1, 2, 0, 30],
+    [-35, 2, 1, 5, 0],
+    [-20, 1, 2, 0, 0],
+    [0, 2, 1, 0, 0],
+    [100, 1, 2, 0, 0],
+  ])('traders at relation %i and power %i vs %i', (relation, own, target, aggression, flee) => {
+    expect(resolveReactionChance(REACTION_PROFILES.traders, relation, own, target)).toEqual({
+      aggression,
+      flee,
+    });
   });
 });
 

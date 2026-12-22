@@ -1,4 +1,6 @@
 import type { TimeOfDayId } from '@/constants';
+import type { RegionLevelCondition } from '@/types/condition.types';
+import type { DayPassEffect } from '@/types/gameEffect.types';
 
 import type { RemainingDays } from './common.types';
 import type {
@@ -11,7 +13,13 @@ import type {
   PoiTemplateId,
   SlotId,
 } from './ids.types';
-import type { ChangeRegionParameterEffect, RegionLevels } from './region.types';
+import type {
+  PoiDiscoveryState,
+  PoiMovementDefinition,
+  RegionLevels,
+  RegionMapEffect,
+  RegionPoint,
+} from './region.types';
 
 /**
  * Контракт авторских POI.
@@ -32,11 +40,11 @@ import type { ChangeRegionParameterEffect, RegionLevels } from './region.types';
 // ============================================================
 
 export interface InitialPoiDetails {
-  /** Отсутствие однозначно означает `false`; явно записывается только `true`. */
-  isDiscovered?: true;
+  /** Начальная видимость принадлежит экземпляру; отсутствие означает hidden. */
+  discoveryState?: PoiDiscoveryState;
 
-  /** Отсутствие означает значение template, иначе `0`. */
-  explorationThreshold?: number;
+  /** После placement и template берётся скрытность группы или 0 для статичного места. */
+  discoveryDifficulty?: number;
 
   /**
    * Отсутствие означает значение template, иначе `null` — постоянный POI.
@@ -69,6 +77,12 @@ export interface InitialPoi {
 
   /** ID непосредственного родителя: клетки либо другого POI. */
   parentId: CellId | PoiId;
+
+  /** Начальная позиция на карте региона; задаётся только прямым детям клетки с картой. */
+  regionPosition?: RegionPoint;
+
+  /** POI, к которому приписан отряд. Задаётся независимо от цели патруля. */
+  shelterId?: PoiId;
 
   details: InitialPoiDetails;
 }
@@ -137,11 +151,70 @@ export type RuntimeSlotAssignments = Partial<Record<PoiId, Partial<Record<SlotId
 
 /** Поля details, которые template может задать как начальные значения. */
 export type PoiTemplateDetails = Partial<
-  Pick<InitialPoiDetails, 'explorationThreshold' | 'lifetimeDaysLeft' | 'faction'>
+  Pick<InitialPoiDetails, 'discoveryDifficulty' | 'lifetimeDaysLeft' | 'faction'>
 >;
 
-export interface PoiTemplateDefinition {
+export type PoiTemplateDefinition = GroupTemplateDefinition | StaticPoiTemplateDefinition;
+
+export interface PoiPopulationDefinition {
+  /** Можно опустить у группы, размер которой всегда определяет spawnGroup. */
+  headcount?: number;
+  /** По умолчанию порог пополнения равен численности при создании POI. */
+  maxHeadcount?: number;
+  /** Собственная прибавка за ночь при численности ниже порога. */
+  nightlyRecovery?: number;
+  /** Сколько бойцов база оставляет при пополнении отрядов. */
+  minGarrison?: number;
+  /** Общий лимит живых отрядов одной базы. */
+  maxGroups?: number;
+}
+
+export interface GroupTemplateDefinition extends PoiTemplateBase {
+  movement: PoiMovementDefinition;
+  archetypeId: string;
+  population: PoiPopulationDefinition;
+  medallionSize?: never;
+  category?: never;
+}
+
+export const POI_CATEGORIES = [
+  'general',
+  'settlement',
+  'dwelling',
+  'tradingPost',
+  'service',
+  'facility',
+  'resourceSite',
+  'explorationSite',
+  'outpost',
+  'lair',
+  'playerBase',
+] as const;
+export type PoiCategory = (typeof POI_CATEGORIES)[number];
+
+interface StaticPoiTemplateDefinition extends PoiTemplateBase {
+  /** Основное игровое назначение места. По умолчанию — general. */
+  category?: PoiCategory;
+  movement?: never;
+  archetypeId?: never;
+  population?: PoiPopulationDefinition & { headcount: number };
+  medallionSize?: 'small' | 'medium' | 'large';
+}
+
+export interface PoiDayPassRule {
+  /** Все условия проверяются по локальным уровням владельца. */
+  conditions?: RegionLevelCondition[];
+  chance?: number;
+  effects: DayPassEffect[];
+}
+
+interface PoiTemplateBase {
   details?: PoiTemplateDetails;
+  /** Оформление на карте региона. Видимость эффекта не меняет разведку POI. */
+  mapEffect?: RegionMapEffect;
+
+  /** Наличие включает автоматическое наблюдение мобильных акторов и активных боёв. */
+  detection?: true;
 
   /** Отсутствие означает, что POI открыт всегда. */
   schedule?: PoiSchedule;
@@ -160,8 +233,7 @@ export interface PoiTemplateDefinition {
   /** Целые дельты уровня, прибавляемые к уровню root cell. */
   regionLevelModifiers?: RegionLevels;
 
-  /** Дневные эффекты, работающие с raw-значениями root cell. */
-  onDayPass?: ChangeRegionParameterEffect[];
+  onDayPass?: PoiDayPassRule[];
 }
 
 export type PoiTemplateMap = Record<PoiTemplateId, PoiTemplateDefinition>;

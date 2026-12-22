@@ -72,7 +72,7 @@ describe('Dog den in the trade route valley', () => {
     expect(sim.currentTime).toBe(midnight);
     expect(state().world.currentTime).toBe(midnight);
     expect(state().poiSlice.pois[den]).toMatchObject({ population: { headcount: 7 } });
-    expect(state().poiSlice.pois[pack]).toMatchObject({ group: { basePoiId: den } });
+    expect(state().poiSlice.pois[pack]).toMatchObject({ group: { shelterId: den } });
     const dogs = sim.pois[pack];
     expect(dogs).toMatchObject({
       templateId: 'wildDogs',
@@ -197,7 +197,7 @@ describe('Dog den in the trade route valley', () => {
     read();
     act('fixture:groupEndTestBattle');
     state().poiSlice.actions.markPoiForRemoval(den);
-    expect((state().poiSlice.pois[pack] as NonCellPoiNode).group?.basePoiId).toBeUndefined();
+    expect((state().poiSlice.pois[pack] as NonCellPoiNode).group?.shelterId).toBeUndefined();
     visit(createRegionSimulation(state()), bridge);
     useGameState.setState(
       produce(state(), (draft) => {
@@ -227,6 +227,6 @@ describe('Dog den in the trade route valley', () => {
     const sim = createRegionSimulation(state());
     expect(sim.pois[den]).toBeUndefined();
     expect(sim.pois[pack].group?.longTermGoal.type).toBe('wander');
-    expect((state().poiSlice.pois[pack] as NonCellPoiNode).group?.basePoiId).toBeUndefined();
+    expect((state().poiSlice.pois[pack] as NonCellPoiNode).group?.shelterId).toBeUndefined();
   });
 });

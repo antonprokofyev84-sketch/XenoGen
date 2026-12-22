@@ -22,6 +22,8 @@ export type CurrentNpcSpeaker = typeof CURRENT_NPC_SPEAKER;
  * либо название роли незнакомого.
  */
 export const CURRENT_NPC_NAME_PLACEHOLDER = '{$npc}';
+/** Отдельный блок сцены боя, разворачивается в строки опознанных защитников. */
+export const GROUP_DEFENDERS_BLOCK = '{$groupDefenders}';
 export interface DialogueLine {
   speakerId: CharacterId | CurrentNpcSpeaker;
   text: LocalizedText;

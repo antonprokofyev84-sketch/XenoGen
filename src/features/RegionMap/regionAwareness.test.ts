@@ -177,6 +177,7 @@ describe('Awareness persistence and world transactions', () => {
     expect(poi().group?.awareness.observations.fixtureCaravan.reaction).toBe('aggressive');
   });
   it('commits several pair memories and keeps independent copies through inventory and overview', () => {
+    configureGameRng({ mode: 'seeded', seed: 1 });
     update((draft) => {
       placeStationaryGuards(draft);
       // Оба наблюдаемых отряда попадают во внутренний круг за один поиск.
@@ -262,7 +263,7 @@ describe('Awareness persistence and world transactions', () => {
     const sim = createRegionSimulation(state());
     expect(sim.pois.fixturePatrol.group?.profile).toBe(REACTION_PROFILES.raiders);
     expect(sim.pois.fixturePatrol.group?.reputation).toBe(-30);
-    expect(sim.pois.fixtureCaravan.group?.profile).toBe(REACTION_PROFILES.cautious);
+    expect(sim.pois.fixtureCaravan.group?.profile).toBe(REACTION_PROFILES.traders);
   });
   it('commits detection, alert and elapsed time once, then preserves them through inventory and overview', () => {
     prepareNearbyPatrol();

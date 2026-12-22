@@ -87,6 +87,10 @@ export interface InteractionLogEntry {
 
 export interface CurrentInteraction {
   poiId: PoiId;
+  /** Гарнизон места и мобильные участники на момент нападения игрока. */
+  garrison?: { poiId: PoiId; headcount: number };
+  /** Если цель сама мобильна, она идёт первой. */
+  groupDefenderIds?: PoiId[];
   /** Присутствует вместе с `npcId`, когда игрок разговаривает с occupant этого slot. */
   slotId?: SlotId;
   /** Наличие NPC отличает разговор от обычного POI-контекста. */

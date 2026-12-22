@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { FIXTURE_POI_TEMPLATES } from '@/data/initial/fixtures/poiTemplates.fixture';
+import { FACTION_DEFINITIONS } from '@/data/initial/factions';
 import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import { PRIORITY_SWITCH_MARGIN } from '@/data/region.rules';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
@@ -33,8 +33,14 @@ afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('Target motivation and scores', () => {
   it('gives two archetypes different priorities within the same faction', () => {
-    const caravan = resolveTargetPriorityWeights(FIXTURE_POI_TEMPLATES.fixtureCaravan, 'raiders');
-    const patrol = resolveTargetPriorityWeights(FIXTURE_POI_TEMPLATES.fixturePatrol, 'raiders');
+    const caravan = resolveTargetPriorityWeights(
+      'caravan',
+      FACTION_DEFINITIONS.raiders.targetMotivation,
+    );
+    const patrol = resolveTargetPriorityWeights(
+      'patrol',
+      FACTION_DEFINITIONS.raiders.targetMotivation,
+    );
     expect(caravan).toEqual({ advantage: 2 / 3.5, prosperity: 0.5 / 3.5, hostility: 1 / 3.5 });
     expect(patrol).toEqual({ advantage: 0.5 / 3.75, prosperity: 0.25 / 3.75, hostility: 3 / 3.75 });
     const easy = { power: 0.25, prosperity: 0 };
@@ -46,19 +52,10 @@ describe('Target motivation and scores', () => {
       scoreTargetPriority(1, enemy, -100, patrol),
     );
   });
-  it('preserves a zero faction axis and allows a full template override to replace all weights', () => {
+  it('combines trader motivation with the caravan bias and preserves a zero axis', () => {
     expect(
-      resolveTargetPriorityWeights(FIXTURE_POI_TEMPLATES.fixturePatrol, 'independents').prosperity,
-    ).toBe(0);
-    expect(
-      resolveTargetPriorityWeights(
-        {
-          ...FIXTURE_POI_TEMPLATES.fixturePatrol,
-          targetPriorityWeights: { advantage: 0, prosperity: 8, hostility: 0 },
-        },
-        'independents',
-      ),
-    ).toEqual({ advantage: 0, prosperity: 1, hostility: 0 });
+      resolveTargetPriorityWeights('caravan', FACTION_DEFINITIONS.traders.targetMotivation),
+    ).toEqual({ advantage: 6 / 7, prosperity: 0, hostility: 1 / 7 });
   });
   it.each([
     [0.125, 0],

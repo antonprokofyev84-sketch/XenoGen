@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createInitialDataBundle } from '@/data/initial/bundle';
+import { FIXTURE_POI_TEMPLATES } from '@/data/initial/fixtures/poiTemplates.fixture';
 import type { RegionMapDefinition, RegionPoint } from '@/types/region.types';
 
 import { assertValidInitialData, validateInitialData } from './validateInitialData';
@@ -111,22 +112,19 @@ describe('Region map initial data', () => {
     });
     expect(issues).toContainEqual(expect.objectContaining({ path: 'INITIAL_POIS_BY_CELL.0-0' }));
   });
-  it.each(['archetypeId', 'reactionProfileId'])(
-    'does not accept prototype keys for %s',
-    (field) => {
-      const bundle = bundleWithMap();
-      const issues = validateInitialData({
-        ...bundle,
-        poiTemplates: {
-          ...bundle.poiTemplates,
-          fixturePatrol: { ...bundle.poiTemplates.fixturePatrol, [field]: 'constructor' },
-        },
-      });
-      expect(issues).toContainEqual(
-        expect.objectContaining({ path: 'POI_TEMPLATES.fixturePatrol.' + field }),
-      );
-    },
-  );
+  it('does not accept prototype keys for an archetype', () => {
+    const bundle = bundleWithMap();
+    const issues = validateInitialData({
+      ...bundle,
+      poiTemplates: {
+        ...bundle.poiTemplates,
+        fixturePatrol: { ...FIXTURE_POI_TEMPLATES.fixturePatrol, archetypeId: 'constructor' },
+      },
+    });
+    expect(issues).toContainEqual(
+      expect.objectContaining({ path: 'POI_TEMPLATES.fixturePatrol.archetypeId' }),
+    );
+  });
   it('validates the canonical bundle with the start, known POI and a cell without a map', () => {
     const bundle = createInitialDataBundle();
 

@@ -117,16 +117,21 @@ Quest effects указывают `questId` явно. Структурные effe
 конкретный ID или `$currentPoi`; `markCurrentPoiForRemoval` адресует текущий POI.
 Блокировка входа по явному ID пропускается, если этот POI уже удалён из мира.
 `modifyTension` адресует текущего NPC; inventory effects — инвентарь протагониста.
-Полный список дескрипторов находится в типе `Effect`, семантика — у владельца механики.
-`noticePlayer`, [`startGroupBattle`](region-map-concept.md#защитники-при-нападении-игрока),
-`groupReprieve` и `setGroupReaction` с `poiId: '$currentPoi'` работают только
+[Каталог эффектов](../../src/types/gameEffect.types.ts) сгруппирован по областям игры.
+Action и Interceptor используют `Effect`. Эффекты выполняются в порядке списка.
+[Изменение параметра региона](RegionParameters.md#изменение-региона) адресует
+корневую клетку текущего POI.
+Эффект [`startGroupBattle`](region-map-concept.md#защитники-при-нападении-игрока)
+фиксирует состав обороны при нападении на группу или статичный POI на карте.
+`groupReprieve` даёт передышку мобильным участникам встречи.
+`noticePlayer` и `setGroupReaction` с `poiId: '$currentPoi'` работают только
 во встрече с мобильной группой по [региональному контракту](region-map-concept.md#выбор-сцены-встречи).
 Необязательный `memoryMinutes` у `setGroupReaction` задаёт срок в минутах по
 [правилам договорённостей](region-map-concept.md#задержка-повторной-атаки).
 Эффекты встречи недопустимы в квестовом таймере.
-Контекстные цели требуют фактического POI/NPC. Для `onDayPass` текущий POI —
-владелец эффекта; глобальный quest timer выполняет effects без interaction-контекста,
-поэтому обращение к POI в нём задаётся явным `poiId`.
+Для [`onDayPass`](RegionParameters.md#дневные-правила-poi) текущий POI — владелец
+правила. [Квестовый таймер](quest-system-design.md#таймеры) использует
+`QuestTimerEffect` без контекста сцены. Для блокировки входа ему нужен явный `poiId`.
 Narrative результата использует [блоки Frame](frame-initial-data-design.md#narrative),
 а момент чтения относительно effects и transition задаёт runtime.
 

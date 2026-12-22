@@ -86,7 +86,7 @@ describe('Group dispatch at midnight', () => {
       regionPosition: position,
       details: { discoveryState: 'hidden', lifetimeDaysLeft: null, faction: 'beasts' },
       group: {
-        basePoiId: 'den',
+        shelterId: 'den',
         longTermGoal: { type: 'patrol', anchor: { type: 'poi', poiId: 'den' }, radius: 200 },
       },
     });
@@ -119,7 +119,7 @@ describe('Group dispatch at midnight', () => {
       id,
       templateId: 'guard',
       parentId: '0-0',
-      basePoiId: 'den',
+      shelterId: 'den',
       regionPosition: position,
       details: {},
     }));
@@ -167,7 +167,7 @@ describe('Group dispatch at midnight', () => {
           id: 'guard',
           templateId: 'guard',
           parentId: '0-0',
-          basePoiId: 'den',
+          shelterId: 'den',
           regionPosition: position,
           details: {},
         },
@@ -181,14 +181,14 @@ describe('Group dispatch at midnight', () => {
     expect(gameRng()).toBe(rng());
     markPoiForRemoval(nodes, 'guard', midnight);
     night();
-    expect(mobile(a).group.basePoiId).toBe('den');
+    expect(mobile(a).group.shelterId).toBe('den');
     night();
     night();
     expect(regions['0-0']?.nextDynamicPoiSequence).toBe(2);
     expect(mobile(a).pendingRemoval).toBeUndefined();
     markPoiForRemoval(nodes, a, midnight);
     night();
-    expect(mobile(b).group.basePoiId).toBe('den');
+    expect(mobile(b).group.shelterId).toBe('den');
   });
 
   it('uses the original cell level and waits until the next night to process the new group', () => {
@@ -240,10 +240,10 @@ describe('Group dispatch at midnight', () => {
     expect(mobile(a).population.maxHeadcount).toBe(2);
     expect(mobile(b).population.maxHeadcount).toBe(5);
     markPoiForRemoval(nodes, 'den', midnight);
-    expect(mobile(a).group.basePoiId).toBeUndefined();
+    expect(mobile(a).group.shelterId).toBeUndefined();
     expect(mobile(a).group.longTermGoal).toEqual({ type: 'wander' });
     expect(mobile(b).group).toMatchObject({
-      basePoiId: 'other',
+      shelterId: 'other',
       longTermGoal: { anchor: { type: 'poi', poiId: 'other' } },
     });
   });
@@ -279,7 +279,7 @@ describe('Group dispatch at midnight', () => {
     const { nodes, night, mobile } = bridgePatrol();
     night();
     markPoiForRemoval(nodes, 'den', midnight);
-    expect(mobile(a).group.basePoiId).toBeUndefined();
+    expect(mobile(a).group.shelterId).toBeUndefined();
     expect(mobile(a).group.longTermGoal).toMatchObject({
       type: 'patrol',
       anchor: { type: 'poi', poiId: 'bridge' },

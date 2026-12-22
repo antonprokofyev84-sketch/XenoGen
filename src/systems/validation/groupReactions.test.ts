@@ -46,64 +46,31 @@ function withPopulatedHub(maxHeadcount: number, nightlyRecovery?: number, minGar
   return { ...bundle, poiTemplates: { ...bundle.poiTemplates, fixtureHub } };
 }
 
-function withGroupBase(id: string, basePoiId: string) {
+function withGroupBase(id: string, shelterId: string) {
   const bundle = withPopulatedHub(5, 0, 0);
   return {
     ...bundle,
     poisByCell: {
       ...bundle.poisByCell,
-      '0-0': bundle.poisByCell['0-0']?.map((poi) => (poi.id === id ? { ...poi, basePoiId } : poi)),
+      '0-0': bundle.poisByCell['0-0']?.map((poi) => (poi.id === id ? { ...poi, shelterId } : poi)),
     },
   };
 }
 
 describe('Reaction initial data', () => {
-  it.each([-1, 100.1, NaN, Infinity, -Infinity])(
-    'rejects assistance %s in both sources',
-    (assistance) => {
-      const bundle = createInitialDataBundle();
-      const issues = validateInitialData({
-        ...bundle,
-        factions: { ...bundle.factions, raiders: { ...bundle.factions.raiders, assistance } },
-        poiTemplates: {
-          ...bundle.poiTemplates,
-          fixturePatrol: { ...bundle.poiTemplates.fixturePatrol, assistance },
-        },
-      });
-      expect(issues.map(({ path }) => path)).toEqual(
-        expect.arrayContaining([
-          'FACTION_DEFINITIONS.raiders.assistance',
-          'POI_TEMPLATES.fixturePatrol.assistance',
-        ]),
-      );
-    },
-  );
-  it.each([0, 37.5, 100])(
-    'accepts assistance %s on a mobile template and a faction',
-    (assistance) => {
-      const bundle = createInitialDataBundle();
-      assertValidInitialData({
-        ...bundle,
-        factions: { ...bundle.factions, raiders: { ...bundle.factions.raiders, assistance } },
-        poiTemplates: {
-          ...bundle.poiTemplates,
-          fixturePatrol: { ...bundle.poiTemplates.fixturePatrol, assistance },
-        },
-      });
-    },
-  );
-  it('rejects assistance on static places', () => {
+  it.each([-1, 100.1, NaN, Infinity, -Infinity])('rejects faction assistance %s', (assistance) => {
     const bundle = createInitialDataBundle();
     const issues = validateInitialData({
       ...bundle,
-      poiTemplates: {
-        ...bundle.poiTemplates,
-        fixtureHub: { ...bundle.poiTemplates.fixtureHub, assistance: 75 },
-      },
+      factions: { ...bundle.factions, raiders: { ...bundle.factions.raiders, assistance } },
     });
-    expect(issues).toContainEqual({
-      path: 'POI_TEMPLATES.fixtureHub.assistance',
-      message: expect.stringContaining('мобильной'),
+    expect(issues.map(({ path }) => path)).toContain('FACTION_DEFINITIONS.raiders.assistance');
+  });
+  it.each([0, 37.5, 100])('accepts faction assistance %s', (assistance) => {
+    const bundle = createInitialDataBundle();
+    assertValidInitialData({
+      ...bundle,
+      factions: { ...bundle.factions, raiders: { ...bundle.factions.raiders, assistance } },
     });
   });
   it.each([undefined, 0, -1, NaN, Infinity, -Infinity])(
@@ -167,9 +134,9 @@ describe('Reaction initial data', () => {
     ['fixturePatrol', 'fixtureAggressiveGroup'],
     ['fixturePatrol', 'fixtureRegionCache'],
     ['fixturePatrol', 'fixtureOpenSite'],
-  ])('rejects invalid base link from %s to %s', (id, basePoiId) => {
-    expect(validateInitialData(withGroupBase(id, basePoiId))).toContainEqual({
-      path: `INITIAL_POIS_BY_CELL.0-0.${id}.basePoiId`,
+  ])('rejects invalid base link from %s to %s', (id, shelterId) => {
+    expect(validateInitialData(withGroupBase(id, shelterId))).toContainEqual({
+      path: `INITIAL_POIS_BY_CELL.0-0.${id}.shelterId`,
       message: expect.any(String),
     });
   });
@@ -341,28 +308,23 @@ describe('Reaction initial data', () => {
     expect(profileIssues(withChance(60, 40))).toEqual([]);
     expect(profileIssues(withChance(0, 0))).toEqual([]);
   });
-  it('reports unknown faction and group profile references', () => {
-    const bundle = createInitialDataBundle();
-    const issues = validateInitialData({
-      ...bundle,
-      factions: {
-        ...bundle.factions,
-        raiders: { ...bundle.factions.raiders, reactionProfileId: 'missing' },
-      },
-      poiTemplates: {
-        ...bundle.poiTemplates,
-        fixtureCaravan: { ...bundle.poiTemplates.fixtureCaravan, reactionProfileId: 'missing' },
-      },
-    });
-    expect(issues).toContainEqual({
-      path: 'FACTION_DEFINITIONS.raiders.reactionProfileId',
-      message: expect.any(String),
-    });
-    expect(issues).toContainEqual({
-      path: 'POI_TEMPLATES.fixtureCaravan.reactionProfileId',
-      message: expect.any(String),
-    });
-  });
+  it.each(['missing', 'constructor'])(
+    'rejects invalid faction reaction profile %s',
+    (reactionProfileId) => {
+      const bundle = createInitialDataBundle();
+      const issues = validateInitialData({
+        ...bundle,
+        factions: {
+          ...bundle.factions,
+          raiders: { ...bundle.factions.raiders, reactionProfileId },
+        },
+      });
+      expect(issues).toContainEqual({
+        path: 'FACTION_DEFINITIONS.raiders.reactionProfileId',
+        message: expect.any(String),
+      });
+    },
+  );
   it('requires a profile resolved for the actual placement faction', () => {
     const bundle = createInitialDataBundle();
     const issues = validateInitialData({
@@ -371,7 +333,7 @@ describe('Reaction initial data', () => {
         ...bundle.poisByCell,
         '0-0': bundle.poisByCell['0-0']?.map((poi) =>
           poi.id === 'fixturePatrol'
-            ? { ...poi, details: { ...poi.details, faction: 'scavengers' } }
+            ? { ...poi, details: { ...poi.details, faction: 'testNeutral' } }
             : poi,
         ),
       },
@@ -381,7 +343,7 @@ describe('Reaction initial data', () => {
       message: expect.stringContaining('профиль'),
     });
   });
-  it('permits a group override without a faction profile', () => {
+  it('requires a faction profile even when the group has no automatic detection', () => {
     const bundle = createInitialDataBundle();
     const issues = validateInitialData({
       ...bundle,
@@ -389,15 +351,11 @@ describe('Reaction initial data', () => {
         ...bundle.factions,
         independents: { ...bundle.factions.independents, reactionProfileId: undefined },
       },
-      poiTemplates: {
-        ...bundle.poiTemplates,
-        fixtureStealthGroup: {
-          ...bundle.poiTemplates.fixtureStealthGroup,
-          reactionProfileId: 'peaceful',
-        },
-      },
     });
-    expect(issues).toEqual([]);
+    expect(issues).toContainEqual({
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixtureStealthGroup',
+      message: expect.stringContaining('профиль'),
+    });
   });
   it.each([-101, 101, NaN, Infinity])(
     'rejects invalid initial reputation %s',

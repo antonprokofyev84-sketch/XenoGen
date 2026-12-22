@@ -2,10 +2,16 @@ import type { ReactNode } from 'react';
 
 import './GameScene.scss';
 
-export function GameScene({ children }: { children: ReactNode }) {
+export function GameScene({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <div className="poiViewport">
-      <div className="poiScene poiTheme">{children}</div>
+      <div className={`poiScene poiTheme ${className}`}>{children}</div>
     </div>
   );
 }

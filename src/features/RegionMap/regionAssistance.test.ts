@@ -11,9 +11,9 @@ import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng'
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('Faction assistance in a synchronized region', () => {
-  it('resolves faction defaults and keeps the caravan override at zero', () => {
+  it('uses faction assistance for both traders and raiders', () => {
     const { pois } = startingRegion();
-    expect(FACTION_DEFINITIONS.independents.assistance).toBeGreaterThan(0);
+    expect(FACTION_DEFINITIONS.traders.assistance).toBe(0);
     expect(pois.fixtureCaravan.group?.assistance).toBe(0);
     expect(pois.fixturePatrol.group?.assistance).toBe(FACTION_DEFINITIONS.raiders.assistance);
   });

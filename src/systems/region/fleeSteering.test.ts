@@ -142,7 +142,7 @@ describe('Boundary steering', () => {
         task: 'evade',
         direction: { x: 0, y: sign },
       };
-      const awareness: GroupAwareness = { searchMinutesLeft: 5, observations: {}, maneuver };
+      const awareness: GroupAwareness = { observations: {}, maneuver };
       let position = { x: 0, y: 800 };
       for (let i = 0; i < 3; i++) {
         const threat = { x: 200, y: position.y - sign * (2 + i) };
@@ -207,17 +207,16 @@ describe('Boundary steering', () => {
   it('keeps evading a continuously observed threat away from the wall, then ends withdrawal on its own deadline', () => {
     configureGameRng({ mode: 'seeded', seed: 33 });
     const awareness: GroupAwareness = {
-      searchMinutesLeft: 5,
       observations: { $player: observedTarget(undefined, { x: 200, y: 800 }, 'cowardly', 0, 0) },
       maneuver: { type: 'flee', task: 'evade', direction: { x: 0, y: 1 } },
     };
     const poi: RegionPoi = {
       position: { x: 0, y: 800 },
-      discovery: 'revealed',
+      discoveryState: 'revealed',
       templateId: 'fixtureAggressiveGroup',
       lifetimeDaysLeft: null,
       discoveryDifficulty: 0,
-      group: createTestGroup({
+      ...createTestGroup({
         faction: 'independents',
         profile: REACTION_PROFILES.fixtureCowardly,
         awareness,

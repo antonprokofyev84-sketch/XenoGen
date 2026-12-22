@@ -1,5 +1,6 @@
+import type { QuestTimerEffect } from '@/types/gameEffect.types';
+
 import type { LocalizedText } from './common.types';
-import type { Effect } from './gameEffect.types';
 import type { ActionId, InterceptorId, QuestId, QuestStageId, QuestTargetId } from './ids.types';
 
 /**
@@ -17,12 +18,12 @@ export const INITIAL_QUEST_STAGE_ID = 'initialStage';
  * Отложенный запуск effects по истечении срока.
  *
  * Сам по себе тайм-лимит не означает провал: `onExpire` может завершить квест,
- * перевести его на другую стадию или применить любые обычные effects.
+ * перевести его на другую стадию или применить эффекты без контекста сцены.
  */
 export interface QuestTimeLimit {
   /** Положительное целое число дней. */
   days: number;
-  onExpire: Effect[];
+  onExpire: QuestTimerEffect[];
   showInJournal: boolean;
 }
 

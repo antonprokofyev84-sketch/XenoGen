@@ -52,7 +52,7 @@ describe('Player attacks on an escorted group', () => {
   ] as const)(
     'uses the employer’s current reputation %i on the map and in conversation',
     (delta, relation, reaction) => {
-      state().factions.actions.changeReputation('independents', delta);
+      state().factions.actions.changeReputation('traders', delta);
       const sim = createRegionSimulation(state());
       const { medallions } = regionPoiPresentation(sim.pois, []);
       expect(medallions.find(({ id }) => id === 'fixtureHiredGuard')).toMatchObject({
@@ -243,7 +243,7 @@ describe('Escort fixture in the world', () => {
     });
     expect(pois.fixtureHiredGuard.group).toMatchObject({
       faction: 'mercenarys',
-      employerFactionId: 'independents',
+      employerFactionId: 'traders',
     });
     expect(pois.fixturePatrol.group?.longTermGoal).not.toBe(
       pois.fixtureHiredGuard.group?.longTermGoal,
@@ -314,10 +314,10 @@ describe('Escort fixture in the world', () => {
       waypoint: expect.anything(),
     });
     synchronizeRegion(sim);
-    state().factions.actions.changeReputation('independents', 70);
+    state().factions.actions.changeReputation('traders', 70);
     const reopened = createRegionSimulation(state());
     expect(reopened.pois.fixtureHiredGuard.group).toMatchObject({
-      employerFactionId: 'independents',
+      employerFactionId: 'traders',
       reputation: 70,
       longTermGoal: { type: 'route', exit: VALLEY_EAST_GATE },
     });

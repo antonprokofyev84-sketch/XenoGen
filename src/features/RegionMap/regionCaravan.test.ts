@@ -11,6 +11,7 @@ import { startingRegion } from '@/features/RegionMap/testPopulatedRegion';
 import { useGameState } from '@/state/useGameState';
 import { generateCaravanRoute } from '@/systems/region/caravanRoute';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
+import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
 import { fleeBattle } from '@/systems/region/groupManeuver';
 import { groupSpeed } from '@/systems/region/groupMovement';
 import { regionPoiPresentation } from '@/systems/region/groupPresentation';
@@ -45,6 +46,32 @@ function advanceClosed(sim: RegionSimulation, minutes: number, held?: string) {
 }
 
 describe('Caravan trade journey', () => {
+  it.each([
+    [0, 4, 'ordinary'],
+    [80, 4, 'ordinary'],
+    [-100, 1, 'ordinary'],
+    [-100, 2, 'flee'],
+    [-100, 0.5, 'pursue'],
+  ] as const)(
+    'reacts to player reputation %i and power %f while keeping the route',
+    (reputation, power, maneuver) => {
+      startingRegion();
+      state().factions.actions.changeReputation('traders', reputation);
+      const sim = createRegionSimulation(state());
+      const caravan = sim.pois.fixtureCaravan;
+      sim.pois = { fixtureCaravan: caravan };
+      sim.partyPosition = { x: caravan.position.x + 40, y: caravan.position.y };
+      sim.playerProfile.power = power;
+      const itinerary = structuredClone(route(sim));
+      // Вблизи игрок виден гарантированно. Второй бросок seed 1 попадает в первые 10%.
+      configureGameRng({ mode: 'seeded', seed: 1 });
+      advanceGroupAwareness(sim.pois, 5, sim.currentTime + 5 * 60_000, sim);
+      expect(caravan.group?.awareness.observations.$player).toBeDefined();
+      expect(caravan.group?.awareness.maneuver.type).toBe(maneuver);
+      expect(route(sim)).toEqual(itinerary);
+    },
+  );
+
   it.each([1, 812])(
     'keeps the faction profiles and the employer after a reload for seed %i',
     (seed) => {
@@ -52,12 +79,17 @@ describe('Caravan trade journey', () => {
       const hired = sim.pois.fixtureHiredGuard;
       expect(hired.group).toMatchObject({
         faction: 'mercenarys',
-        employerFactionId: 'independents',
+        employerFactionId: 'traders',
         assistance: 75,
         profile: REACTION_PROFILES.mercenaries,
       });
       expect(sim.pois.fixturePatrol.group?.profile).toEqual(REACTION_PROFILES.peaceful);
-      expect(sim.pois.fixtureCaravan.group?.profile).toEqual(REACTION_PROFILES.cautious);
+      expect(sim.pois.fixtureCaravan.group).toMatchObject({
+        faction: 'traders',
+        profile: REACTION_PROFILES.traders,
+        assistance: 0,
+        reputation: 0,
+      });
       const hint = () =>
         regionPoiPresentation(sim.pois, []).medallions.find(
           (entry) => entry.id === 'fixtureHiredGuard',
@@ -68,7 +100,7 @@ describe('Caravan trade journey', () => {
       synchronizeRegion(sim);
       const reopened = createRegionSimulation(state());
       expect(reopened.pois.fixtureHiredGuard.group).toMatchObject({
-        employerFactionId: 'independents',
+        employerFactionId: 'traders',
         profile: REACTION_PROFILES.mercenaries,
       });
     },

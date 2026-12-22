@@ -348,7 +348,7 @@ describe('Region runtime and world draft integration', () => {
     // Оставляем на карте единственную группу, чтобы проверить несколько ночей без боёв.
     INITIAL_POIS_BY_CELL['0-0'] = initial
       ?.filter((poi) => !POI_TEMPLATES[poi.templateId].movement || poi.id === id)
-      .map((poi) => (poi.id === id ? { ...poi, basePoiId: 'fixtureHub' } : poi));
+      .map((poi) => (poi.id === id ? { ...poi, shelterId: 'fixtureHub' } : poi));
     setFixturePopulationTemplate('fixtureHub', { headcount: 10, minGarrison: 5 });
     setFixturePopulationTemplate(id, { headcount: 1, maxHeadcount: 5 });
     state().world.actions.startNewGame();
@@ -359,7 +359,7 @@ describe('Region runtime and world draft integration', () => {
     expect(pois.fixtureHub).toMatchObject({ population: { headcount: 7 } });
     expect(pois[id]).toMatchObject({
       population: { headcount: 4 },
-      group: { basePoiId: 'fixtureHub' },
+      group: { shelterId: 'fixtureHub' },
     });
     update((draft) => worldDraft.returnToRegion(draft));
     expect(createRegionSimulation(state()).pois[id].group).toMatchObject({
@@ -401,6 +401,8 @@ describe('Region runtime and world draft integration', () => {
   it.each(['outer', 'nested'])(
     'preserves the contact through visits and returns from the %s POI without extra cost or scouting',
     (source) => {
+      // За время визита на карте последовательно появляются место битвы и стая у логова.
+      configureGameRng({ mode: 'seeded', seed: 1 });
       update((draft) => {
         worldDraft.commitRegion(draft, arrival(12));
         worldDraft.enterPoiFromRegion(draft, 'fixtureHub');
@@ -430,10 +432,10 @@ describe('Region runtime and world draft integration', () => {
       expect(state().ui.currentScreen).toBe('regionMap');
       expect(state().poiSlice.pois['dynamic:0-0:2']).toMatchObject({
         templateId: 'wildDogs',
-        group: { basePoiId: 'fixtureDogDen' },
+        group: { shelterId: 'fixtureDogDen' },
       });
       expect(region()).toEqual({
-        // С seed 812 общий счётчик расходуют поле боя и стая у логова.
+        // Общий счётчик расходуют поле боя и стая у логова.
         nextDynamicPoiSequence: 3,
         activeBattles: [],
         travelMode: 'normal',

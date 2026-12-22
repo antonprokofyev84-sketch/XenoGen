@@ -144,14 +144,12 @@ export const FIXTURE_POI_TEMPLATES = {
     actionIds: ['fixture:leaveSite'],
   },
   fixtureCaravan: {
-    assistance: 0,
     interceptorIds: groupEncounterInterceptorIds('fixtureCaravan'),
-    details: { faction: 'independents' },
+    details: { faction: 'traders' },
     archetypeId: 'caravan',
     population: { headcount: 1 },
     movement: { behavior: 'wander' },
     detection: true,
-    reactionProfileId: 'cautious',
     actionIds: ['fixture:groupTalk', 'fixtureCaravan:fight', 'fixture:partWays'],
   },
   fixturePatrol: {
@@ -174,7 +172,6 @@ export const FIXTURE_POI_TEMPLATES = {
     population: { headcount: 3 },
     movement: REGION_PATROL,
     detection: true,
-    reactionProfileId: 'fixtureAggressive',
     actionIds: ['fixture:groupTalk', 'fixtureAggressiveGroup:fight', 'fixture:partWays'],
   },
   fixtureCowardlyGroup: {
@@ -184,7 +181,6 @@ export const FIXTURE_POI_TEMPLATES = {
     population: { headcount: 1 },
     movement: REGION_PATROL,
     detection: true,
-    reactionProfileId: 'fixtureCowardly',
     actionIds: ['fixture:groupTalk', 'fixtureCowardlyGroup:fight', 'fixture:partWays'],
   },
   // Отдельный сценарий высокой скрытности, не баланс обычного каравана.
