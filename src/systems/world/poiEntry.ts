@@ -1,22 +1,21 @@
+/**
+ * Проверяет доступ игрока к POI для навигации и фактического входа. Для подписи
+ * на кнопке достаточно причины блокировки. Перед переходом нужно также проверить,
+ * что место существует, уже опознано и не ожидает удаления.
+ */
 import type { StoreState } from '@/state/useGameState';
 import { isPoiOpenAt } from '@/systems/world/poiSchedule';
 import type { PoiId } from '@/types/ids.types';
 import { isCellNode } from '@/types/worldNode.types';
 import { resolveTimeOfDay } from '@/utils/timeOfDay';
 
-/**
- * Единственное правило доступа ко входу в POI.
- *
- * Его читают и навигация, и мировое перемещение, поэтому авторский переход
- * не может обойти ограничение, которое UI показывает как недоступное.
- *
- * `isDiscovered`, `schedule`, `isEntryDisabled`, `entryDisabledDaysLeft` и
- * `pendingRemoval` работают независимо друг от друга.
- */
-
 /** Причина, по которой переход показывается, но недоступен. */
 export type PoiEntryBlockReason = 'closed' | 'entryDisabled' | 'entryRefused';
 
+/**
+ * Выбирает одну причину для интерфейса. Сначала проверяется расписание, затем
+ * запрет входа и оставшиеся дни отказа. Отсутствие причины ещё не разрешает переход.
+ */
 export function resolvePoiEntryBlock(
   state: Pick<StoreState, 'poiSlice' | 'world'>,
   poiId: PoiId,
@@ -42,7 +41,7 @@ export function canEnterPoi(state: StoreState, poiId: PoiId): boolean {
   if (!poi) return false;
   if (isCellNode(poi)) return true;
 
-  if (poi.pendingRemoval || !poi.details.isDiscovered) return false;
+  if (poi.pendingRemoval || poi.details.discoveryState !== 'revealed') return false;
 
   return resolvePoiEntryBlock(state, poiId) === undefined;
 }

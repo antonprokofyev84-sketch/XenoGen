@@ -1,20 +1,18 @@
+/**
+ * Какие условия можно записать для действия или события входа в сцену.
+ * Исполнение находится в systems/interaction/conditions.ts, проверка авторских
+ * данных — в systems/validation/validateInteractionRules.ts.
+ */
 import type { MainStatKey, SkillKey } from './character.types';
 import type { NumericComparison } from './common.types';
+import type { GroupReaction } from './groupReaction.types';
 import type { EnemyTypeId, FactionId, ItemId, NpcId, QuestId } from './ids.types';
 import type { RegionParameterKey } from './region.types';
 
 /**
- * Условия Actions и Interceptors.
- *
- * Один и тот же union используется для `conditions` и `requirements`;
- * различается только реакция на невыполнение:
- *
- * ```text
- * conditions   → Action скрыт, Interceptor не попадает в очередь
- * requirements → Action остаётся видимым, но disabled
- * ```
- *
- * Массивы условий объединяются через AND. Групп OR/NOT в первой версии нет.
+ * Все условия одного списка должны выполняться. Невыполненные conditions
+ * скрывают действие или исключают событие из очереди. Невыполненные requirements
+ * оставляют действие видимым и позволяют показать причину недоступности.
  */
 export type QuestVarValue = boolean | number | string;
 
@@ -55,11 +53,10 @@ export interface DefeatedCondition extends NumericComparison {
 }
 
 /**
- * Affection NPC.
+ * Личное отношение NPC к игроку.
  *
- * Без `npcId` условие адресует NPC текущего slot/NPC-контекста. Явный ID
- * переопределяет этот default. Неразрешимый текущий субъект является
- * ошибкой авторских данных, а не обычным `false`.
+ * Без npcId проверяем текущего собеседника. Если собеседника у действия
+ * может не быть, автор должен явно указать, чьё отношение проверить.
  */
 export interface AffectionCondition extends NumericComparison {
   type: 'affection';
@@ -71,7 +68,7 @@ export interface AffectionCondition extends NumericComparison {
  *
  * Без `factionId` условие адресует фракцию текущего субъекта: сначала
  * текущего NPC, затем текущего POI. У NPC фракция есть всегда, у POI может
- * отсутствовать. Явный ID переопределяет default.
+ * отсутствовать. Явный ID всегда имеет приоритет.
  */
 export interface ReputationCondition extends NumericComparison {
   type: 'reputation';
@@ -113,7 +110,26 @@ export interface QuestStatusCondition {
   status: QuestStatus;
 }
 
+/**
+ * Проверки при встрече с мобильной группой. groupAlerted означает, что группа
+ * помнит игрока. groupReaction проверяет запомненную реакцию, groupIgnoringPlayer —
+ * действует ли ещё договорённость о передышке.
+ */
+export type GroupCondition =
+  | { type: 'groupAlerted'; value: boolean }
+  | { type: 'groupReaction'; reaction: GroupReaction }
+  | { type: 'groupIgnoringPlayer'; value: boolean };
+
+export function isGroupCondition(condition: ActionCondition): condition is GroupCondition {
+  return (
+    condition.type === 'groupAlerted' ||
+    condition.type === 'groupReaction' ||
+    condition.type === 'groupIgnoringPlayer'
+  );
+}
+
 export type ActionCondition =
+  | GroupCondition
   | StatCondition
   | SkillCondition
   | ItemCondition

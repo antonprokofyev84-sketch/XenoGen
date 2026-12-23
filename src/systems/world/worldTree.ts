@@ -1,16 +1,17 @@
+/**
+ * Обходит дерево мест внутри клетки и помечает целые ветви на удаление.
+ * Здесь исчезнувшее место сразу перестаёт быть целью отрядов. Удаление самих
+ * записей из стора выполняет sweepPendingRemovals в state/gameSlices/poi.ts.
+ */
+import { forgetObservation } from '@/systems/region/groupManeuver';
+import { releaseGroupTarget } from '@/systems/region/groupPatrol';
 import type { RemainingDays } from '@/types/common.types';
 import type { PoiId } from '@/types/ids.types';
-import type { WorldNodesById } from '@/types/worldNode.types';
+import type { NonCellPoiNode, WorldNodesById } from '@/types/worldNode.types';
+import { isNonCellNode } from '@/types/worldNode.types';
 
 /**
- * Обход дерева мира и общие операции над узлами.
- *
- * Дерево строится только на `childPoiIds`: отдельных списков вложенных POI и
- * локальных точек больше нет.
- */
-
-/**
- * Общий декремент мирового счётчика оставшихся дней.
+ * Уменьшает срок жизни места или блокировки входа при смене дня.
  *
  * ```text
  * null → не изменяется: состояние постоянно
@@ -53,15 +54,31 @@ export function collectDescendantPoiIds(nodesById: WorldNodesById, nodeId: strin
  * потомок успел бы выполнить собственный `onDayPass` до физического удаления.
  * Операция идемпотентна.
  */
-export function markPoiForRemoval(nodesById: WorldNodesById, poiId: PoiId): void {
+export function markPoiForRemoval(nodesById: WorldNodesById, poiId: PoiId, time: number): void {
   const node = nodesById[poiId];
   if (!node || node.parentId === null) {
     return;
   }
   node.pendingRemoval = true;
+  removeGroupReferences(nodesById, node, time);
 
   for (const childId of node.childPoiIds) {
-    markPoiForRemoval(nodesById, childId);
+    markPoiForRemoval(nodesById, childId, time);
+  }
+}
+
+/**
+ * Остальные отряды могут быть соседями удаляемого места в дереве. Например,
+ * при разрушении базы её патруль остаётся на карте, но теряет источник пополнения.
+ */
+function removeGroupReferences(nodesById: WorldNodesById, node: NonCellPoiNode, time: number) {
+  for (const id of getChildPoiIds(nodesById, node.rootCellId)) {
+    const observer = nodesById[id];
+    if (!isNonCellNode(observer) || !observer.group) continue;
+    if (observer.group.shelterId === node.id) delete observer.group.shelterId;
+    // У каждой размещённой мобильной группы есть позиция на карте региона.
+    releaseGroupTarget(observer.group, node.id, observer.regionPosition!, node.rootCellId);
+    if (node.group) forgetObservation(observer.group.awareness, node.id, time);
   }
 }
 

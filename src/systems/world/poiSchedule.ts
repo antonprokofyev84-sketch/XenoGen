@@ -1,16 +1,17 @@
+/**
+ * Общая проверка часов работы для входа игрока и размещения NPC. Временный
+ * отказ во входе конкретной партии не закрывает рабочие места для остальных.
+ */
 import type { TimeOfDayId } from '@/constants';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 /**
- * Открыт ли POI по расписанию в указанный тайм слот.
- *
- * Расписание - runtime копия template; его отсутствие означает, что POI всегда открыт.
- *
- * Это проверка исключительно расписания. `isEntryDisabled`,
- * `entryDisabledDaysLeft` и `PendingRemoval`
- * ограничивают вход игрока и проверяются отдельно.
+ * Закрывает место только явная отметка closed на этот период суток.
+ * Без расписания или без записи на выбранное время место считается открытым.
  */
-
-export function isPoiOpenAt(poi: NonCellPoiNode, timeOfDay: TimeOfDayId): boolean {
+export function isPoiOpenAt(
+  poi: Pick<NonCellPoiNode, 'schedule'>,
+  timeOfDay: TimeOfDayId,
+): boolean {
   return poi.schedule?.[timeOfDay] !== 'closed';
 }
