@@ -1,14 +1,18 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
-import { GAME_MINUTES_PER_REAL_SECOND, PLAYER_REGION_SPEED } from '@/data/region.rules';
+import { GAME_MINUTES_PER_REAL_SECOND } from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { createRegionActors, resolveActorRelation } from '@/systems/region/actors';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { advanceGroupAwareness, nextGroupAwarenessEvent } from '@/systems/region/groupAwareness';
 import { groupDestination } from '@/systems/region/groupMovement';
+import * as reactions from '@/systems/region/groupReaction';
 import { stepRegion } from '@/systems/region/stepRegion';
-import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
+import {
+  createTestGroup,
+  testRegionSimulation,
+  testRegionSnapshot,
+} from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import type { GroupAlert, RegionGroupSimulation } from '@/types/groupReaction.types';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
@@ -20,8 +24,9 @@ const observation = (overrides: Partial<GroupAlert> = {}): GroupAlert => ({
   priorityScore: 0,
   until: now + 60 * 60_000,
   lastSeenAt: now,
+  lastKnownComposition: { headcount: 1, fighterPower: 1 },
   lastKnownPosition: { ...player },
-  reaction: 'aggressive',
+  ...reactions.scriptedDecision('aggressive'),
   ...overrides,
 });
 function target({
@@ -46,20 +51,9 @@ function target({
 }
 const patrolScout = { strength: 50, innerRadius: 180, outerRadius: 320 };
 function snapshot(): RegionSimulation {
-  return {
-    travelMode: 'normal',
-    partyBaseSpeed: PLAYER_REGION_SPEED,
-    activeBattles: [],
-    cellId: '0-0',
-    nextDynamicPoiSequence: 1,
-    groupBattles: [],
-    playerProfile: { faction: 'player', power: 1, prosperity: 0 },
-    size: { width: 1600, height: 1600 },
+  return testRegionSimulation({
     currentTime: now,
     partyPosition: { ...player },
-    movementTarget: null,
-    members: [],
-    camp: null,
     scout: { strength: 50, innerRadius: 180, outerRadius: 240 },
     pois: {
       patrol: target({
@@ -71,7 +65,7 @@ function snapshot(): RegionSimulation {
         }),
       }),
     },
-  };
+  });
 }
 const group = (poi: RegionPoi) => {
   // Все вызовы используют patrol из snapshot(), имеющий detection и group.
@@ -91,16 +85,16 @@ function reliable(sim: RegionSimulation) {
 }
 function tick(sim: RegionSimulation, minutes: number, position: typeof player | null = player) {
   sim.currentTime += minutes * 60_000;
-  return advanceGroupAwareness(
-    sim.pois,
-    minutes,
-    sim.currentTime,
-    position
+  return advanceGroupAwareness(sim, minutes, sim.currentTime, {
+    player: position
       ? { partyPosition: position, playerProfile: sim.playerProfile, travelMode: sim.travelMode }
       : undefined,
-  );
+  });
 }
-afterEach(() => configureGameRng({ mode: 'random' }));
+afterEach(() => {
+  vi.restoreAllMocks();
+  configureGameRng({ mode: 'random' });
+});
 
 describe('Common mobile actors', () => {
   it('uses each employer on both sides of directed relations, including two mercenary groups', () => {
@@ -132,7 +126,8 @@ describe('Common mobile actors', () => {
     expect(actors[PLAYER_REGION_ACTOR_ID]).toEqual({
       id: PLAYER_REGION_ACTOR_ID,
       faction: 'player',
-      power: 1,
+      headcount: 1,
+      fighterPower: 1,
       prosperity: 0,
       position: player,
       discoveryDifficulty: 25,
@@ -152,8 +147,121 @@ describe('Common mobile actors', () => {
   });
 });
 
+describe('Window decisions in the shared scouting step', () => {
+  beforeEach(() => {
+    vi.spyOn(reactions, 'rollWindowContact');
+  });
+
+  it('finishes detection for all pairs before choosing actions and pursues only the best attack', () => {
+    const sim = snapshot();
+    const patrol = group(sim.pois.patrol);
+    patrol.baseWalkSpeed = 24;
+    patrol.reputation = -100;
+    patrol.windows = { attack: { max: 100 } };
+    sim.pois.caravan = target(
+      createTestGroup({
+        faction: 'independents',
+        fighterPower: 0.25,
+        detection: patrolScout,
+        windows: { avoid: { max: 100 } },
+      }),
+    );
+    configureGameRng({ mode: 'seeded', seed: 7 });
+    tick(sim, 5, { x: 220, y: 100 });
+    const caravan = group(sim.pois.caravan).awareness;
+    // После четырёх проверок видимости пятый бросок (52%) нейтрален при r = 0.
+    expect(caravan.observations.$player).toMatchObject({ intent: 'neutral', action: 'neutral' });
+    expect(caravan.observations.patrol).toMatchObject({
+      intent: 'hostile',
+      action: 'avoid',
+      threat: 'pursuit',
+    });
+    expect(caravan.maneuver).toMatchObject({ type: 'flee', task: 'evade' });
+    expect(patrol.awareness.observations).toMatchObject({
+      $player: { intent: 'hostile', action: 'attack' },
+      caravan: { intent: 'hostile', action: 'attack' },
+    });
+    expect(patrol.awareness.maneuver).toEqual({
+      type: 'pursue',
+      targetId: 'caravan',
+      task: 'moveToLastKnown',
+    });
+    const next = createSeededRng(7);
+    // Четыре обнаружения, четыре намерения, три враждебных действия.
+    for (let i = 0; i < 11; i++) next();
+    expect(gameRng()).toBe(next());
+  });
+
+  it('retains the single chase decision across failures and refreshes, then forgets it on expiry', () => {
+    const sim = snapshot();
+    const patrol = group(sim.pois.patrol);
+    patrol.reputation = 0;
+    const { observations } = patrol.awareness;
+    configureGameRng({ mode: 'seeded', seed: 2 });
+    tick(sim, 5, { x: 220, y: 100 });
+    const first = observations.$player;
+    expect(first).toMatchObject({ intent: 'neutral', action: 'neutral' });
+    expect(first.chaseResponse).toBeUndefined();
+    first.chaseResponse = 'flee';
+    first.threat = 'proximity';
+    patrol.reputation = 100;
+    sim.playerProfile.fighterPower = 4;
+    patrol.detection = { ...patrolScout, strength: 0 };
+    tick(sim, 1);
+    expect(observations.$player).toBe(first);
+    patrol.detection = { ...patrolScout, strength: 1000 };
+    const moved = { x: 120, y: 120 };
+    tick(sim, 2, moved);
+    expect(observations.$player).toMatchObject({
+      intent: 'neutral',
+      action: 'neutral',
+      chaseResponse: 'flee',
+      threat: 'proximity',
+      lastKnownComposition: { headcount: 1, fighterPower: 4 },
+      lastKnownPosition: moved,
+      lastSeenAt: sim.currentTime,
+      until: sim.currentTime + 60 * 60_000,
+    });
+    expect(observations.$player.priorityScore).not.toBe(first.priorityScore);
+    expect(reactions.rollWindowContact).toHaveBeenCalledTimes(1);
+    const expiry = observations.$player.until;
+    advanceGroupAwareness(sim, 2, expiry, { player: sim });
+    advanceGroupAwareness(sim, 0, expiry, { player: sim });
+    expect(observations.$player).toMatchObject({
+      intent: 'sympathetic',
+      action: 'neutral',
+    });
+    expect(observations.$player.chaseResponse).toBeUndefined();
+    expect(observations.$player.threat).toBeUndefined();
+    expect(reactions.rollWindowContact).toHaveBeenCalledTimes(2);
+    const next = createSeededRng(2);
+    // Три проверки видимости до истечения, ещё одна на границе и два намерения.
+    for (let i = 0; i < 6; i++) next();
+    expect(gameRng()).toBe(next());
+  });
+});
+
 describe('Pairwise observation and independent intervals', () => {
-  it('matches active and background observations when the clock starts between marks', () => {
+  it('remembers the last seen composition until a new successful observation', () => {
+    const sim = snapshot();
+    sim.pois.caravan = target({ ...createTestGroup({ headcount: 3, fighterPower: 2.5 }) });
+    reliable(sim);
+    tick(sim, 5);
+    const seen = group(sim.pois.patrol).awareness.observations;
+    expect(seen.$player.lastKnownComposition).toEqual({ headcount: 1, fighterPower: 1 });
+    const previous = seen.caravan;
+    group(sim.pois.caravan).headcount = 2;
+    sim.pois.caravan.discoveryDifficulty = 1001;
+    tick(sim, 1);
+    expect(seen.caravan).toBe(previous);
+    expect(previous.lastKnownComposition).toEqual({ headcount: 3, fighterPower: 2.5 });
+    sim.pois.caravan.discoveryDifficulty = 0;
+    tick(sim, 2);
+    expect(seen.caravan.lastKnownComposition).toEqual({ headcount: 2, fighterPower: 2.5 });
+    expect(seen.caravan.action).toBe(previous.action);
+  });
+
+  it('matches active and background observations between clock marks', () => {
     const sim = snapshot();
     sim.currentTime = now + 4 * 60_000 + 37_123;
     sim.partyPosition = { x: 1500, y: 1500 };
@@ -165,6 +273,7 @@ describe('Pairwise observation and independent intervals', () => {
     expect(observations.npc.lastSeenAt).toBe(now + 5 * 60_000);
     stepRegion(sim, 2);
     expect(observations.npc.lastSeenAt).toBe(now + 6 * 60_000);
+    expect(observations.npc.intent).toBe('hostile');
     const next = gameRng();
 
     reliable(closed);
@@ -244,36 +353,22 @@ describe('Pairwise observation and independent intervals', () => {
     sim.pois.caravan = target();
     const observer = group(sim.pois.patrol);
     observer.reputation = 100;
-    observer.profile = {
-      powerLogPoints: [0],
-      rows: [
-        { reputation: -100, chances: [{ aggression: 100, flee: 0 }] },
-        { reputation: 100, chances: [{ aggression: 0, flee: 100 }] },
-      ],
-    };
+    observer.windows = { attack: { max: 100 } };
     tick(sim, 5);
-    expect(observer.awareness.observations[PLAYER_REGION_ACTOR_ID].reaction).toBe('cowardly');
-    expect(observer.awareness.observations.caravan.reaction).toBe('aggressive');
+    expect(observer.awareness.observations[PLAYER_REGION_ACTOR_ID].action).toBe('neutral');
+    expect(observer.awareness.observations.caravan.action).toBe('attack');
     expect(sim.pois.caravan.discoveryState).toBe('hidden');
     const powerSim = snapshot();
     reliable(powerSim);
     powerSim.pois.weak = target({ fighterPower: 0.5 });
     powerSim.pois.strong = target({ fighterPower: 2 });
-    group(powerSim.pois.patrol).profile = {
-      powerLogPoints: [-1, 1],
-      rows: [
-        {
-          reputation: 0,
-          chances: [
-            { aggression: 0, flee: 100 },
-            { aggression: 100, flee: 0 },
-          ],
-        },
-      ],
+    group(powerSim.pois.patrol).windows = {
+      attack: { max: 100, from: 60, slope: 10 },
+      avoid: { max: 100, to: 40, slope: 10 },
     };
     tick(powerSim, 5, null);
-    expect(group(powerSim.pois.patrol).awareness.observations.weak.reaction).toBe('aggressive');
-    expect(group(powerSim.pois.patrol).awareness.observations.strong.reaction).toBe('cowardly');
+    expect(group(powerSim.pois.patrol).awareness.observations.weak.action).toBe('attack');
+    expect(group(powerSim.pois.patrol).awareness.observations.strong.action).toBe('avoid');
   });
   it('does not accelerate discovery of unknown B after noticing A', () => {
     const sim = snapshot();
@@ -290,8 +385,8 @@ describe('Pairwise observation and independent intervals', () => {
     expect(nextGroupAwarenessEvent(sim.pois, sim.currentTime)).toBe(2);
     expect(awareness.observations.a.until).toBe(now + 66 * 60_000);
     expect(awareness.observations.b).toBeUndefined();
-    // В 08:05 видим A, выбираем реакцию и пропускаем B. В 08:06 проверяем только A.
-    for (let i = 0; i < 4; i++) reference();
+    // В 08:05 два поиска, намерение и действие по A. В 08:06 проверяем только A.
+    for (let i = 0; i < 5; i++) reference();
     expect(gameRng()).toBe(reference());
   });
   it('does not recheck a known target on a search-only mark', () => {
@@ -324,7 +419,10 @@ describe('Pairwise observation and independent intervals', () => {
     const previous = structuredClone(awareness.observations[PLAYER_REGION_ACTOR_ID]);
     group(sim.pois.patrol).detection = { ...patrolScout, strength: 1 };
     tick(sim, 1, { x: 120, y: 100 });
-    expect(awareness.observations[PLAYER_REGION_ACTOR_ID]).toEqual(previous);
+    expect(awareness.observations[PLAYER_REGION_ACTOR_ID]).toEqual({
+      ...previous,
+      lostSight: true,
+    });
     expect(nextGroupAwarenessEvent(sim.pois, sim.currentTime)).toBe(2);
   });
   it('refreshes advantage from both live headcounts only on successful observation', () => {
@@ -346,19 +444,20 @@ describe('Pairwise observation and independent intervals', () => {
     tick(sim, 2, null);
     expect(score()).toBe(0.5);
   });
-  it('extends one pair without rerolling despite changed reputation, power and profile', () => {
+  it('extends one pair without rerolling despite changed reputation, power and windows', () => {
     const sim = snapshot();
     reliable(sim);
     tick(sim, 5);
     const observer = group(sim.pois.patrol);
-    const reaction = observer.awareness.observations[PLAYER_REGION_ACTOR_ID].reaction;
+    const action = observer.awareness.observations[PLAYER_REGION_ACTOR_ID].action;
     observer.reputation = 100;
-    observer.profile = REACTION_PROFILES.peaceful;
+    observer.windows = {};
     observer.headcount = 100;
     tick(sim, 1, { x: 110, y: 100 });
     expect(observer.awareness.observations[PLAYER_REGION_ACTOR_ID]).toMatchObject({
-      reaction,
+      action,
       until: now + 66 * 60_000,
+      lastKnownComposition: { headcount: 1, fighterPower: 1 },
       lastKnownPosition: { x: 110, y: 100 },
     });
   });
@@ -369,12 +468,13 @@ describe('Pairwise observation and independent intervals', () => {
     observer.awareness.observations[PLAYER_REGION_ACTOR_ID] = observation({
       until: now + 2 * 60_000,
     });
-    observer.profile = REACTION_PROFILES.peaceful;
+    observer.windows = {};
+    observer.reputation = 100;
     const reference = createSeededRng(reliableSeed());
     reference();
     reference();
     tick(sim, 2);
-    expect(observer.awareness.observations[PLAYER_REGION_ACTOR_ID].reaction).toBe('neutral');
+    expect(observer.awareness.observations[PLAYER_REGION_ACTOR_ID].action).toBe('neutral');
     expect(observer.awareness.observations[PLAYER_REGION_ACTOR_ID].until).toBe(now + 62 * 60_000);
     expect(gameRng()).toBe(reference());
   });
@@ -393,7 +493,7 @@ describe('Pairwise observation and independent intervals', () => {
     tick(sim, 1, null);
     expect(Object.keys(awareness.observations)).toEqual(['c']);
     expect(awareness.observations.c).toEqual(observation());
-    expect(groupDestination(sim.pois.patrol)).toEqual({ x: 400, y: 100 });
+    expect(groupDestination(sim.pois.patrol, sim.activeBattles)).toEqual({ x: 400, y: 100 });
     expect(nextGroupAwarenessEvent(sim.pois, sim.currentTime)).toBe(1);
   });
   it('sorts observers and targets by ID independently of source object insertion order', () => {
@@ -496,6 +596,6 @@ describe('Pairwise observation and independent intervals', () => {
     tick(sim, 5, null);
     expect(group(sim.pois.patrol).awareness.observations[PLAYER_REGION_ACTOR_ID]).toBeUndefined();
     stepRegion(sim, 0.1);
-    expect(groupDestination(sim.pois.patrol)).toEqual({ x: 200, y: 100 });
+    expect(groupDestination(sim.pois.patrol, sim.activeBattles)).toEqual({ x: 200, y: 100 });
   });
 });

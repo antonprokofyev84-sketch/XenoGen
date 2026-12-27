@@ -31,10 +31,16 @@ POI — узел места в дереве мира. Внутренние NPC s
 Отдельный манёвр группы использует попарную память по
 [приоритетам реакций](region-map-concept.md#выполнение-выбранной-реакции)
 и [правилам нескольких угроз](region-map-concept.md#бегство-от-нескольких-угроз).
-Фракция задаёт [профиль реакции](region-map-concept.md#профиль-реакции) и
-[взаимопомощь](region-battles.md#вероятность-помощи). [Приоритет целей](region-map-concept.md#приоритет-целей)
+Фракция задаёт [окна действий](region-map-concept.md#окна-действий-фракции),
+в том числе для [вмешательства в бой](region-battles.md#вероятность-помощи). [Приоритет целей](region-map-concept.md#приоритет-целей)
 зависит от фракции и архетипа.
 Несколько экземпляров могут использовать один template.
+
+Для [наёмной охраны](region-map-concept.md#сопровождение-каравана) с поведением
+`escort` можно задать в placement список `mercenaryFactions` вместо `details.faction`.
+Это непустой список уникальных ID фракций с `isMercenary: true`. Валидатор проверяет
+каждый вариант. При создании отряда игра равновероятно выбирает одну из фракций
+и записывает её ID в `details.faction` экземпляра. При открытии карты выбор сохраняется.
 
 Необязательное поле `mapEffect` задаёт [дым на карте](region-map-concept.md#дым-от-poi).
 При [создании POI во время симуляции](region-map-concept.md#создание-poi-в-симуляции)
@@ -146,7 +152,7 @@ POI с населением. Оба POI должны быть прямыми д�
 | `discoveryState`       | placement → `hidden`                   |
 | `discoveryDifficulty`  | placement → template → скрытность группы либо 0 у места |
 | `lifetimeDaysLeft`     | placement → template → `null`          |
-| `faction`              | placement → template → `undefined`     |
+| `faction`              | placement (фиксированная или из `mercenaryFactions`) → template → `undefined` |
 | `visitedTimes`         | placement → 0                          |
 | `lastTimeVisited`      | placement → `null`                     |
 

@@ -1,70 +1,86 @@
 /**
- * Начальные настройки фракций. Отсюда groupProfile.ts берёт профиль реакции,
- * веса при выборе цели и готовность вступить в чужой бой. При старте новой игры
+ * Начальные настройки фракций. Отсюда groupProfile.ts берёт окна действий,
+ * веса при выборе цели. При старте новой игры
  * initialReputation копируется в стор. Отношения NPC друг к другу заданы отдельно
  * в factionRelations.ts.
  */
-import type { FactionDefinitionMap } from '@/types/factions.types';
+import type { FactionDefinition, FactionDefinitionMap } from '@/types/factions.types';
+import type { ReactionWindow } from '@/types/groupReaction.types';
+
+/** У двух фракций наёмников различается только готовность напасть первыми. */
+function mercenaryFaction(attack: ReactionWindow): FactionDefinition {
+  return {
+    isMercenary: true,
+    windows: {
+      attack,
+      avoid: { max: 95, to: 0, slope: 1.5 },
+      help: { max: 85, from: 50, to: 50, slope: 2, minDelta: 25 },
+    },
+    initialReputation: -10,
+    targetMotivation: { advantage: 1, prosperity: 1, hostility: 2 },
+  };
+}
 
 export const FACTION_DEFINITIONS: FactionDefinitionMap = {
   scavengers: {
-    // На карте эту фракцию представляет тестовый отряд, который всегда убегает.
-    assistance: 25,
-    reactionProfileId: 'fixtureCowardly',
+    windows: {
+      attack: { max: 50, from: 90 },
+      avoid: { max: 70, to: 0 },
+      help: { max: 5, from: 40, to: 60 },
+    },
     initialReputation: -10,
     targetMotivation: { advantage: 2, prosperity: 3, hostility: 1 },
   },
   traders: {
-    // Торговцы не вступают добровольно в чужие бои. Их собственную охрану
-    // при нападении вызывает правило сопровождения из groupEscort.ts.
-    assistance: 0,
-    reactionProfileId: 'traders',
+    windows: {
+      attack: { max: 10, from: 85 },
+      avoid: { max: 60, to: 50 },
+      help: { max: 10, from: 55, to: 60, minDelta: 25 },
+    },
     initialReputation: 0,
     targetMotivation: { advantage: 3, prosperity: 0, hostility: 1 },
   },
-  mercenarys: {
-    assistance: 75,
-    reactionProfileId: 'mercenaries',
-    initialReputation: -10,
-    targetMotivation: { advantage: 1, prosperity: 1, hostility: 2 },
-  },
+  mercenarys: mercenaryFaction({ max: 75, from: 70, slope: 1.5 }),
+  mercenaryGuards: mercenaryFaction({ max: 10, from: 85 }),
   raiders: {
-    assistance: 50,
     initialReputation: -50,
-    reactionProfileId: 'raiders',
+    windows: {
+      attack: { max: 90, from: 60, slope: 1.5 },
+      avoid: { max: 100, to: 0, slope: 2 },
+      help: { max: 15, from: 30, to: 50, minDelta: 25 },
+    },
     targetMotivation: { advantage: 1, prosperity: 1, hostility: 1 },
   },
   beasts: {
-    assistance: 0,
     initialReputation: -80,
-    reactionProfileId: 'wildDogs',
+    windows: {
+      attack: { max: 100, from: 100 },
+      avoid: { max: 100, to: 0 },
+    },
     targetMotivation: { advantage: 1, prosperity: 0, hostility: 1 },
   },
   player: {
-    assistance: 0,
     initialReputation: 1000,
     targetMotivation: { advantage: 1, prosperity: 0, hostility: 1 },
   },
   // Для этих NPC отношение к игроку зависит только от личной симпатии.
   independents: {
-    assistance: 50,
     initialReputation: 0,
-    reactionProfileId: 'peaceful',
+    windows: {
+      help: { max: 50, from: 50, to: 50 },
+    },
     targetMotivation: { advantage: 3, prosperity: 0, hostility: 1 },
   },
   // Фракции для проверки разных начальных отношений к игроку.
   testAlly: {
-    assistance: 100,
     initialReputation: 80,
     targetMotivation: { advantage: 1, prosperity: 1, hostility: 1 },
   },
   testNeutral: {
-    assistance: 50,
     initialReputation: 0,
     targetMotivation: { advantage: 1, prosperity: 1, hostility: 1 },
   },
   testEnemy: {
-    assistance: 0,
     initialReputation: -80,
     targetMotivation: { advantage: 1, prosperity: 1, hostility: 1 },
   },

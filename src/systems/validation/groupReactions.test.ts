@@ -5,37 +5,8 @@ import {
   assertValidInitialData,
   validateInitialData,
 } from '@/systems/validation/validateInitialData';
-import type { ReactionProfileDefinition } from '@/types/groupReaction.types';
+import type { ReactionWindows } from '@/types/groupReaction.types';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
-
-const profile = (): ReactionProfileDefinition => ({
-  powerLogPoints: [-1, 0, 1],
-  rows: [
-    {
-      reputation: -100,
-      chances: [
-        { aggression: 10, flee: 20 },
-        { aggression: 30, flee: 20 },
-        { aggression: 50, flee: 20 },
-      ],
-    },
-    {
-      reputation: 100,
-      chances: [
-        { aggression: 0, flee: 0 },
-        { aggression: 10, flee: 0 },
-        { aggression: 20, flee: 0 },
-      ],
-    },
-  ],
-});
-function profileIssues(value: ReactionProfileDefinition) {
-  const bundle = createInitialDataBundle();
-  return validateInitialData({
-    ...bundle,
-    reactionProfiles: { ...bundle.reactionProfiles, test: value },
-  }).filter((issue) => issue.path.startsWith('REACTION_PROFILES.test'));
-}
 
 function withPopulatedHub(maxHeadcount: number, nightlyRecovery?: number, minGarrison?: number) {
   const bundle = createInitialDataBundle();
@@ -57,22 +28,76 @@ function withGroupBase(id: string, shelterId: string) {
   };
 }
 
+describe('Faction action windows', () => {
+  function withWindows(windows: ReactionWindows) {
+    const bundle = createInitialDataBundle();
+    return {
+      ...bundle,
+      factions: { ...bundle.factions, raiders: { ...bundle.factions.raiders, windows } },
+    };
+  }
+
+  it('accepts disabled actions, overlapping plateaus, a point, zero slope and fractional values', () => {
+    assertValidInitialData(withWindows({}));
+    assertValidInitialData(
+      withWindows({
+        attack: { max: 100, from: 0, to: 100, slope: 0 },
+        avoid: { max: 90.5, from: 0, to: 50, slope: 1.5 },
+        help: { max: 0, from: 50, to: 50, minDelta: 100 },
+      }),
+    );
+  });
+
+  it.each([
+    { windows: null, path: 'windows' },
+    { windows: [], path: 'windows' },
+    { windows: { help: 'always' }, path: 'windows.help' },
+    { windows: { avoid: { to: 0 } }, path: 'windows.avoid.max' },
+  ])('reports malformed reaction data at $path', ({ windows, path }) => {
+    const bundle = withWindows({});
+    Object.assign(bundle.factions.raiders, { windows });
+    expect(validateInitialData(bundle)).toContainEqual({
+      path: `FACTION_DEFINITIONS.raiders.${path}`,
+      message: expect.any(String),
+    });
+  });
+
+  it.each([-0.01, 100.01, NaN, Infinity, -Infinity])('rejects invalid percentage %s', (value) => {
+    const issues = validateInitialData(
+      withWindows({
+        attack: { max: value, from: value },
+        avoid: { max: 80, to: value },
+        help: { max: 10, minDelta: value },
+      }),
+    );
+    const paths = issues.map(({ path }) => path);
+    for (const field of ['attack.max', 'attack.from', 'avoid.to', 'help.minDelta'])
+      expect(paths).toContain(`FACTION_DEFINITIONS.raiders.windows.${field}`);
+  });
+
+  it.each([-1, NaN, Infinity, -Infinity])('rejects invalid slope %s', (slope) => {
+    expect(validateInitialData(withWindows({ help: { max: 80, slope } }))).toContainEqual({
+      path: 'FACTION_DEFINITIONS.raiders.windows.help.slope',
+      message: expect.any(String),
+    });
+  });
+
+  it('checks both boundaries of each window and reserves minDelta for help', () => {
+    const window = { max: 40, from: 40, to: 0, minDelta: 0 };
+    const issues = validateInitialData(
+      withWindows({ attack: window, avoid: window, help: window }),
+    );
+    expect(issues.map(({ path }) => path)).toEqual([
+      'FACTION_DEFINITIONS.raiders.windows.attack.to',
+      'FACTION_DEFINITIONS.raiders.windows.attack.minDelta',
+      'FACTION_DEFINITIONS.raiders.windows.avoid.to',
+      'FACTION_DEFINITIONS.raiders.windows.avoid.minDelta',
+      'FACTION_DEFINITIONS.raiders.windows.help.to',
+    ]);
+  });
+});
+
 describe('Reaction initial data', () => {
-  it.each([-1, 100.1, NaN, Infinity, -Infinity])('rejects faction assistance %s', (assistance) => {
-    const bundle = createInitialDataBundle();
-    const issues = validateInitialData({
-      ...bundle,
-      factions: { ...bundle.factions, raiders: { ...bundle.factions.raiders, assistance } },
-    });
-    expect(issues.map(({ path }) => path)).toContain('FACTION_DEFINITIONS.raiders.assistance');
-  });
-  it.each([0, 37.5, 100])('accepts faction assistance %s', (assistance) => {
-    const bundle = createInitialDataBundle();
-    assertValidInitialData({
-      ...bundle,
-      factions: { ...bundle.factions, raiders: { ...bundle.factions.raiders, assistance } },
-    });
-  });
   it.each([undefined, 0, -1, NaN, Infinity, -Infinity])(
     'requires positive integer mobile headcount (%s)',
     (headcount) => {
@@ -236,125 +261,41 @@ describe('Reaction initial data', () => {
     ])
       expect(issues).toContainEqual({ path, message: expect.any(String) });
   });
-  it('validates canonical references, profiles and faction definitions', () => {
+  it('validates canonical references, windows and faction definitions', () => {
     expect(() => assertValidInitialData(createInitialDataBundle())).not.toThrow();
-    expect(profileIssues(profile())).toEqual([]);
   });
   it.each([
-    { points: [] },
-    { points: [0, 0] },
-    { points: [1, 0] },
-    { points: [NaN] },
-    { points: [Infinity] },
-  ])('rejects invalid power axis $points', ({ points }) => {
-    expect(
-      profileIssues({ ...profile(), powerLogPoints: points }).some((issue) =>
-        issue.path.includes('powerLogPoints'),
-      ),
-    ).toBe(true);
-  });
-  it.each([
-    { points: [] },
-    { points: [0, 0] },
-    { points: [1, 0] },
-    { points: [-101] },
-    { points: [101] },
-    { points: [NaN] },
-    { points: [Infinity] },
-  ])('rejects invalid reputation axis $points', ({ points }) => {
-    const base = profile();
-    const issues = profileIssues({
-      ...base,
-      rows: points.map((reputation) => ({ reputation, chances: base.rows[0].chances })),
-    });
-    expect(
-      issues.some((issue) => issue.path.endsWith('.rows') || issue.path.endsWith('.reputation')),
-    ).toBe(true);
-  });
-  it('rejects rows with a different number of power cells', () => {
-    const base = profile();
-    expect(
-      profileIssues({
-        ...base,
-        rows: [{ ...base.rows[0], chances: base.rows[0].chances.slice(1) }],
-      }),
-    ).toContainEqual({
-      path: 'REACTION_PROFILES.test.rows.0.chances',
-      message: expect.any(String),
-    });
-  });
-  it.each(['aggression', 'flee'] as const)('rejects invalid %s values', (key) => {
-    for (const value of [-1, 101, NaN, Infinity, -Infinity]) {
-      expect(
-        profileIssues({
-          powerLogPoints: [0],
-          rows: [{ reputation: 0, chances: [{ aggression: 0, flee: 0, [key]: value }] }],
-        }),
-      ).toContainEqual({
-        path: `REACTION_PROFILES.test.rows.0.chances.0.${key}`,
-        message: expect.any(String),
-      });
-    }
-  });
-  it('rejects a sum above 100 and permits exact 100 and zero chances', () => {
-    const withChance = (aggression: number, flee: number) => ({
-      powerLogPoints: [0],
-      rows: [{ reputation: 0, chances: [{ aggression, flee }] }],
-    });
-    expect(profileIssues(withChance(60, 41))).toContainEqual({
-      path: 'REACTION_PROFILES.test.rows.0.chances.0',
-      message: expect.stringContaining('Сумма'),
-    });
-    expect(profileIssues(withChance(60, 40))).toEqual([]);
-    expect(profileIssues(withChance(0, 0))).toEqual([]);
-  });
-  it.each(['missing', 'constructor'])(
-    'rejects invalid faction reaction profile %s',
-    (reactionProfileId) => {
-      const bundle = createInitialDataBundle();
-      const issues = validateInitialData({
-        ...bundle,
-        factions: {
-          ...bundle.factions,
-          raiders: { ...bundle.factions.raiders, reactionProfileId },
-        },
-      });
-      expect(issues).toContainEqual({
-        path: 'FACTION_DEFINITIONS.raiders.reactionProfileId',
-        message: expect.any(String),
-      });
-    },
-  );
-  it('requires a profile resolved for the actual placement faction', () => {
+    { faction: 'testNeutral', message: 'окон' },
+    { faction: 'mercenarys', message: 'нанимателя' },
+    { faction: 'mercenaryGuards', message: 'нанимателя' },
+  ])('checks the resolved patrol faction $faction', ({ faction, message }) => {
     const bundle = createInitialDataBundle();
     const issues = validateInitialData({
       ...bundle,
       poisByCell: {
         ...bundle.poisByCell,
         '0-0': bundle.poisByCell['0-0']?.map((poi) =>
-          poi.id === 'fixturePatrol'
-            ? { ...poi, details: { ...poi.details, faction: 'testNeutral' } }
-            : poi,
+          poi.id === 'fixturePatrol' ? { ...poi, details: { ...poi.details, faction } } : poi,
         ),
       },
     });
     expect(issues).toContainEqual({
       path: 'INITIAL_POIS_BY_CELL.0-0.fixturePatrol',
-      message: expect.stringContaining('профиль'),
+      message: expect.stringContaining(message),
     });
   });
-  it('requires a faction profile even when the group has no automatic detection', () => {
+  it('requires faction windows even when the group has no automatic detection', () => {
     const bundle = createInitialDataBundle();
     const issues = validateInitialData({
       ...bundle,
       factions: {
         ...bundle.factions,
-        independents: { ...bundle.factions.independents, reactionProfileId: undefined },
+        independents: { ...bundle.factions.independents, windows: undefined },
       },
     });
     expect(issues).toContainEqual({
       path: 'INITIAL_POIS_BY_CELL.0-0.fixtureStealthGroup',
-      message: expect.stringContaining('профиль'),
+      message: expect.stringContaining('окон'),
     });
   });
   it.each([-101, 101, NaN, Infinity])(

@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { chooseFleeTarget } from '@/systems/region/fleeSteering';
-import { applyObservations, observedTarget } from '@/systems/region/groupManeuver';
+import { applyObservations } from '@/systems/region/groupManeuver';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { regionDistance } from '@/systems/region/movement';
-import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
+import { createTestGroup, testObservation, testRegionSnapshot } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import type { GroupAwareness, GroupFleeManeuver } from '@/types/groupReaction.types';
 import type { RegionPoi, RegionPoint } from '@/types/region.types';
@@ -149,8 +149,14 @@ describe('Boundary steering', () => {
         applyObservations(
           { awareness: awareness, longTermGoal: { type: 'wander' } },
           position,
-          { a: observedTarget(awareness.observations.a, threat, 'cowardly', i * 60000, 0) },
+          {
+            a: testObservation(threat, scriptedDecision('cowardly'), {
+              previous: awareness.observations.a,
+              time: i * 60000,
+            }),
+          },
           24,
+          { activeBattles: [] },
         );
         const next = chooseFleeTarget(position, size, [threat], maneuver);
         expect((next.y - position.y) * sign).toBeGreaterThan(0);
@@ -207,7 +213,9 @@ describe('Boundary steering', () => {
   it('keeps evading a continuously observed threat away from the wall, then ends withdrawal on its own deadline', () => {
     configureGameRng({ mode: 'seeded', seed: 33 });
     const awareness: GroupAwareness = {
-      observations: { $player: observedTarget(undefined, { x: 200, y: 800 }, 'cowardly', 0, 0) },
+      observations: {
+        $player: testObservation({ x: 200, y: 800 }, scriptedDecision('cowardly')),
+      },
       maneuver: { type: 'flee', task: 'evade', direction: { x: 0, y: 1 } },
     };
     const poi: RegionPoi = {
@@ -218,7 +226,7 @@ describe('Boundary steering', () => {
       discoveryDifficulty: 0,
       ...createTestGroup({
         faction: 'independents',
-        profile: REACTION_PROFILES.fixtureCowardly,
+        windows: { avoid: { max: 100 } },
         awareness,
       }),
     };
@@ -230,15 +238,13 @@ describe('Boundary steering', () => {
         { awareness: awareness, longTermGoal: { type: 'wander' } },
         poi.position,
         {
-          $player: observedTarget(
-            awareness.observations.$player,
-            { x: 200, y: poi.position.y },
-            'cowardly',
-            minute * 60000,
-            0,
-          ),
+          $player: testObservation({ x: 200, y: poi.position.y }, scriptedDecision('cowardly'), {
+            previous: awareness.observations.$player,
+            time: minute * 60000,
+          }),
         },
         24,
+        { activeBattles: [] },
       );
     }
     catchUpGroups(testRegionSnapshot({ poi }, size, 11 * 60000), 3);

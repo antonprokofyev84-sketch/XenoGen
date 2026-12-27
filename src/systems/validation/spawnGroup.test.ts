@@ -39,6 +39,17 @@ describe('Group dispatch authoring', () => {
     expect(validateInitialData(scenario())).toEqual([]);
   });
 
+  it('requires windows for the faction of a pack dispatched only by its base', () => {
+    const bundle = scenario();
+    const raiders = { ...bundle.factions.raiders, windows: undefined };
+    expect(
+      validateInitialData({ ...bundle, factions: { ...bundle.factions, raiders } }),
+    ).toContainEqual({
+      path: 'POI_TEMPLATES.pack',
+      message: expect.stringContaining('окон'),
+    });
+  });
+
   it.each([0, -1, 1.5, Infinity])(
     'rejects lifetime %s on a pack created only by spawnGroup',
     (lifetimeDaysLeft) => {
@@ -154,7 +165,7 @@ describe('Group dispatch authoring', () => {
     });
   });
 
-  it('checks archetype, faction, reaction profile and relations for unplaced groups', () => {
+  it('checks archetype, faction, reaction windows and relations for unplaced groups', () => {
     const group = { ...pack, archetypeId: 'missing', details: { faction: 'testEnemy' } };
     const issues = validateInitialData(scenario(group)).map((issue) => issue.path);
     expect(issues).toContain('POI_TEMPLATES.pack.archetypeId');

@@ -1,0 +1,183 @@
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { FACTION_DEFINITIONS } from '@/data/initial/factions';
+import { SCOUT_INTERVAL_GAME_MINUTES } from '@/data/region.rules';
+import * as volunteers from '@/systems/region/battleVolunteers';
+import { battleOf } from '@/systems/region/groupBattle';
+import { resolveGroupCharacteristics, scoutProfile } from '@/systems/region/groupCharacteristics';
+import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
+import * as reactions from '@/systems/region/groupReaction';
+import { planGroupStep } from '@/systems/region/groupStep';
+import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
+import * as rng from '@/systems/rolls/rng';
+import type { ReactionWindows } from '@/types/groupReaction.types';
+import type { RegionBattle, RegionPoi, RegionPoiSnapshot } from '@/types/region.types';
+
+const extended = process.env.REGION_ACCEPTANCE === '1';
+const runs = extended ? 30_000 : 100;
+const profiles: Record<string, ReactionWindows> = {
+  // Мобильная фракция наёмников проходит проверку наличия окон в initial-валидаторе.
+  mercenarys: FACTION_DEFINITIONS.mercenarys.windows!,
+  militia: {
+    attack: { max: 15, from: 50 },
+    avoid: { max: 70, to: 10 },
+    help: { max: 100, from: 35, to: 50, slope: 2.5 },
+  },
+};
+const stats = resolveGroupCharacteristics('patrol', {
+  threat: 0,
+  techLevel: 0,
+  prosperity: 0,
+  contamination: 0,
+});
+const detection = scoutProfile(stats.scouting);
+
+function squad(faction: string, headcount: number) {
+  return {
+    ...createTestGroup({ faction, headcount, baseWalkSpeed: stats.baseWalkSpeed }),
+    position: { x: 800, y: 800 },
+    discoveryState: 'hidden',
+    discoveryDifficulty: 0,
+    lifetimeDaysLeft: null,
+    templateId: 'fixturePatrol',
+  } satisfies RegionPoi;
+}
+
+function simulate(enemies: number, windows: ReactionWindows) {
+  const counts = {
+    noticed: 0,
+    chosen: 0,
+    ordered: 0,
+    refusedOrder: 0,
+    intercepted: 0,
+    late: 0,
+    arrived: 0,
+    rechecked: 0,
+    immediate: 0,
+    passed: 0,
+    refusedEntry: 0,
+    joined: 0,
+  };
+  // Изолированный сценарий с заранее заданной симпатией, без мотива ударить.
+  // Все последующие решения, передвижение и залпы выполняет обычный шаг региона.
+  const intent = vi
+    .spyOn(reactions, 'rollIntent')
+    .mockImplementation((relation) => (relation === 100 ? 'sympathetic' : 'neutral'));
+  const chance = vi.spyOn(rng, 'rollChance');
+  const check = volunteers.acceptsBattle;
+  const entry = vi.spyOn(volunteers, 'acceptsBattle').mockImplementation((...args) => {
+    counts.arrived++;
+    const prior = chance.mock.calls.length;
+    const accepted = check(...args);
+    if (chance.mock.calls.length > prior) {
+      counts.rechecked++;
+      if (accepted) counts.passed++;
+      else counts.refusedEntry++;
+    } else if (accepted) counts.immediate++;
+    return accepted;
+  });
+  function nextEvent(sim: RegionPoiSnapshot) {
+    const step = planGroupStep(sim);
+    step.finish(step.minutes);
+    sim.currentTime += step.minutes * 60_000;
+  }
+
+  function followOrder(sim: RegionPoiSnapshot, battle: RegionBattle) {
+    while (true) {
+      const engaged = battleOf(sim.activeBattles, 'patrol');
+      if (engaged && engaged !== battle) {
+        counts.intercepted++;
+        return;
+      }
+      if (entry.mock.calls.length) {
+        // Патруль мог вступить и погибнуть на том же залпе.
+        if (
+          battle.sides[1].some((p) => p.poiId === 'patrol') ||
+          battle.departed.some((p) => p.poiId === 'patrol')
+        )
+          counts.joined++;
+        return;
+      }
+      if (!sim.activeBattles.includes(battle)) {
+        counts.late++;
+        return;
+      }
+      nextEvent(sim);
+    }
+  }
+
+  for (let seed = 1; seed <= runs; seed++) {
+    vi.clearAllMocks();
+    rng.configureGameRng({ mode: 'seeded', seed });
+    const patrol = squad('independents', 10);
+    patrol.group.detection = detection;
+    patrol.group.windows = windows;
+    // Равномерная точка в круге и независимая фаза первого поиска относительно начала боя.
+    const distance = Math.sqrt(rng.gameRng()) * detection.outerRadius;
+    const angle = rng.gameRng() * Math.PI * 2;
+    patrol.position.x += distance * Math.cos(angle);
+    patrol.position.y += distance * Math.sin(angle);
+    const start = Math.floor(rng.gameRng() * SCOUT_INTERVAL_GAME_MINUTES * 60_000);
+    const sim = testRegionSnapshot(
+      { a: squad('traders', enemies), b: squad('independents', 10), patrol },
+      { width: 1600, height: 1600 },
+      start,
+    );
+    const [battle] = startGroupBattles(
+      sim.pois,
+      sim.activeBattles,
+      [battleContact('a', 'b')],
+      start,
+    );
+    while (sim.activeBattles.includes(battle) && !battle.consideredBy.patrol) nextEvent(sim);
+    if (!battle.consideredBy.patrol) continue;
+    counts.noticed++;
+    // Единственное решение с двумя установленными намерениями — помощь стороне b.
+    if (chance.mock.calls.length) counts.chosen++;
+    if (patrol.group.awareness.maneuver.type !== 'assist') {
+      counts.refusedOrder++;
+      continue;
+    }
+    counts.ordered++;
+    followOrder(sim, battle);
+  }
+  entry.mockRestore();
+  chance.mockRestore();
+  intent.mockRestore();
+  return counts;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  rng.configureGameRng({ mode: 'random' });
+});
+
+it.each([20, 30])(
+  'follows identical engagements from discovery to entry against %i',
+  (enemies) => {
+    expect(detection).toMatchObject({ strength: 45, outerRadius: 197.5 });
+    const patrols = Object.entries(profiles).map(([name, windows]) => {
+      const counts = simulate(enemies, windows);
+      if (extended)
+        console.info({
+          enemies,
+          name,
+          runs,
+          ...counts,
+          percent: (100 * counts.joined) / counts.noticed,
+        });
+      expect(counts.noticed).toBeGreaterThan(0);
+      expect(counts.chosen).toBe(counts.noticed);
+      expect(counts.ordered + counts.refusedOrder).toBe(counts.noticed);
+      expect(counts.arrived + counts.intercepted + counts.late).toBe(counts.ordered);
+      expect(counts.intercepted).toBe(0);
+      expect(counts.joined).toBe(counts.immediate + counts.passed);
+      expect(counts.rechecked).toBe(counts.passed + counts.refusedEntry);
+      expect(counts.arrived).toBe(counts.joined + counts.refusedEntry);
+      return counts;
+    });
+    expect(patrols[0].noticed).toBe(patrols[1].noticed);
+    expect(patrols[0].joined).toBeLessThan(patrols[1].joined);
+  },
+  180000,
+);

@@ -1,15 +1,16 @@
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GAME_MINUTES_PER_REAL_SECOND, PLAYER_REGION_SPEED } from '@/data/region.rules';
+import { GAME_MINUTES_PER_REAL_SECOND } from '@/data/region.rules';
 import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
 import { resolveInteractionNavigation } from '@/systems/interaction/resolveOptions';
-import { resolvePlayerScoutProfile } from '@/systems/region/playerScouting';
 import { createRegionSimulation } from '@/systems/region/snapshot';
+import { testRegionSimulation } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { resolveRegionPoiName } from '@/systems/world/locationPresentation';
 import { canEnterPoi, resolvePoiEntryBlock } from '@/systems/world/poiEntry';
+import { startRegionGame } from '@/systems/world/testRegionEntry';
 import type { RegionSimulation } from '@/types/region.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
@@ -40,10 +41,7 @@ const read = () => {
 };
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
 });
 
 afterEach(() => {
@@ -302,21 +300,8 @@ describe('Active regional scouting', () => {
 describe('Seeded scouting across frame rates', () => {
   function run(fps: number): Readonly<RegionSimulation> {
     configureGameRng({ mode: 'seeded', seed: 72 });
-    const snapshot: RegionSimulation = {
-      travelMode: 'normal',
-      partyBaseSpeed: PLAYER_REGION_SPEED,
-      activeBattles: [],
-      cellId: '0-0',
-      nextDynamicPoiSequence: 1,
-      groupBattles: [],
-      playerProfile: { faction: 'player', power: 1, prosperity: 0 },
-      size: { width: 1600, height: 1600 },
-      partyPosition: { x: 100, y: 100 },
+    const snapshot: RegionSimulation = testRegionSimulation({
       currentTime: new Date('2069-05-10T08:00:00').getTime(),
-      movementTarget: null,
-      camp: null,
-      members: [],
-      scout: resolvePlayerScoutProfile(),
       pois: {
         near: {
           templateId: 'fixtureHub',
@@ -333,7 +318,7 @@ describe('Seeded scouting across frame rates', () => {
           discoveryDifficulty: 40,
         },
       },
-    };
+    });
     const instance = new RegionController(snapshot, (value) => ({
       simulation: structuredClone(value),
     }));

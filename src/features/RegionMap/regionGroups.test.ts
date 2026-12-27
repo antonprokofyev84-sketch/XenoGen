@@ -7,9 +7,11 @@ import { RegionController } from '@/features/RegionMap/RegionController';
 import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
+import { startRegionGame } from '@/systems/world/testRegionEntry';
 import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
 
 const state = () => useGameState.getState();
@@ -23,10 +25,7 @@ const read = () => {
 };
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
 });
 afterEach(() => configureGameRng({ mode: 'random' }));
 
@@ -50,7 +49,7 @@ describe('Mobile encounters and world synchronization', () => {
   );
   it.each([
     [71, 'fixtureCaravan'],
-    [812, 'fixtureCaravan:observe'],
+    [8, 'fixtureCaravan:observe'],
   ] as const)(
     'reveals the moving group and enters its encounter atomically for seed %i',
     (seed, frameId) => {
@@ -91,8 +90,9 @@ describe('Mobile encounters and world synchronization', () => {
         priorityScore: 0,
         until: draft.world.currentTime + 60 * 60_000,
         lastSeenAt: draft.world.currentTime,
+        lastKnownComposition: { headcount: 1, fighterPower: 1 },
         lastKnownPosition: { ...poi.regionPosition },
-        reaction: 'neutral',
+        ...scriptedDecision('neutral'),
       };
       const other = createPoiNode(
         {

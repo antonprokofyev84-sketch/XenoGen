@@ -10,6 +10,7 @@ import { useGameState } from '@/state/useGameState';
 import { buildActionContext } from '@/systems/interaction/actionContext';
 import { createRegionActors } from '@/systems/region/actors';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
+import { groupPower } from '@/systems/region/groupCharacteristics';
 import { noticePlayerByGroup } from '@/systems/region/groupEncounters';
 import { groupSpeed } from '@/systems/region/groupMovement';
 import * as reactions from '@/systems/region/groupReaction';
@@ -18,6 +19,8 @@ import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
 import { resolveLocationPresentation } from '@/systems/world/locationPresentation';
+import { startRegionGame } from '@/systems/world/testRegionEntry';
+import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
 
 const state = () => useGameState.getState();
@@ -28,10 +31,7 @@ const read = () => {
     state().interactionSlice.actions.continueInteraction();
 };
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -72,8 +72,10 @@ describe('Instance regional levels and derived characteristics', () => {
     const poi = sim.pois.fixtureAggressiveGroup;
     // Новая игра размещает отряд из трёх бойцов.
     const group = poi.group!;
-    expect(group).toMatchObject({ headcount: 3, maxHeadcount: 3 });
-    expect(sim.pois.copy.group).toMatchObject({ headcount: 3, maxHeadcount: 5 });
+    expect(group.headcount).toBe(3);
+    expect(sim.pois.copy.group?.headcount).toBe(3);
+    expect(group).not.toHaveProperty('maxHeadcount');
+    expect(sim.pois.copy.group).not.toHaveProperty('maxHeadcount');
     expect(poi.regionLevelOverrides).toEqual(stored().regionLevelOverrides);
     expect(poi.regionLevelOverrides).not.toBe(stored().regionLevelOverrides);
     expect(group).not.toHaveProperty('regionLevels');
@@ -83,8 +85,9 @@ describe('Instance regional levels and derived characteristics', () => {
     group.headcount = 1;
     expect(stored().population).toEqual({ headcount: 3, maxHeadcount: 3 });
     const actors = createRegionActors(sim.pois);
-    expect(actors.fixtureAggressiveGroup.power).toBe(fighterPower);
-    expect(actors.copy.power).toBe(3 * fighterPower);
+    expect(actors.fixtureAggressiveGroup).not.toHaveProperty('power');
+    expect(groupPower(actors.fixtureAggressiveGroup)).toBe(fighterPower);
+    expect(groupPower(actors.copy)).toBe(3 * fighterPower);
     expect(groupSpeed(poi)).toBeCloseTo(32 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE);
     expect(groupSpeed(sim.pois.copy)).toBeCloseTo(31 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE);
 
@@ -101,13 +104,15 @@ describe('Instance regional levels and derived characteristics', () => {
     );
     expect(reopened.pois.fixtureAggressiveGroup.group).toMatchObject({
       headcount: 1,
-      maxHeadcount: 3,
       fighterPower,
       maxStamina,
       detection,
     });
-    expect(reopened.pois.copy.group).toMatchObject({ headcount: 3, maxHeadcount: 5 });
-    expect(createRegionActors(reopened.pois).fixtureAggressiveGroup.power).toBe(fighterPower);
+    expect(reopened.pois.copy.group?.headcount).toBe(3);
+    expect(state().poiSlice.pois.copy).toMatchObject({
+      population: { headcount: 3, maxHeadcount: 5 },
+    });
+    expect(groupPower(createRegionActors(reopened.pois).fixtureAggressiveGroup)).toBe(fighterPower);
     expect(groupSpeed(reopened.pois.fixtureAggressiveGroup)).toBeCloseTo(groupSpeed(poi));
     expect(template.population).toEqual({ headcount: 3 });
   });
@@ -116,7 +121,7 @@ describe('Instance regional levels and derived characteristics', () => {
     state().party.actions.setRegionTestSettings({ playerPower: 2.5, playerProsperity: 9 });
     const sim = createRegionSimulation(state());
     sim.currentTime += 5 * 60000;
-    advanceGroupAwareness(sim.pois, 5, sim.currentTime, sim);
+    advanceGroupAwareness(sim, 5, sim.currentTime, { player: sim });
     // fixtureAggressiveGroup имеет detection и гарантированно замечает игрока рядом со стартом.
     const mapScore =
       sim.pois.fixtureAggressiveGroup.group!.awareness.observations.$player.priorityScore;
@@ -196,7 +201,7 @@ describe('Instance regional levels and derived characteristics', () => {
     );
     expect(resolveLocationPresentation(state(), 'fixtureHub').regionLevels?.threat).toBe(3);
     const sim = createRegionSimulation(state());
-    expect(createRegionActors(sim.pois).copyA.power).toBeCloseTo(4 ** (7 / 9) * 4 ** (2 / 9));
+    expect(groupPower(createRegionActors(sim.pois).copyA)).toBeCloseTo(4 ** (7 / 9) * 4 ** (2 / 9));
     sim.partyPosition = { ...sim.pois.copyA.position };
     state().world.actions.synchronizeRegion(sim, { type: 'enterPoi', poiId: 'copyA' });
     expect(state().party.currentPartyPosition).toBe('copyA');
@@ -242,16 +247,30 @@ describe('Player test settings', () => {
       expect(state().party.actions.setRegionTestSettings({ playerProsperity })).toBe(false);
     },
   );
+  it('shares the test power across active members only', () => {
+    state().party.actions.setRegionTestSettings({ playerPower: 3.5 });
+    const solo = resolvePlayerRegionProfile(state());
+    expect(solo).toMatchObject({ headcount: 1, fighterPower: 3.5 });
+    expect(solo).not.toHaveProperty('power');
+    update((draft) => {
+      draft.party.activeIds.push('scout');
+      draft.party.reserveIds.push('reserve');
+    });
+    const party = resolvePlayerRegionProfile(state());
+    expect(party).toMatchObject({ headcount: 2, fighterPower: 1.75 });
+    expect(groupPower(party)).toBe(groupPower(solo));
+  });
+
   it('preserves fractional power and prosperity through entry, exit and inventory changes, then restores automatic prosperity', () => {
     expect(
       state().party.actions.setRegionTestSettings({ playerPower: 2.5, playerProsperity: 0 }),
     ).toBe(true);
-    expect(resolvePlayerRegionProfile(state())).toMatchObject({ power: 2.5, prosperity: 0 });
+    expect(resolvePlayerRegionProfile(state())).toMatchObject({ fighterPower: 2.5, prosperity: 0 });
     state().party.actions.setRegionTestSettings({ playerProsperity: 9 });
     const sim = createRegionSimulation(state());
     sim.partyPosition = { ...sim.pois.fixtureHub.position };
     state().world.actions.synchronizeRegion(sim, { type: 'enterPoi', poiId: 'fixtureHub' });
-    expect(resolvePlayerRegionProfile(state())).toMatchObject({ power: 2.5, prosperity: 9 });
+    expect(resolvePlayerRegionProfile(state())).toMatchObject({ fighterPower: 2.5, prosperity: 9 });
     update((draft) => {
       for (const container of Object.values(draft.inventory.containers)) container.money += 10000;
     });
@@ -259,7 +278,7 @@ describe('Player test settings', () => {
     read();
     state().world.actions.travelToPoi('0-0');
     expect(createRegionSimulation(state()).playerProfile).toMatchObject({
-      power: 2.5,
+      fighterPower: 2.5,
       prosperity: 9,
     });
     expect(state().party.actions.setRegionTestSettings({ playerProsperity: null })).toBe(true);
@@ -274,9 +293,10 @@ describe('Player test settings', () => {
       // Bootstrap создал память; запись после завершившегося поиска ещё действует.
       poi.group!.awareness.observations.$player = {
         priorityScore: 0,
-        reaction: 'aggressive',
+        ...reactions.scriptedDecision('aggressive'),
         lastSeenAt: draft.world.currentTime - 20 * 60000,
         until: draft.world.currentTime + 30 * 60000,
+        lastKnownComposition: { headcount: 1, fighterPower: 1 },
         lastKnownPosition: { x: 600, y: 800 },
       };
     });
@@ -289,7 +309,10 @@ describe('Player test settings', () => {
     );
     expect(state().world).toBe(world);
     expect(state().poiSlice).toBe(poiSlice);
-    expect(controller.getSimulation().playerProfile).toMatchObject({ power: 3.25, prosperity: 9 });
+    expect(controller.getSimulation().playerProfile).toMatchObject({
+      fighterPower: 3.25,
+      prosperity: 9,
+    });
     expect(controller.getSimulation().pois).toEqual(before);
     expect(controller.hud.getState()).toMatchObject({
       paused: true,
@@ -306,19 +329,28 @@ describe('Player test settings', () => {
         // Мобильная группа создана при старте игры.
         (draft.poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode).population!.headcount = 2;
       });
-      const spy = vi.spyOn(reactions, 'rollGroupReaction').mockReturnValue('neutral');
+      const spy = vi.spyOn(reactions, 'rollWindowContact');
+      const observed = { headcount: 1, fighterPower: 2.5 };
       if (operation === 'map') {
         const sim = createRegionSimulation(state());
         sim.pois.fixtureAggressiveGroup.position = { ...sim.partyPosition };
-        advanceGroupAwareness(sim.pois, 5, sim.currentTime + 5 * 60000, sim);
-      } else
+        advanceGroupAwareness(sim, 5, sim.currentTime + 5 * 60000, { player: sim });
+        const memory = sim.pois.fixtureAggressiveGroup.group?.awareness.observations;
+        expect(memory?.[PLAYER_REGION_ACTOR_ID].lastKnownComposition).toEqual(observed);
+      } else {
         update((draft) => {
           noticePlayerByGroup(draft, draft.poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode);
         });
+        const poi = state().poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode;
+        const memory = poi.group?.awareness.observations;
+        expect(memory?.[PLAYER_REGION_ACTOR_ID].lastKnownComposition).toEqual(observed);
+      }
       expect(
         spy.mock.calls.some(
-          ([, , observerPower, targetPower]) =>
-            Math.abs(observerPower - 2 * 4 ** (3 / 9)) < 1e-10 && targetPower === 2.5,
+          ([observer, target]) =>
+            observer.headcount === 2 &&
+            Math.abs(observer.fighterPower - 4 ** (3 / 9)) < 1e-10 &&
+            target.fighterPower === 2.5,
         ),
       ).toBe(true);
     },

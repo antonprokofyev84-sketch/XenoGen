@@ -1,13 +1,23 @@
 import { produce } from 'immer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GAME_MINUTES_PER_REAL_SECOND } from '@/data/region.rules';
+import {
+  GAME_MINUTES_PER_REAL_SECOND,
+  GROUP_SAFE_DISTANCE,
+  GROUP_THREAT_GRACE_MINUTES,
+  GROUP_WITHDRAW_MINUTES,
+} from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import { useGameState } from '@/state/useGameState';
+import { noticePlayerByGroup } from '@/systems/region/groupEncounters';
 import { groupDestination } from '@/systems/region/groupMovement';
+import { scriptedDecision } from '@/systems/region/groupReaction';
+import { regionDistance } from '@/systems/region/movement';
 import { createRegionSimulation } from '@/systems/region/snapshot';
+import { advance } from '@/systems/region/testGroupContact';
 import { configureGameRng } from '@/systems/rolls/rng';
+import { startRegionGame } from '@/systems/world/testRegionEntry';
 import type { GroupFleeManeuver } from '@/types/groupReaction.types';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
@@ -21,10 +31,7 @@ const read = () => {
 };
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
   useGameState.setState(
     produce(state(), (draft) => {
       const poi = draft.poiSlice.pois.fixtureCaravan as NonCellPoiNode;
@@ -35,8 +42,9 @@ beforeEach(() => {
       poi.group!.awareness.observations[PLAYER_REGION_ACTOR_ID] = {
         priorityScore: 0,
         until: draft.world.currentTime + 60 * 60_000,
-        reaction: 'cowardly',
+        ...scriptedDecision('cowardly'),
         lastSeenAt: draft.world.currentTime,
+        lastKnownComposition: { headcount: 1, fighterPower: 1 },
         lastKnownPosition: { x: position.x - 100, y: position.y },
       };
       // Та же fixture имеет awareness; текущий курс хранится отдельно от наблюдения.
@@ -54,6 +62,68 @@ beforeEach(() => {
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('Caught fleeing groups', () => {
+  it.each([false, true])(
+    'keeps a scripted escape across sightings and safe distance (prior contact=%s)',
+    (known) => {
+      useGameState.setState((draft) => {
+        const poi = draft.poiSlice.pois.fixtureCowardlyGroup as NonCellPoiNode;
+        poi.regionPosition = { x: 600, y: 800 };
+        // Bootstrap создал регион размещения отряда.
+        draft.world.regions[poi.rootCellId]!.partyPosition = { x: 620, y: 800 };
+        if (known) noticePlayerByGroup(draft, poi);
+        noticePlayerByGroup(draft, poi, 'cowardly');
+      });
+      const sim = createRegionSimulation(state());
+      const { fixtureCowardlyGroup: npc } = sim.pois;
+      sim.pois = { fixtureCowardlyGroup: npc };
+      // fixtureCowardlyGroup — мобильный отряд стартового региона.
+      const group = npc.group!;
+      group.detection = { strength: 1000, innerRadius: 400, outerRadius: 500 };
+      const { observations } = group.awareness;
+      expect(observations.$player.intent).toBe(known ? 'neutral' : null);
+      advance(sim, 2);
+      expect(observations.$player.threat).toBe('scripted');
+      advance(sim, 4);
+      expect(regionDistance(npc.position, sim.partyPosition)).toBeGreaterThan(GROUP_SAFE_DISTANCE);
+      expect(observations.$player.lastSeenAt).toBe(sim.currentTime);
+      expect(group.awareness.maneuver).toMatchObject({ type: 'flee', task: 'evade' });
+      sim.partyPosition = { x: 1500, y: 800 };
+      advance(sim, GROUP_THREAT_GRACE_MINUTES + GROUP_WITHDRAW_MINUTES);
+      expect(group.awareness.maneuver.type).toBe('ordinary');
+    },
+  );
+
+  it.each([false, true])(
+    'cancels flight from the player on an explicit change (other threat=%s)',
+    (otherThreat) => {
+      useGameState.setState(
+        produce(state(), (draft) => {
+          const poi = draft.poiSlice.pois.fixtureCaravan as NonCellPoiNode;
+          // beforeEach создал память о бегстве от игрока.
+          const { observations } = poi.group!.awareness;
+          const player = observations.$player;
+          Object.assign(player, {
+            intent: 'neutral',
+            action: 'neutral',
+            chaseResponse: 'flee',
+            threat: 'proximity',
+          });
+          if (otherThreat)
+            observations.fixturePatrol = { ...player, lastKnownPosition: { x: 500, y: 600 } };
+          noticePlayerByGroup(draft, poi, 'neutral');
+        }),
+      );
+      const awareness = caravan().group?.awareness;
+      expect(awareness?.observations.$player).toMatchObject({
+        intent: 'neutral',
+        action: 'neutral',
+      });
+      expect(awareness?.observations.$player.chaseResponse).toBeUndefined();
+      expect(awareness?.observations.$player.threat).toBeUndefined();
+      expect(awareness?.maneuver.type).toBe(otherThreat ? 'flee' : 'ordinary');
+    },
+  );
+
   it.each(['neutral', 'unseen'] as const)(
     'changes knowledge only on explicit contact during NPC-only flight (%s player)',
     (playerState) => {
@@ -63,14 +133,18 @@ describe('Caught fleeing groups', () => {
           // beforeEach и bootstrap создали awareness каравана.
           const awareness = poi.group!.awareness;
           if (playerState === 'neutral')
-            awareness.observations[PLAYER_REGION_ACTOR_ID].reaction = 'neutral';
+            Object.assign(
+              awareness.observations[PLAYER_REGION_ACTOR_ID],
+              scriptedDecision('neutral'),
+            );
           else delete awareness.observations[PLAYER_REGION_ACTOR_ID];
           awareness.observations.fixturePatrol = {
             priorityScore: 0,
             until: draft.world.currentTime + 60 * 60_000,
             lastSeenAt: draft.world.currentTime,
+            lastKnownComposition: { headcount: 1, fighterPower: 1 },
             lastKnownPosition: { x: 500, y: 600 },
-            reaction: 'cowardly',
+            ...scriptedDecision('cowardly'),
           };
           awareness.maneuver = {
             type: 'flee',
@@ -80,10 +154,11 @@ describe('Caught fleeing groups', () => {
           };
         }),
       );
-      const npcMemory = structuredClone(caravan().group?.awareness.observations.fixturePatrol);
-      const prior = structuredClone(
-        caravan().group?.awareness.observations[PLAYER_REGION_ACTOR_ID],
-      );
+      const { group } = caravan();
+      assert.isDefined(group);
+      const { observations } = group.awareness;
+      const npcMemory = structuredClone(observations.fixturePatrol);
+      const prior = structuredClone(observations[PLAYER_REGION_ACTOR_ID]);
       const instance = controller();
       instance.moveToPoi('fixtureCaravan');
       instance.confirmEntry();
@@ -95,7 +170,7 @@ describe('Caught fleeing groups', () => {
       }
       state().interactionSlice.actions.performAction('fixture:partWays');
       expect(caravan().group?.awareness.observations[PLAYER_REGION_ACTOR_ID]).toMatchObject({
-        reaction: 'neutral',
+        action: 'neutral',
         until: state().world.currentTime + 60 * 60_000,
         lastKnownPosition: prior?.lastKnownPosition ?? state().world.regions['0-0']?.partyPosition,
       });
@@ -118,8 +193,9 @@ describe('Caught fleeing groups', () => {
           priorityScore: 0,
           until: draft.world.currentTime + 60 * 60_000,
           lastSeenAt: draft.world.currentTime,
+          lastKnownComposition: { headcount: 1, fighterPower: 1 },
           lastKnownPosition: { x: 500, y: 600 },
-          reaction: 'cowardly',
+          ...scriptedDecision('cowardly'),
         };
         awareness.maneuver = {
           type: 'flee',
@@ -234,11 +310,12 @@ describe('Caught fleeing groups', () => {
       expect(caravan().regionPosition).toEqual(position);
       reopened.togglePause();
       reopened.advance(1 / GAME_MINUTES_PER_REAL_SECOND);
-      const group = reopened.getSimulation().pois.fixtureCaravan;
+      const sim = reopened.getSimulation();
+      const group = sim.pois.fixtureCaravan;
       if (!talk) {
         expect(group.position.x).toBeGreaterThan(position.x);
-        expect(groupDestination(group)).toEqual(waypoint);
-      } else expect(groupDestination(group)).not.toEqual(waypoint);
+        expect(groupDestination(group, sim.activeBattles)).toEqual(waypoint);
+      } else expect(groupDestination(group, sim.activeBattles)).not.toEqual(waypoint);
     },
   );
 });

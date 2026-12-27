@@ -4,7 +4,7 @@ import { PLAYER_REGION_SPEED, REGION_POI_CONTACT_DISTANCE } from '@/data/region.
 import { createRegionBattle } from '@/systems/region/groupBattle';
 import { battleContact } from '@/systems/region/groupContacts';
 import { stepRegion } from '@/systems/region/stepRegion';
-import { createTestGroup } from '@/systems/region/testGroup';
+import { createTestGroup, testRegionSimulation } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import type { PoiDiscoveryState, RegionPoi, RegionSimulation } from '@/types/region.types';
 
@@ -16,23 +16,9 @@ import {
 } from './playerScouting';
 
 function simulation(): RegionSimulation {
-  return {
-    travelMode: 'normal',
-    partyBaseSpeed: PLAYER_REGION_SPEED,
-    activeBattles: [],
-    cellId: '0-0',
-    nextDynamicPoiSequence: 1,
-    groupBattles: [],
-    playerProfile: { faction: 'player', power: 1, prosperity: 0 },
-    size: { width: 1600, height: 1600 },
-    currentTime: 0,
+  return testRegionSimulation({
     partyPosition: { x: 0, y: 0 },
-    movementTarget: null,
-    members: [],
-    camp: null,
-    scout: resolvePlayerScoutProfile(),
-    pois: {},
-  };
+  });
 }
 
 function poi(

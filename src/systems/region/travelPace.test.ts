@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import {
   MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE,
   PLAYER_REGION_SPEED,
@@ -9,12 +8,17 @@ import {
 import { createRegionActors } from '@/systems/region/actors';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { headcountWalkSpeed, scoutProfile } from '@/systems/region/groupCharacteristics';
-import { observedTarget } from '@/systems/region/groupManeuver';
 import { groupSpeed } from '@/systems/region/groupMovement';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { approximateGroupTravel } from '@/systems/region/groupStamina';
 import { planGroupStep } from '@/systems/region/groupStep';
 import { stepRegion } from '@/systems/region/stepRegion';
-import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
+import {
+  createTestGroup,
+  testObservation,
+  testRegionSimulation,
+  testRegionSnapshot,
+} from '@/systems/region/testGroup';
 import { npcPace } from '@/systems/region/travelPace';
 import { configureGameRng, gameRng } from '@/systems/rolls/rng';
 import type { RegionGroupSimulation } from '@/types/groupReaction.types';
@@ -22,26 +26,17 @@ import type { RegionPoi, RegionSimulation, RegionTravelMode } from '@/types/regi
 
 const size = { width: 100000, height: 100000 };
 function simulation(mode: RegionTravelMode = 'normal'): RegionSimulation {
-  return {
+  return testRegionSimulation({
     travelMode: mode,
-    partyBaseSpeed: PLAYER_REGION_SPEED,
-    playerProfile: { faction: 'player', power: 1, prosperity: 3 },
-    activeBattles: [],
-    cellId: '0-0',
-    nextDynamicPoiSequence: 1,
-    groupBattles: [],
+    playerProfile: { faction: 'player', headcount: 1, fighterPower: 1, prosperity: 3 },
     size,
-    currentTime: 0,
-    partyPosition: { x: 100, y: 100 },
     movementTarget: { type: 'point', position: { x: 10000, y: 100 } },
-    pois: {},
     scout: scoutProfile(50),
     members: [
       { id: 'a', name: 'A', stamina: 50, maxStamina: 100 },
       { id: 'b', name: 'B', stamina: 30, maxStamina: 100 },
     ],
-    camp: null,
-  };
+  });
 }
 function group(x = 100, speed = 24, stamina = 100): RegionPoi & { group: RegionGroupSimulation } {
   return {
@@ -56,19 +51,16 @@ function group(x = 100, speed = 24, stamina = 100): RegionPoi & { group: RegionG
       priorityWeights: { advantage: 1, prosperity: 0, hostility: 0 },
       baseWalkSpeed: speed,
       longTermGoal: { type: 'wander', waypoint: { x: 10000, y: 800 } },
-      profile: REACTION_PROFILES.fixtureAggressive,
+      windows: { attack: { max: 100 } },
       reputation: -50,
     }),
   };
 }
 function pursue(poi: ReturnType<typeof group>, targetId = 'b', target = { x: 10000, y: 800 }) {
-  poi.group.awareness.observations[targetId] = observedTarget(
-    undefined,
+  poi.group.awareness.observations[targetId] = testObservation(
     target,
-    'aggressive',
-    0,
-    1,
-    10000,
+    scriptedDecision('aggressive'),
+    { priorityScore: 1, duration: 10000 },
   );
   poi.group.awareness.maneuver = { type: 'pursue', task: 'moveToLastKnown', targetId };
 }
@@ -113,7 +105,7 @@ describe('NPC stamina and pace boundaries', () => {
     expect(first.minutes).toBeCloseTo(0.5);
     first.finish(0.5);
     expect(poi.group.stamina).toBe(20);
-    expect(npcPace(poi.group, true)).toBe('normal');
+    expect(npcPace(poi.group)).toBe('normal');
     for (let i = 0; i < 10; i++)
       planGroupStep(testRegionSnapshot(pois, size, (0.5 + i) * 60000)).finish(1);
     expect(poi.group.stamina).toBe(20);
@@ -123,12 +115,9 @@ describe('NPC stamina and pace boundaries', () => {
   });
   it('runs evasion to zero, then walks without negative NPC stamina', () => {
     const poi = group(100, 24, 0.5);
-    poi.group.awareness.observations.b = observedTarget(
-      undefined,
+    poi.group.awareness.observations.b = testObservation(
       { x: 0, y: 800 },
-      'cowardly',
-      0,
-      0,
+      scriptedDecision('cowardly'),
     );
     poi.group.awareness.maneuver = { type: 'flee', task: 'evade', waypoint: { x: 10000, y: 800 } };
     const pois = { a: poi, b: group(0, 0) };
@@ -187,7 +176,9 @@ describe('NPC stamina and pace boundaries', () => {
     expect(sim.activeBattles[0].nextTickAt).toBe(7.25 * 60000);
     configureGameRng({ mode: 'seeded', seed: 19 });
     const active: RegionSimulation['activeBattles'] = [];
-    const battles = catchUpGroups(testRegionSnapshot(closed, size, 180000, active), 3);
+    const absent = testRegionSnapshot(closed, size, 180000, active);
+    catchUpGroups(absent, 3);
+    const battles = absent.groupBattles;
     expect(active).toEqual(sim.activeBattles);
     expect(battles).toEqual(sim.groupBattles);
     expect(closed.a.group?.stamina).toBeCloseTo(sim.pois.a.group?.stamina ?? 0);

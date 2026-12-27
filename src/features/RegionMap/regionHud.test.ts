@@ -13,13 +13,14 @@ import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import { StrategicMap } from '@/features/StrategicMap/StrategicMap';
 import { useGameState } from '@/state/useGameState';
 import type { StoreState } from '@/state/useGameState';
+import { battleKey, createParticipant } from '@/systems/region/battleParticipants';
 import { createRegionPlace } from '@/systems/region/createRegionPlace';
-import { createParticipant } from '@/systems/region/groupBattle';
 import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
 import { regionPoiPresentation } from '@/systems/region/groupPresentation';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import * as snapshots from '@/systems/region/snapshot';
 import { configureGameRng } from '@/systems/rolls/rng';
-import { setFixtureRegionTime } from '@/systems/world/testRegionEntry';
+import { setFixtureRegionTime, startRegionGame } from '@/systems/world/testRegionEntry';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import { POI_CATEGORIES } from '@/types/poiContent.types';
 import type { PoiDiscoveryState } from '@/types/region.types';
@@ -33,10 +34,7 @@ vi.mock('@/state/useGameState', async (importOriginal) => {
 });
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  useGameState.getState().characters.actions.resetProtagonist();
-  useGameState.getState().world.actions.startNewGame();
+  startRegionGame();
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -243,11 +241,8 @@ it.each(['hidden', 'unknown'] as const)(
     sim.pois.fixtureAggressiveGroup.discoveryState = 'revealed';
     guard.awareness.maneuver = {
       type: 'assist',
-      battleId: battle.id,
-      side: 1,
-      waypoint: battle.position,
-      radius: 80,
-      escortTargetId: 'fixtureCaravan',
+      battleId: battleKey(battle),
+      order: { type: 'escort', side: 1 },
     };
     const controller = new RegionController(sim, synchronizeRegion);
     const marker = controller.getRenderFrame().poiPositions.fixturePatrol;
@@ -377,10 +372,11 @@ it('derives relation, pace and maneuver from the live group without leaking them
   group.reputation = 0;
   expect(marker().relation).toBe('neutral');
   group.awareness.observations[PLAYER_REGION_ACTOR_ID] = {
-    reaction: 'aggressive',
+    ...scriptedDecision('aggressive'),
     priorityScore: 1,
     until: 1000,
     lastSeenAt: 0,
+    lastKnownComposition: { headcount: 1, fighterPower: 1 },
     lastKnownPosition: { x: 500, y: 300 },
   };
   group.awareness.maneuver = {

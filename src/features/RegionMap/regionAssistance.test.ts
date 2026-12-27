@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, assert, describe, expect, it } from 'vitest';
 
 import { FACTION_DEFINITIONS } from '@/data/initial/factions';
 import { startingRegion } from '@/features/RegionMap/testPopulatedRegion';
@@ -11,16 +11,15 @@ import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng'
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('Faction assistance in a synchronized region', () => {
-  it('uses faction assistance for both traders and raiders', () => {
+  it('uses faction windows for both traders and raiders', () => {
     const { pois } = startingRegion();
-    expect(FACTION_DEFINITIONS.traders.assistance).toBe(0);
-    expect(pois.fixtureCaravan.group?.assistance).toBe(0);
-    expect(pois.fixturePatrol.group?.assistance).toBe(FACTION_DEFINITIONS.raiders.assistance);
+    expect(pois.fixtureCaravan.group?.windows).toBe(FACTION_DEFINITIONS.traders.windows);
+    expect(pois.fixturePatrol.group?.windows).toBe(FACTION_DEFINITIONS.raiders.windows);
   });
 
   it.each([
-    [21, 'ignore'],
-    [1, 'assist'],
+    [6, 'ignore'],
+    [1, 'volunteer'],
   ] as const)('persists the decision for seed %i through a real world sync', (seed, decision) => {
     const sim = startingRegion();
     const patrol = sim.pois.fixturePatrol;
@@ -40,19 +39,36 @@ describe('Faction assistance in a synchronized region', () => {
     configureGameRng({ mode: 'seeded', seed });
     stepRegion(sim, 0.1);
     const [battle] = sim.activeBattles;
-    expect(battle.decisions.fixturePatrol).toBe(decision);
+    expect(battle.consideredBy.fixturePatrol).toBe(true);
+    const { maneuver } = group.awareness;
+    const order = maneuver.type === 'assist' ? maneuver.order : undefined;
+    if (decision === 'ignore') expect(order).toBeUndefined();
+    else
+      expect(order).toEqual({
+        type: 'volunteer',
+        side: 0,
+        intents: { raiders: 'sympathetic', traders: 'hostile' },
+        pStart: 90,
+      });
     useGameState.getState().world.actions.synchronizeRegion(sim);
     const reopened = createRegionSimulation(useGameState.getState());
     const copy = reopened.activeBattles[0];
-    expect(copy.decisions).toEqual(battle.decisions);
-    expect(copy.decisions).not.toBe(battle.decisions);
+    expect(copy.consideredBy).toEqual(battle.consideredBy);
+    expect(copy.consideredBy).not.toBe(battle.consideredBy);
     // После синхронизации свободный патруль сохранил собственную память и манёвр.
     const memory = reopened.pois.fixturePatrol.group!.awareness;
-    expect(memory.maneuver.type).toBe(decision === 'assist' ? 'assist' : 'ordinary');
+    expect(memory.maneuver).toEqual(maneuver);
+    const saved = memory.maneuver.type === 'assist' ? memory.maneuver.order : undefined;
+    if (decision === 'volunteer') {
+      assert(saved?.type === 'volunteer');
+      assert(order?.type === 'volunteer');
+      expect(saved).not.toBe(order);
+      expect(saved.intents).not.toBe(order.intents);
+    } else expect(memory.maneuver.type).toBe('ordinary');
     configureGameRng({ mode: 'seeded', seed: 1 });
     stepRegion(reopened, 0.1);
     expect(gameRng()).toBe(createSeededRng(1)());
-    expect(copy.decisions.fixturePatrol).toBe(decision);
+    expect(memory.maneuver).toEqual(maneuver);
     useGameState.getState().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
     const cancelled = createRegionSimulation(useGameState.getState());
     expect(cancelled.activeBattles).toEqual([]);

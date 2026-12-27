@@ -2,7 +2,6 @@ import { ENEMY_TEMPLATES_DB } from '@/data/enemy.templates';
 import { FACTION_RELATIONS } from '@/data/initial/factionRelations';
 import { FACTION_DEFINITIONS } from '@/data/initial/factions';
 import { GROUP_ARCHETYPE_PROFILES } from '@/data/initial/groupArchetypes';
-import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import { ITEMS_TEMPLATES_DB } from '@/data/items.templates';
 import type { InitialDataBundle, ReferenceIdSets } from '@/systems/validation/validateInitialData';
 
@@ -19,8 +18,8 @@ import { REGION_MAP_DEFINITIONS } from './regions';
 /**
  * Собирает определения контента и начальное состояние мира для валидатора.
  *
- * Предметы и типы врагов передаются множествами ID; фракции и профили реакции —
- * definitions, чтобы валидатор проверял их параметры и связи.
+ * Предметы и типы врагов передаются множествами ID. Для фракций валидатор
+ * проверяет сами определения, включая окна и связи.
  */
 export function createReferenceIdSets(): ReferenceIdSets {
   return {
@@ -36,7 +35,6 @@ export function createInitialDataBundle(): InitialDataBundle {
     regionMaps: REGION_MAP_DEFINITIONS,
     factions: FACTION_DEFINITIONS,
     factionRelations: FACTION_RELATIONS,
-    reactionProfiles: REACTION_PROFILES,
     groupArchetypes: GROUP_ARCHETYPE_PROFILES,
     poisByCell: INITIAL_POIS_BY_CELL,
     poiTemplates: POI_TEMPLATES,

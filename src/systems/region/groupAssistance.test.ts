@@ -1,36 +1,53 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ESCORT_TEMPLATES } from '@/data/initial/fixtures/escort.fixture';
-import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import { ESCORT_RULES, REGION_POI_CONTACT_DISTANCE } from '@/data/region.rules';
-import { catchUpGroups } from '@/systems/region/catchUpGroups';
-import { createParticipant, withdrawBattleGroup } from '@/systems/region/groupBattle';
+import { createGroupActor } from '@/systems/region/actors';
+import { battleKey, createParticipant } from '@/systems/region/battleParticipants';
+import { observeBattles } from '@/systems/region/groupAssistance';
+import { withdrawBattleGroup } from '@/systems/region/groupBattle';
+import { scoutProfile } from '@/systems/region/groupCharacteristics';
 import {
   battleContact,
   orderBattleAssist,
   startGroupBattles,
 } from '@/systems/region/groupContacts';
 import { createGroupGoal } from '@/systems/region/groupPatrol';
-import { assistanceChance } from '@/systems/region/groupReaction';
-import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
+import * as reactions from '@/systems/region/groupReaction';
+import { intentChances, scriptedDecision } from '@/systems/region/groupReaction';
+import {
+  advanceClosed,
+  createTestGroup,
+  testRegionSnapshot,
+  testVolunteerOrder,
+} from '@/systems/region/testGroup';
+import { winChance } from '@/systems/region/winChance';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
-import type { RegionPoi, RegionPoiSnapshot } from '@/types/region.types';
+import type { RegionGroupSimulation } from '@/types/groupReaction.types';
+import type { RegionBattle, RegionPoi } from '@/types/region.types';
 
 const size = { width: 1600, height: 1600 };
 const scouting = { strength: 100, innerRadius: 300, outerRadius: 400 };
 const escort = ESCORT_TEMPLATES.fixturePatrol.movement;
 const seed = (value: number) => configureGameRng({ mode: 'seeded', seed: value });
 beforeEach(() => seed(13));
-afterEach(() => configureGameRng({ mode: 'random' }));
+afterEach(() => {
+  vi.restoreAllMocks();
+  configureGameRng({ mode: 'random' });
+});
 
-function party(x: number, faction = 'independents') {
+function party(
+  x: number,
+  faction = 'independents',
+  options: Partial<RegionGroupSimulation> = { windows: {} },
+) {
   return {
     templateId: 'fixturePatrol',
     discoveryState: 'hidden',
     discoveryDifficulty: 1000,
     lifetimeDaysLeft: null,
     position: { x, y: 800 },
-    ...createTestGroup({ faction, profile: REACTION_PROFILES.peaceful }),
+    ...createTestGroup({ faction, ...options }),
   } satisfies RegionPoi;
 }
 
@@ -40,7 +57,7 @@ function scene(mutual = false, defenders = 1) {
   b.group.headcount = defenders;
   const patrol = party(680);
   const group = patrol.group;
-  group.assistance = 100;
+  group.windows = { help: { max: 100 } };
   group.detection = scouting;
   // Первый поиск через полминуты, залп через пять минут после контакта.
   const sim = testRegionSnapshot({ a, b, patrol }, size, 4.5 * 60_000);
@@ -53,91 +70,166 @@ function scene(mutual = false, defenders = 1) {
   return { a, b, patrol, group, sim, battle: sim.activeBattles[0] };
 }
 
-function advance(sim: RegionPoiSnapshot, minutes: number, held?: string) {
-  sim.currentTime += minutes * 60_000;
-  return catchUpGroups(sim, minutes, held);
+function activeOrder(group: RegionGroupSimulation, battle: RegionBattle) {
+  const { maneuver } = group.awareness;
+  if (maneuver.type === 'assist' && maneuver.battleId === battleKey(battle)) return maneuver.order;
 }
 
-describe('Willingness and relative strength', () => {
-  it.each([
-    [0, 0, 0],
-    [25, 5, 45],
-    [50, 20, 80],
-    [75, 50, 95],
-    [100, 100, 100],
-  ])(
-    'interpolates assistance %i and clamps both ends of the strength ratio',
-    (level, weak, strong) => {
-      expect(assistanceChance(level, 1, 1)).toBe(level);
-      expect(assistanceChance(level, 1, 2)).toBe(weak);
-      expect(assistanceChance(level, 1, 100)).toBe(weak);
-      expect(assistanceChance(level, 2, 1)).toBe(strong);
-      expect(assistanceChance(level, 100, 1)).toBe(strong);
-    },
-  );
-  it('interpolates along both axes including the logarithmic power ratio', () => {
-    expect(assistanceChance(37.5, Math.SQRT2, 1)).toBeCloseTo(50);
-  });
-  it.each([false, true])(
-    'counts the observer and all live opponents, second attacker present = %s',
-    (extra) => {
-      const { sim, battle, group } = scene();
-      group.assistance = 50;
-      if (extra) {
-        sim.pois.c = party(600, 'scavengers');
-        battle.sides[0].push(createParticipant('c', sim.pois.c));
+describe('Volunteer intentions', () => {
+  it('chooses each side in exactly 12.5% of encounters between two neutral factions', () => {
+    const roll = vi.spyOn(reactions, 'rollIntent');
+    const chances = intentChances(0);
+    const outcomes = ['hostile', 'neutral', 'sympathetic'] as const;
+    const probability = [0, 0];
+    for (const first of outcomes) {
+      for (const second of outcomes) {
+        for (const confirmation of outcomes) {
+          const { a, b, patrol, group, battle, sim } = scene();
+          a.group.faction = 'traders';
+          b.group.faction = 'scavengers';
+          group.windows = { attack: { max: 100 }, help: { max: 100 } };
+          roll
+            .mockReset()
+            .mockReturnValueOnce(first)
+            .mockReturnValueOnce(second)
+            .mockReturnValueOnce(confirmation);
+          observeBattles(sim, createGroupActor('patrol', patrol), group);
+          const loneMotive = (first === 'neutral') !== (second === 'neutral');
+          expect(roll).toHaveBeenCalledTimes(loneMotive ? 3 : 2);
+          const order = activeOrder(group, battle);
+          expect(battle.consideredBy.patrol).toBe(true);
+          if (!order) continue;
+          expect(order).toEqual({
+            type: 'volunteer',
+            side: order.side,
+            intents: { scavengers: first, traders: second },
+            pStart: 100,
+          });
+          // Там, где третий бросок не нужен, сумма его трёх весов равна единице.
+          probability[order.side] +=
+            (chances[first] * chances[second] * chances[confirmation]) / 100 ** 3;
+        }
       }
-      // После обнаружения 77,27% проходит при 2:1 (80%), но не при 2:2 (50%).
-      seed(5);
-      advance(sim, 0.5);
-      expect(battle.decisions.patrol).toBe(extra ? 'ignore' : 'assist');
-    },
-  );
-  it('counts allied reinforcements at their current strength after the initiator leaves', () => {
-    const { sim, battle, group, a } = scene();
-    group.assistance = 50;
-    const ally = party(600, 'scavengers');
+    }
+    expect(probability).toEqual([0.125, 0.125]);
+  });
+
+  it('confirms only the lone motive and keeps the neutral roll for the other faction', () => {
+    const { a, b, patrol, group, sim, battle } = scene();
+    a.group.faction = 'beasts';
+    b.group.faction = 'traders';
+    const roll = vi
+      .spyOn(reactions, 'rollIntent')
+      .mockReturnValueOnce('neutral')
+      .mockReturnValueOnce('sympathetic')
+      .mockReturnValueOnce('sympathetic');
+    observeBattles(sim, createGroupActor('patrol', patrol), group);
+    expect(roll.mock.calls).toEqual([[-80], [0], [0]]);
+    expect(activeOrder(group, battle)).toEqual({
+      type: 'volunteer',
+      side: 1,
+      intents: { beasts: 'neutral', traders: 'sympathetic' },
+      pStart: 100,
+    });
+  });
+
+  it('requires the very same intention and does not use or overwrite a chase decision', () => {
+    const { a, b, patrol, group, sim, battle } = scene();
+    a.group.faction = 'traders';
+    b.group.faction = 'scavengers';
+    const pursuit = {
+      ...scriptedDecision('aggressive'),
+      lastKnownComposition: { headcount: 1, fighterPower: 1 },
+      lastKnownPosition: a.position,
+      priorityScore: 1,
+      lastSeenAt: sim.currentTime,
+      until: sim.currentTime + 3_600_000,
+    };
+    group.awareness.observations.a = { ...pursuit };
+    const roll = vi
+      .spyOn(reactions, 'rollIntent')
+      .mockReturnValueOnce('neutral')
+      .mockReturnValueOnce('sympathetic')
+      .mockReturnValueOnce('hostile');
+    observeBattles(sim, createGroupActor('patrol', patrol), group);
+    expect(roll).toHaveBeenCalledTimes(3);
+    expect(battle.consideredBy.patrol).toBe(true);
+    expect(activeOrder(group, battle)).toBeUndefined();
+    expect(group.awareness.observations.a).toEqual(pursuit);
+  });
+
+  it('rolls in faction ID order once per employer but counts four separate allied squads', () => {
+    const { sim, a, b, patrol, battle, group } = scene();
+    a.group.headcount = 4;
+    const guard = party(600, 'mercenaryGuards');
+    const escort = party(600, 'mercenarys');
+    guard.group = { ...guard.group, employerFactionId: 'independents' };
+    escort.group = { ...escort.group, employerFactionId: 'independents' };
+    const ally = party(600);
+    Object.assign(sim.pois, { guard, escort, ally });
+    for (const id of ['escort', 'guard', 'ally'])
+      battle.sides[1].push(createParticipant(id, sim.pois[id]));
+    group.windows = { help: { max: 100, from: 100 } };
+    seed(13);
+    const intents = vi.spyOn(reactions, 'rollIntent');
+    observeBattles(sim, createGroupActor('patrol', patrol), group);
+    expect(intents.mock.calls).toEqual([[100], [-100]]);
+    const order = activeOrder(group, battle);
+    expect(order).toMatchObject({
+      type: 'volunteer',
+      side: 1,
+      intents: { independents: 'sympathetic', raiders: 'hostile' },
+    });
+    const expected = winChance([b.group, escort.group, guard.group, ally.group, group], [a.group]);
+    expect(order).toMatchObject({ pStart: expect.closeTo(expected, 10) });
+  });
+
+  it('uses the live participants after the original attacker leaves', () => {
+    const { sim, a, b, battle, group, patrol } = scene();
     const enemy = party(600, 'raiders');
-    Object.assign(sim.pois, { ally, enemy });
     enemy.group.headcount = 2;
-    ally.group.fighterPower = 2;
-    battle.sides[1].push(createParticipant('ally', ally));
+    sim.pois.enemy = enemy;
     battle.sides[0].push(createParticipant('enemy', enemy));
     withdrawBattleGroup(sim.activeBattles, 'a', a.group.headcount, a.regionLevelOverrides);
     delete sim.pois.a;
-    seed(5);
-    advance(sim, 0.5);
-    expect(battle.decisions.patrol).toBe('assist');
+    group.windows = { help: { max: 100, from: 100 } };
+    seed(13);
+    observeBattles(sim, createGroupActor('patrol', patrol), group);
+    expect(activeOrder(group, battle)).toMatchObject({
+      type: 'volunteer',
+      side: 1,
+      pStart: expect.closeTo(winChance([b.group, group], [enemy.group]), 10),
+    });
   });
 });
 
 describe('NPC discovery and battle decisions', () => {
   it.each([
-    ['independents', 'assist'],
-    ['raiders', 'ignore'],
-  ])(
+    ['independents', 1],
+    ['raiders', 0],
+  ] as const)(
     'judges volunteers and defenders by their employers when hired by %s',
-    (employerFactionId, decision) => {
+    (employerFactionId, side) => {
       const { sim, battle, patrol, b } = scene();
+      expect(battle.consideredBy.patrol).toBeUndefined();
       b.group = { ...b.group, faction: 'mercenarys', employerFactionId: 'independents' };
       patrol.group = { ...patrol.group, faction: 'mercenarys', employerFactionId };
-      advance(sim, 0.5);
-      expect(battle.decisions.patrol).toBe(decision);
+      advanceClosed(sim, 0.5);
+      expect(activeOrder(patrol.group, battle)).toMatchObject({ type: 'volunteer', side });
     },
   );
 
   it('sends a peaceful patrol to the hidden battle, preserving player knowledge and volley time', () => {
     const { sim, battle, group } = scene();
-    advance(sim, 0.4);
-    expect(battle.decisions).toEqual({});
-    advance(sim, 0.1);
+    advanceClosed(sim, 0.4);
+    expect(battle.consideredBy).toEqual({});
+    advanceClosed(sim, 0.1);
     expect(group.awareness.maneuver).toMatchObject({
       type: 'assist',
-      side: 1,
-      battleId: battle.id,
-      radius: REGION_POI_CONTACT_DISTANCE,
+      battleId: battleKey(battle),
+      order: { type: 'volunteer', side: 1 },
     });
-    advance(sim, 4);
+    advanceClosed(sim, 4);
     expect(battle.sides[1].map(({ poiId }) => poiId)).toEqual(['b', 'patrol']);
     expect(battle.discoveryState).toBe('hidden');
     expect(battle.nextTickAt).toBe(9.5 * 60_000);
@@ -148,15 +240,15 @@ describe('NPC discovery and battle decisions', () => {
     battle.discoveryState = 'revealed';
     group.detection = { ...scouting, strength: 29 };
     seed(5);
-    advance(sim, 0.5);
-    expect(battle.decisions).toEqual({});
+    advanceClosed(sim, 0.5);
+    expect(battle.consideredBy).toEqual({});
     const rng = createSeededRng(5);
     rng();
     expect(gameRng()).toBe(rng());
     group.detection = scouting;
     seed(102);
-    advance(sim, 5);
-    expect(battle.decisions.patrol).toBe('assist');
+    advanceClosed(sim, 5);
+    expect(activeOrder(group, battle)).toMatchObject({ type: 'volunteer', side: 1 });
   });
   it('ignores a static battlefield and an active battle outside detection range', () => {
     const { sim, battle, patrol } = scene();
@@ -168,35 +260,43 @@ describe('NPC discovery and battle decisions', () => {
       discoveryDifficulty: 0,
     };
     seed(7);
-    advance(sim, 0.5);
-    expect(battle.decisions).toEqual({});
+    advanceClosed(sim, 0.5);
+    expect(battle.consideredBy).toEqual({});
     expect(gameRng()).toBe(createSeededRng(7)());
   });
-  it('keeps an aggressive patrol with zero assistance out of the battle', () => {
+  it('attacks a busy enemy even without a help window', () => {
     const { sim, group, battle } = scene();
-    group.assistance = 0;
-    group.profile = REACTION_PROFILES.fixtureAggressive;
-    advance(sim, 0.5);
-    expect(battle.decisions.patrol).toBe('ignore');
+    group.windows = { attack: { max: 100 } };
+    advanceClosed(sim, 0.5);
+    expect(activeOrder(group, battle)).toMatchObject({ type: 'volunteer', side: 1, pStart: 100 });
+    expect(group.awareness.maneuver.type).toBe('assist');
+  });
+  it('continues its task when refusing assistance even with a guaranteed avoid window', () => {
+    const { sim, group, battle } = scene();
+    group.windows = { avoid: { max: 100 } };
+    seed(5);
+    advanceClosed(sim, 1);
+    // Обнаружение, оба намерения и один бросок при нулевом шансе приказа.
+    const rng = createSeededRng(5);
+    for (let i = 0; i < 4; i++) rng();
+    expect(gameRng()).toBe(rng());
+    expect(battle.consideredBy.patrol).toBe(true);
     expect(group.awareness.maneuver.type).toBe('ordinary');
   });
-  it('uses the flight profile for the portion left after refusing assistance', () => {
-    const { sim, group, battle, patrol } = scene();
-    group.assistance = 25;
-    group.profile = REACTION_PROFILES.fixtureCowardly;
-    seed(5);
-    advance(sim, 1);
-    expect(battle.decisions.patrol).toBe('flee');
-    expect(group.awareness.maneuver.type).toBe('flee');
-    expect(patrol.position.x).toBeGreaterThan(680);
+  it('can support the attacker when neither side is defending in a mutual chase', () => {
+    const { sim, group, battle } = scene(true);
+    group.faction = 'raiders';
+    advanceClosed(sim, 0.5);
+    expect(battle.initiatorId).toBeNull();
+    expect(activeOrder(group, battle)).toMatchObject({ type: 'volunteer', side: 0 });
   });
-  it.each(['mutual', 'both', 'attacker', 'neither'])('stays neutral in a %s encounter', (kind) => {
-    const { sim, group, battle, a, b } = scene(kind === 'mutual');
-    if (kind === 'both') a.group.faction = b.group.faction;
-    if (kind === 'attacker') group.faction = a.group.faction;
-    if (kind === 'neither') group.faction = 'scavengers';
-    advance(sim, 0.5);
-    expect(battle.decisions.patrol).toBe('ignore');
+  it('rolls once for a faction present on both sides and has no direction to support', () => {
+    const { sim, group, battle, a, b } = scene();
+    a.group.faction = b.group.faction;
+    const intents = vi.spyOn(reactions, 'rollIntent');
+    advanceClosed(sim, 0.5);
+    expect(intents).toHaveBeenCalledExactlyOnceWith(100);
+    expect(battle.consideredBy.patrol).toBe(true);
     expect(group.awareness.maneuver.type).toBe('ordinary');
   });
   it.each([740, 760])('picks the nearest eligible battle with an ID tie break at x=%i', (x) => {
@@ -204,94 +304,199 @@ describe('NPC discovery and battle decisions', () => {
     sim.pois.c = party(x);
     sim.pois.d = party(x, 'raiders');
     startGroupBattles(sim.pois, sim.activeBattles, [battleContact('d', 'c')], sim.currentTime);
-    advance(sim, 0.5);
+    seed(13);
+    advanceClosed(sim, 0.5);
     const nearest = x === 740 ? sim.activeBattles[1] : battle;
     expect(group.awareness.maneuver).toMatchObject({
       type: 'assist',
-      battleId: nearest.id,
+      battleId: battleKey(nearest),
+    });
+    const other = nearest === battle ? sim.activeBattles[1] : battle;
+    expect(activeOrder(group, nearest)).toMatchObject({
+      type: 'volunteer',
       side: x === 740 ? 0 : 1,
     });
-    expect(sim.activeBattles.map((entry) => entry.decisions.patrol).sort()).toEqual([
-      'assist',
-      'ignore',
-    ]);
+    expect(other.consideredBy.patrol).toBe(true);
+    // Два обнаружения, четыре намерения и два броска приказа даже при 100%.
+    const rng = createSeededRng(13);
+    for (let i = 0; i < 8; i++) rng();
+    expect(gameRng()).toBe(rng());
+  });
+  it('evaluates battles in ID order and can send a patrol farther when the nearer roll fails', () => {
+    const { sim, group, battle } = scene();
+    sim.pois.c = party(740);
+    sim.pois.d = party(740, 'raiders');
+    startGroupBattles(sim.pois, sim.activeBattles, [battleContact('d', 'c')], sim.currentTime);
+    group.windows = { help: { max: 50 } };
+    // Первый бой дальше, но его бросок 23,4% проходит. Второй получает 97,4%.
+    seed(4);
+    advanceClosed(sim, 0.5);
+    expect(activeOrder(group, battle)).toMatchObject({ type: 'volunteer', side: 1, pStart: 50 });
+    expect(sim.activeBattles[1].consideredBy.patrol).toBe(true);
+    expect(group.awareness.maneuver).toMatchObject({ type: 'assist', battleId: battleKey(battle) });
   });
   it('preserves a refusal across ten further searches without consuming another roll', () => {
     const { sim, group, battle } = scene();
-    group.assistance = 50;
+    group.windows = { help: { max: 50 } };
     seed(10);
-    advance(sim, 0.5);
-    expect(battle.decisions.patrol).toBe('ignore');
+    advanceClosed(sim, 0.5);
+    expect(battle.consideredBy.patrol).toBe(true);
+    expect(activeOrder(group, battle)).toBeUndefined();
     const reference = structuredClone(sim);
     // scene создаёт patrol с группой. В эталоне отключаем поиск после первого решения.
     delete reference.pois.patrol.group!.detection;
     // С этим seed обе стороны промахиваются на протяжении десяти залпов.
-    seed(102);
-    advance(sim, 50);
+    seed(336);
+    advanceClosed(sim, 50);
     const next = gameRng();
     expect(sim.activeBattles).toHaveLength(1);
-    expect(battle.decisions.patrol).toBe('ignore');
-    seed(102);
-    advance(reference, 50);
+    expect(battle.consideredBy.patrol).toBe(true);
+    seed(336);
+    advanceClosed(reference, 50);
+    expect(activeOrder(group, battle)).toBeUndefined();
     expect(sim.activeBattles).toEqual(reference.activeBattles);
     expect(gameRng()).toBe(next);
   });
+  it.each([false, true])(
+    'keeps helping under pursuit unless it chooses flight (evade=%s)',
+    (evade) => {
+      const { sim, group, battle, patrol } = scene();
+      const enemy = party(800, 'raiders');
+      enemy.discoveryDifficulty = 0;
+      sim.pois.enemy = enemy;
+      group.windows = evade ? { avoid: { max: 100 } } : {};
+      enemy.group.awareness.maneuver = {
+        type: 'pursue',
+        targetId: 'patrol',
+        task: 'moveToLastKnown',
+      };
+      enemy.group.awareness.observations.patrol = {
+        ...scriptedDecision('aggressive'),
+        lastKnownComposition: { headcount: 1, fighterPower: 1 },
+        lastKnownPosition: { ...patrol.position },
+        priorityScore: 1,
+        lastSeenAt: sim.currentTime,
+        until: sim.currentTime + 3_600_000,
+      };
+      orderBattleAssist(sim, 'patrol', battle, testVolunteerOrder(1));
+      advanceClosed(sim, 0.5);
+      const record = group.awareness.observations.enemy;
+      if (evade) expect(record.threat).toBe('pursuit');
+      else expect(record.chaseResponse).toBe('stay');
+      expect(group.awareness.maneuver.type).toBe(evade ? 'flee' : 'assist');
+    },
+  );
+
   it('cancels the approach when allies win before the patrol arrives', () => {
     const { sim, patrol, group, b } = scene(false, 15);
     patrol.position.x = 850;
     b.group.fighterPower = 100;
-    const outcomes = advance(sim, 5);
-    expect(outcomes[0].winnerIds).toEqual(['b']);
+    advanceClosed(sim, 5);
+    expect(sim.groupBattles[0].winnerIds).toEqual(['b']);
     expect(group.awareness.maneuver.type).toBe('ordinary');
     expect(patrol.position.x).toBeLessThan(850);
     expect(patrol.position.x).toBeGreaterThan(600 + REGION_POI_CONTACT_DISTANCE);
   });
   it('excludes the held speaker until the next regular search after leaving', () => {
     const { sim, battle, group } = scene();
-    advance(sim, 1, 'patrol');
-    expect(battle.decisions).toEqual({});
+    advanceClosed(sim, 1, 'patrol');
+    expect(battle.consideredBy).toEqual({});
     expect(group.awareness.maneuver.type).toBe('ordinary');
     seed(102);
-    advance(sim, 4.4);
-    expect(battle.decisions).toEqual({});
-    advance(sim, 0.1);
-    expect(battle.decisions.patrol).toBe('assist');
+    advanceClosed(sim, 4.4);
+    expect(battle.consideredBy).toEqual({});
+    advanceClosed(sim, 0.1);
+    expect(activeOrder(group, battle)).toMatchObject({ type: 'volunteer', side: 1 });
   });
 });
 
 describe('Escort priority', () => {
+  it.each([634, 652])(
+    'cancels the other guard’s volunteer order when the first joins, second starts at x=%i',
+    (x) => {
+      seed(4);
+      const guard = (pos: number, faction: string, employerFactionId?: string) =>
+        party(pos, faction, {
+          employerFactionId,
+          headcount: 2,
+          baseWalkSpeed: 32,
+          detection: scoutProfile(45),
+          longTermGoal: {
+            type: 'escort',
+            targetPoiId: 'caravan',
+            followDistance: 74,
+            waypoint: { x: pos + 2, y: 800 },
+          },
+        });
+      const first = guard(634, 'independents');
+      const second = guard(x, 'mercenarys', 'traders');
+      const sim = testRegionSnapshot(
+        {
+          a: party(600, 'scavengers', { headcount: 2 }),
+          b: party(600),
+          caravan: party(660, 'traders'),
+          second,
+          first,
+        },
+        size,
+        4.99 * 60_000,
+      );
+      const [battle] = startGroupBattles(
+        sim.pois,
+        sim.activeBattles,
+        [battleContact('a', 'b')],
+        sim.currentTime,
+      );
+      advanceClosed(sim, 0.01);
+      expect(activeOrder(first.group, battle)).toMatchObject({ type: 'volunteer', side: 1 });
+      expect(activeOrder(second.group, battle)).toMatchObject({ type: 'volunteer', side: 0 });
+      // В одном случае оба дошли разом, в другом второй ещё в пути.
+      advanceClosed(sim, 0.5);
+      expect(battle.consideredBy.second).toBe(true);
+      expect(second.group.awareness.maneuver.type).toBe('ordinary');
+      advanceClosed(sim, 1.5);
+      expect(battle.sides.map((side) => side.map((p) => p.poiId))).toEqual([['a'], ['b', 'first']]);
+    },
+  );
+
   it('does not call an escort when the protected group volunteers in another battle', () => {
     const { sim, battle } = scene();
     const guard = party(710, 'scavengers');
     guard.group.longTermGoal = createGroupGoal({ ...escort, targetPoiId: 'patrol' });
     sim.pois.guard = guard;
-    advance(sim, 4.5);
+    advanceClosed(sim, 4.5);
     expect(battle.sides[1].map(({ poiId }) => poiId)).toEqual(['b', 'patrol']);
-    expect(battle.decisions.patrol).toBe('assist');
-    expect(battle.decisions.guard).toBeUndefined();
+    expect(battle.consideredBy.patrol).toBe(true);
+    expect(sim.pois.patrol.group?.awareness.maneuver.type).toBe('ordinary');
+    expect(battle.consideredBy.guard).toBeUndefined();
     expect(guard.group.awareness.maneuver.type).toBe('ordinary');
   });
 
-  it('does not send a caravan to assist its own guard even if the faction always helps', () => {
+  it.each([
+    {
+      guard: 'b',
+      targetPoiId: 'patrol',
+      scenario: 'does not send a caravan to assist its own guard',
+    },
+    {
+      guard: 'patrol',
+      targetPoiId: 'a',
+      scenario: 'never sends a guard to fight its own employer',
+    },
+  ] as const)('$scenario', ({ guard, targetPoiId }) => {
     const { sim, group, b, battle } = scene();
-    b.group.longTermGoal = createGroupGoal({ ...escort, targetPoiId: 'patrol' });
-    advance(sim, 0.5);
+    const escortGroup = guard === 'patrol' ? group : b.group;
+    escortGroup.longTermGoal = createGroupGoal({ ...escort, targetPoiId });
+    advanceClosed(sim, 0.5);
     expect(group.awareness.maneuver.type).toBe('ordinary');
-    expect(battle.decisions.patrol).toBe('ignore');
-  });
-  it('never sends a guard to fight its own employer on behalf of its faction', () => {
-    const { sim, group, battle } = scene();
-    group.longTermGoal = createGroupGoal({ ...escort, targetPoiId: 'a' });
-    advance(sim, 0.5);
-    expect(battle.decisions.patrol).toBe('ignore');
-    expect(group.awareness.maneuver.type).toBe('ordinary');
+    expect(battle.consideredBy.patrol).toBe(true);
   });
   it('interrupts a voluntary approach immediately on the caravan signal without another search', () => {
     const { sim, group, battle } = scene();
     sim.pois.fixtureCaravan = party(810, 'scavengers');
     group.longTermGoal = createGroupGoal(escort);
-    advance(sim, 0.5);
-    expect(group.awareness.maneuver).toMatchObject({ type: 'assist', battleId: battle.id });
+    advanceClosed(sim, 0.5);
+    expect(group.awareness.maneuver).toMatchObject({ type: 'assist', battleId: battleKey(battle) });
     sim.pois.z = party(810, 'raiders');
     startGroupBattles(
       sim.pois,
@@ -299,12 +504,11 @@ describe('Escort priority', () => {
       [battleContact('z', 'fixtureCaravan')],
       sim.currentTime,
     );
-    advance(sim, 0.1);
+    advanceClosed(sim, 0.1);
     expect(group.awareness.maneuver).toMatchObject({
       type: 'assist',
-      battleId: sim.activeBattles[1].id,
-      escortTargetId: 'fixtureCaravan',
-      radius: ESCORT_RULES.supportRadius,
+      battleId: battleKey(sim.activeBattles[1]),
+      order: { type: 'escort', side: 0 },
     });
   });
   it('detects an attack on its employer beyond the signal even while aiding another faction member', () => {
@@ -312,8 +516,8 @@ describe('Escort priority', () => {
     const caravan = party(910, 'scavengers');
     sim.pois.fixtureCaravan = caravan;
     group.longTermGoal = createGroupGoal(escort);
-    orderBattleAssist(sim, 'patrol', battle, 1);
-    expect(group.awareness.maneuver).toMatchObject({ type: 'assist', battleId: battle.id });
+    orderBattleAssist(sim, 'patrol', battle, testVolunteerOrder(1));
+    expect(group.awareness.maneuver).toMatchObject({ type: 'assist', battleId: battleKey(battle) });
     sim.pois.z = party(910, 'raiders');
     startGroupBattles(
       sim.pois,
@@ -321,23 +525,24 @@ describe('Escort priority', () => {
       [battleContact('z', 'fixtureCaravan')],
       sim.currentTime,
     );
-    group.assistance = 0;
-    advance(sim, 0.5);
+    const intents = vi.spyOn(reactions, 'rollIntent');
+    advanceClosed(sim, 0.5);
+    expect(intents).not.toHaveBeenCalled();
     expect(caravan.position.x - patrol.position.x).toBeGreaterThan(ESCORT_RULES.alertRadius);
     expect(group.awareness.maneuver).toMatchObject({
       type: 'assist',
-      battleId: sim.activeBattles[1].id,
-      radius: ESCORT_RULES.supportRadius,
-      side: 0,
+      battleId: battleKey(sim.activeBattles[1]),
+      order: { type: 'escort', side: 0 },
     });
+    expect(sim.activeBattles[1].consideredBy.patrol).toBe(true);
   });
   it('does not abandon the caravan when its fellow guard is attacked outside signal range', () => {
     const { sim, b, group, battle } = scene();
     group.longTermGoal = createGroupGoal(escort);
     b.group.longTermGoal = createGroupGoal(escort);
     sim.pois.fixtureCaravan = party(850, 'scavengers');
-    advance(sim, 0.5);
-    expect(battle.decisions.patrol).toBe('ignore');
+    advanceClosed(sim, 0.5);
+    expect(battle.consideredBy.patrol).toBe(true);
     expect(group.awareness.maneuver.type).toBe('ordinary');
   });
 });

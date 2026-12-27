@@ -18,6 +18,8 @@ export const GROUP_OBSERVE_INTERVAL_GAME_MINUTES = 2;
 export const GROUP_AREA_SEARCH_RADIUS = 120;
 export const GROUP_AREA_SEARCH_MINUTES = 8;
 export const PRIORITY_SWITCH_MARGIN = 0.2;
+/** Радиус обхода и граница, на которой группа замечает сближение с игроком. */
+export const GROUP_SAFE_DISTANCE = 100;
 export const GROUP_THREAT_GRACE_MINUTES = 3;
 export const GROUP_WITHDRAW_MINUTES = 2;
 /** Полоса отталкивания от края и максимальный вклад одной внутренней нормали. */
@@ -38,19 +40,6 @@ export const CARAVAN_ROUTE_RULES = {
 export const GROUP_ALERT_MINUTES = 60;
 export const GROUP_BRIBE_MEMORY_MINUTES = 24 * 60;
 export const GROUP_NO_ATTACK_MINUTES = 15;
-
-/** Строки по assistance, столбцы по log2(силы защиты с наблюдателем / силы нападения). */
-export const GROUP_ASSISTANCE = {
-  levels: [0, 25, 50, 75, 100],
-  powerLogPoints: [-1, 0, 1],
-  chances: [
-    [0, 0, 0],
-    [5, 25, 45],
-    [20, 50, 80],
-    [50, 75, 95],
-    [100, 100, 100],
-  ],
-} as const;
 
 export const REGION_BATTLE_RULES = {
   tickMinutes: 5,

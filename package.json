@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:region-balance": "cross-env REGION_ACCEPTANCE=1 vitest run winChance.test winChanceMixed.test groupReaction.test battleIntervention.test volunteerBalance.test --maxWorkers=2 --silent=false",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

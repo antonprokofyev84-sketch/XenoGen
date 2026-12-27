@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { INITIAL_CELLS } from '@/data/initial/cells';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { resolveGroupPresentation } from '@/systems/region/groupPresentation';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createCellNode, createPoiNode } from '@/systems/world/initialWorldFactory';
 import { resolveRegionPoiName } from '@/systems/world/locationPresentation';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
@@ -27,14 +28,39 @@ function patrol(reaction: GroupReaction | null) {
           [PLAYER_REGION_ACTOR_ID]: {
             priorityScore: 0,
             until: 1000,
-            reaction,
+            ...scriptedDecision(reaction),
             lastSeenAt: 0,
+            lastKnownComposition: { headcount: 1, fighterPower: 1 },
             lastKnownPosition: { x: 0, y: 0 },
           },
         };
   return poi;
 }
 describe('Group medallion information', () => {
+  it('distinguishes avoiding the player, active flight and waiting for a battle', () => {
+    const poi = patrol('neutral');
+    // patrol() создаёт раскрытую группу с памятью игрока.
+    const { awareness } = poi.group!;
+    const player = awareness.observations.$player;
+    const show = () => resolveGroupPresentation('revealed', poi.group);
+    player.action = 'avoid';
+    expect(show()).toMatchObject({ state: 'cowardly', hint: 'Avoiding you · Patrolling' });
+    Object.assign(player, {
+      action: 'neutral',
+      chaseResponse: 'flee',
+      threat: 'proximity',
+    });
+    awareness.maneuver = { type: 'flee', task: 'evade' };
+    expect(show()).toMatchObject({ state: 'cowardly', hint: 'Frightened · Fleeing' });
+    delete player.threat;
+    awareness.maneuver = {
+      type: 'waitForBattle',
+      targetId: 'hunter',
+    };
+    expect(show()).toMatchObject({ state: 'alerted', activity: 'Waiting for the battle to end' });
+    expect(resolveGroupPresentation('hidden', poi.group)).toBeNull();
+  });
+
   it('does not turn NPC-only awareness into an alert about the player', () => {
     const poi = patrol('aggressive');
     // createPoiNode создал awareness патруля; переносим ту же память на другого NPC.

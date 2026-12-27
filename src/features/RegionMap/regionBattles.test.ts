@@ -1,4 +1,8 @@
-import { produce } from 'immer';
+/**
+ * Сквозные проверки боёв NPC от контакта на карте до сохранения в мире. Сравниваем
+ * открытый регион, повторное открытие и время внутри POI. Проверяем, что потери,
+ * помощь и места битвы переживают смену экранов и не применяются повторно.
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
@@ -9,142 +13,43 @@ import {
 } from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
+import {
+  battlefield,
+  battlefieldId,
+  controller,
+  hunter,
+  isolatePair,
+  prepare,
+  prepareBattlefield,
+  prepareTimedBattle,
+  read,
+  startBattleWorld,
+  state,
+  update,
+  victim,
+} from '@/features/RegionMap/testRegionBattle';
+import type { BattlePoi } from '@/features/RegionMap/testRegionBattle';
+import { poiDraft } from '@/state/gameSlices/poi';
 import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
-import { buildActionContext } from '@/systems/interaction/actionContext';
-import { resolveInteractionOptions } from '@/systems/interaction/resolveOptions';
-import { createParticipant } from '@/systems/region/groupBattle';
+import { interventionChance } from '@/systems/region/battleIntervention';
+import { battleKey, createParticipant } from '@/systems/region/battleParticipants';
+import { battleMembers } from '@/systems/region/battleVolunteers';
 import {
   battleContact,
   orderBattleAssist,
   startGroupBattles,
 } from '@/systems/region/groupContacts';
-import { observedTarget } from '@/systems/region/groupManeuver';
 import { groupSpeed } from '@/systems/region/groupMovement';
+import { scriptedDecision } from '@/systems/region/groupReaction';
+import { planGroupStep } from '@/systems/region/groupStep';
 import { createRegionSimulation } from '@/systems/region/snapshot';
+import { testVolunteerOrder } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
-import { resolveLocationPresentation } from '@/systems/world/locationPresentation';
-import {
-  enterFixtureHub,
-  setFixturePopulationTemplate,
-  setFixtureRegionTime,
-} from '@/systems/world/testRegionEntry';
+import { enterFixtureHub, setFixtureRegionTime } from '@/systems/world/testRegionEntry';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
-import type { CellNode, NonCellPoiNode, RegionGroupRuntime } from '@/types/worldNode.types';
-
-type BattlePoi = NonCellPoiNode & { group: RegionGroupRuntime };
-
-const state = () => useGameState.getState();
-const update = (operation: (draft: StoreState) => void) =>
-  useGameState.setState(produce(state(), operation));
-const controller = () => new RegionController(createRegionSimulation(state()), synchronizeRegion);
-const read = () => {
-  while (state().interactionSlice.currentInteraction?.currentEntry)
-    state().interactionSlice.actions.continueInteraction();
-};
-const victim = 'fixtureStealthGroup';
-const hunter = 'fixtureAggressiveGroup';
-function prepare() {
-  update((draft) => {
-    for (const [id, position] of Object.entries({
-      fixtureCaravan: { x: 100, y: 1400 },
-      fixturePatrol: { x: 100, y: 100 },
-      fixtureCowardlyGroup: { x: 1400, y: 1400 },
-      fixtureAggressiveGroup: { x: 600, y: 800 },
-      fixtureStealthGroup: { x: 700, y: 800 },
-    })) {
-      const poi = draft.poiSlice.pois[id] as NonCellPoiNode;
-      poi.regionPosition = position;
-    }
-    // Bootstrap initializes this region and the hunter's awareness.
-    draft.world.regions['0-0']!.partyPosition = { x: 1500, y: 400 };
-    const poi = draft.poiSlice.pois[hunter] as NonCellPoiNode;
-    // The reacting fixture has awareness from InitialWorldFactory.
-    const memory = poi.group!.awareness;
-    memory.maneuver = { type: 'pursue', task: 'moveToLastKnown', targetId: victim };
-    memory.observations[victim] = {
-      priorityScore: 0,
-      until: draft.world.currentTime + 60 * 60000,
-      lastSeenAt: draft.world.currentTime,
-      lastKnownPosition: { x: 700, y: 800 },
-      reaction: 'aggressive',
-    };
-    (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'hidden';
-  });
-}
-
-function isolatePair() {
-  for (const id of ['fixtureCaravan', 'fixturePatrol', 'fixtureCowardlyGroup', 'fixtureDogDen'])
-    state().poiSlice.actions.markPoiForRemoval(id);
-}
-
-/** Контакт при запуске. Четыре попадания слабой стороны убивают одного сильного бойца. */
-function prepareTimedBattle(start = state().world.currentTime) {
-  isolatePair();
-  update((draft) => {
-    draft.world.currentTime = start;
-    // Новая игра уже открыла регион с таверной.
-    const region = draft.world.regions['0-0']!;
-    region.lastSimulatedTime = start;
-    region.partyPosition = { x: 1136, y: 1104 };
-    const attacker = draft.poiSlice.pois[hunter] as BattlePoi;
-    const defender = draft.poiSlice.pois[victim] as BattlePoi;
-    attacker.regionPosition = { x: 700 - REGION_POI_CONTACT_DISTANCE, y: 800 };
-    attacker.population.headcount = 6;
-    attacker.regionLevelOverrides.threat = 9;
-    attacker.regionLevelOverrides.techLevel = 0;
-    defender.population.headcount = 10;
-    defender.regionLevelOverrides.threat = 0;
-    defender.regionLevelOverrides.techLevel = 0;
-    attacker.group.awareness.observations[victim] = observedTarget(
-      undefined,
-      { x: 700, y: 800 },
-      'aggressive',
-      start,
-      0,
-    );
-  });
-  configureGameRng({ mode: 'seeded', seed: 41 });
-}
-
-/** Первый залп завершает бой с одной потерей, следующий бросок создаёт место. */
-const battlefieldSeed = 140;
-
-function prepareBattlefield(start = state().world.currentTime) {
-  prepareTimedBattle(start);
-  update((draft) => {
-    for (const id of [hunter, victim]) {
-      const poi = draft.poiSlice.pois[id] as BattlePoi;
-      poi.regionLevelOverrides.threat = 4;
-      poi.regionLevelOverrides.techLevel = 4;
-      poi.regionLevelOverrides.prosperity = 4;
-      if (id === victim) poi.population.headcount = 1;
-    }
-  });
-  configureGameRng({ mode: 'seeded', seed: battlefieldSeed });
-}
-
-const battlefieldId = 'dynamic:0-0:1';
-const battlefield = () => state().poiSlice.pois[battlefieldId] as NonCellPoiNode;
-
-function advanceToFirstVolley(path: string, seed: number) {
-  if (path === 'active') {
-    configureGameRng({ mode: 'seeded', seed });
-    const instance = controller();
-    instance.togglePause();
-    instance.advance(5 / GAME_MINUTES_PER_REAL_SECOND);
-    return instance.getSimulation();
-  }
-  enterFixtureHub();
-  read();
-  configureGameRng({ mode: 'seeded', seed });
-  state().world.actions.changeTime(5);
-  expect(state().poiSlice.pois[victim]).toBeUndefined();
-  expect(state().world.regions['0-0']?.lastSimulatedTime).toBe(state().world.currentTime);
-  state().world.actions.travelToPoi('0-0');
-  return createRegionSimulation(state());
-}
+import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
 
 function battleState(instance: RegionController) {
   const { currentTime, activeBattles, groupBattles, pois } = instance.getSimulation();
@@ -155,23 +60,67 @@ function battleState(instance: RegionController) {
     counts: [pois[hunter]?.group?.headcount, pois[victim]?.group?.headcount],
   });
 }
-
-beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
-  prepare();
-});
+beforeEach(startBattleWorld);
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('NPC battle world transactions', () => {
+  it.each([hunter, victim])(
+    'persists a waiting raider and resolves cancellation after removal of %s',
+    (removed) => {
+      const sim = createRegionSimulation(state());
+      const id = 'fixturePatrol';
+      // Патруль и охотник созданы в prepare(), оба преследуют одну цель.
+      const patrol = sim.pois[id].group!;
+      // В prepare() охотник получил намерение напасть на victim.
+      patrol.awareness = structuredClone(sim.pois[hunter].group!.awareness);
+      startGroupBattles(
+        sim.pois,
+        sim.activeBattles,
+        [battleContact(hunter, victim)],
+        sim.currentTime,
+      );
+      synchronizeRegion(sim);
+      configureGameRng({ mode: 'seeded', seed: 5 });
+      const reopened = createRegionSimulation(state());
+      expect(reopened.pois[id].group?.awareness.maneuver).toEqual({
+        type: 'waitForBattle',
+        targetId: victim,
+      });
+      expect(reopened.activeBattles[0].consideredBy[id]).toBe(true);
+      state().poiSlice.actions.markPoiForRemoval(removed);
+      const pending = createRegionSimulation(state());
+      expect(pending.activeBattles).toHaveLength(0);
+      const next = createSeededRng(5);
+      expect(gameRng()).toBe(next()); // Открытие и чтение снимка не бросают реакцию.
+      const observer = pending.pois[id].group;
+      if (removed === victim) {
+        expect(observer?.awareness.maneuver.type).toBe('ordinary');
+        expect(observer?.awareness.observations[victim]).toBeUndefined();
+      } else {
+        // Обычное движение остальных отрядов исключено из проверки случайности.
+        pending.pois = { [id]: pending.pois[id], [victim]: pending.pois[victim] };
+        planGroupStep(pending);
+        expect(observer?.awareness.observations[victim]).toMatchObject({
+          intent: 'hostile',
+          lastSeenAt: pending.currentTime,
+        });
+        expect(observer?.awareness.maneuver.type).not.toBe('waitForBattle');
+        next();
+        planGroupStep(pending);
+      }
+      expect(gameRng()).toBe(next());
+    },
+  );
+
   it('resumes an assist after a sync and cancels it on pending and physical removal', () => {
     // В этой сцене первый динамический ID может получить только место боя.
     state().poiSlice.actions.markPoiForRemoval('fixtureDogDen');
     setFixtureRegionTime(new Date('2069-05-10T23:56:00').getTime());
-    const sim = createRegionSimulation(state());
     const escort = 'fixturePatrol';
+    update((draft) => {
+      (draft.poiSlice.pois[escort] as BattlePoi).details.faction = 'independents';
+    });
+    const sim = createRegionSimulation(state());
     startGroupBattles(
       sim.pois,
       sim.activeBattles,
@@ -179,8 +128,18 @@ describe('NPC battle world transactions', () => {
       sim.currentTime,
     );
     const battle = sim.activeBattles[0];
-    orderBattleAssist(sim, escort, battle, 1);
     const patrol = sim.pois[escort];
+    // fixturePatrol — мобильная группа независимых с окном помощи.
+    const group = patrol.group!;
+    const pStart = interventionChance(
+      group.windows,
+      { side: 1, reason: 'both' },
+      battleMembers(sim.pois, battle),
+      group,
+    );
+    expect(pStart).toBeGreaterThan(0);
+    const order = { ...testVolunteerOrder(1), pStart };
+    orderBattleAssist(sim, escort, battle, order);
     patrol.position = {
       x: battle.position.x + REGION_POI_CONTACT_DISTANCE + groupSpeed(patrol) * 3,
       y: battle.position.y,
@@ -192,11 +151,11 @@ describe('NPC battle world transactions', () => {
     state().ui.closeCharacterDetails();
     const reopened = controller();
     const resumed = reopened.getSimulation().pois[escort];
-    expect(resumed.group?.awareness.maneuver).toMatchObject({
+    expect(reopened.getSimulation().activeBattles[0].consideredBy[escort]).toBe(true);
+    expect(resumed.group?.awareness.maneuver).toEqual({
       type: 'assist',
-      battleId: battle.id,
-      side: 1,
-      waypoint: battle.position,
+      order,
+      battleId: battleKey(battle),
     });
     expect(resumed.group?.awareness.maneuver).not.toBe(patrol.group?.awareness.maneuver);
     expect(resumed.position).toEqual(patrol.position);
@@ -223,6 +182,41 @@ describe('NPC battle world transactions', () => {
     expect(battlefield()).toBeUndefined();
   });
 
+  it('cancels the last motive on pending and physical removal without rolling or ending the fight', () => {
+    const sim = createRegionSimulation(state());
+    const [battle] = startGroupBattles(
+      sim.pois,
+      sim.activeBattles,
+      [battleContact(hunter, victim)],
+      sim.currentTime,
+    );
+    const id = 'fixtureCowardlyGroup';
+    battle.sides[1].push(createParticipant('fixtureCaravan', sim.pois.fixtureCaravan));
+    orderBattleAssist(sim, id, battle, {
+      type: 'volunteer',
+      side: 1,
+      pStart: 5,
+      intents: { raiders: 'neutral', independents: 'sympathetic', traders: 'neutral' },
+    });
+    state().world.actions.synchronizeRegion(sim);
+    configureGameRng({ mode: 'seeded', seed: 22 });
+    state().poiSlice.actions.markPoiForRemoval(victim);
+    const pending = createRegionSimulation(state());
+    expect(pending.activeBattles[0].sides[1].map((p) => p.poiId)).toEqual(['fixtureCaravan']);
+    expect(pending.activeBattles[0].consideredBy[id]).toBe(true);
+    expect(pending.pois[id].group?.awareness.maneuver).toEqual({ type: 'ordinary' });
+    const beforeSweep = state().poiSlice.pois[id] as BattlePoi;
+    expect(beforeSweep.group.awareness.maneuver).toMatchObject({
+      type: 'assist',
+      order: { type: 'volunteer' },
+    });
+    update(poiDraft.sweepPendingRemovals);
+    const saved = state().poiSlice.pois[id] as BattlePoi;
+    expect(saved.group.awareness.maneuver).toEqual({ type: 'ordinary' });
+    expect(state().world.regions['0-0']?.activeBattles[0]).toEqual(pending.activeBattles[0]);
+    expect(gameRng()).toBe(createSeededRng(22)());
+  });
+
   it('preserves losses of a departing patrol in the snapshot and the saved battle', () => {
     setFixtureRegionTime(new Date('2069-05-10T23:59:00').getTime());
     const sim = createRegionSimulation(state());
@@ -236,7 +230,6 @@ describe('NPC battle world transactions', () => {
     const participant = createParticipant('fixturePatrol', patrol);
     sim.activeBattles[0].sides[1].push(participant);
     // У патруля из двух бойцов одна потеря к моменту выхода из боя.
-    participant.damageTaken = 1;
     patrol.group!.headcount = 1;
     state().world.actions.synchronizeRegion(sim);
     state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
@@ -266,15 +259,15 @@ describe('NPC battle world transactions', () => {
     });
     const sim = createRegionSimulation(state());
     const start = sim.currentTime;
-    configureGameRng({ mode: 'seeded', seed: 8 });
+    configureGameRng({ mode: 'seeded', seed: 101 });
     startGroupBattles(sim.pois, sim.activeBattles, [battleContact(hunter, caravan)], start);
     const battle = sim.activeBattles[0];
-    orderBattleAssist(sim, escort, battle, 1);
+    orderBattleAssist(sim, escort, battle, { type: 'escort', side: 1 });
     const instance = new RegionController(sim, synchronizeRegion);
     instance.togglePause();
     instance.advance(5 / GAME_MINUTES_PER_REAL_SECOND);
     expect(sim.groupBattles).toMatchObject([
-      { winnerIds: [], loserIds: [caravan], time: start + 5 * 60000 },
+      { winnerIds: null, loserIds: [caravan], time: start + 5 * 60000 },
     ]);
     expect(sim.pois[caravan]).toBeUndefined();
     expect(sim.pois[escort].group?.headcount).toBe(1);
@@ -286,7 +279,8 @@ describe('NPC battle world transactions', () => {
     expect(reopened.groupBattles).toEqual([]);
     expect(reopened.activeBattles).toMatchObject([
       {
-        sides: [[{ poiId: hunter }], [{ poiId: escort, damageTaken: 1 }]],
+        sides: [[{ poiId: hunter }], [{ poiId: escort, initialHeadcount: 2 }]],
+        queues: [expect.any(Array), [{ poiId: escort, damageTaken: 0 }]],
         departed: [{ poiId: caravan, lost: 1, regionLevels: { prosperity: 9 } }],
         nextTickAt: start + 10 * 60000,
       },
@@ -299,209 +293,11 @@ describe('NPC battle world transactions', () => {
     state().world.actions.travelToPoi('0-0');
     expect(state().world.regions['0-0']?.activeBattles).toEqual([]);
     expect(state().poiSlice.pois[escort]).toBeUndefined();
-    expect(state().poiSlice.pois[hunter]).toBeDefined();
-    // Богатство каравана 9 с весом 1 и охраны 0 с весом 2.
-    expect(battlefield().regionLevelOverrides?.prosperity).toBe(3);
+    expect((state().poiSlice.pois[hunter] as BattlePoi).population.headcount).toBe(4);
+    // Один караванщик с богатством 9, два охранника и один нападавший с богатством 0.
+    expect(battlefield().regionLevelOverrides?.prosperity).toBe(2);
     expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(2);
     expect(createRegionSimulation(state()).groupBattles).toEqual([]);
-  });
-
-  it('opens the battlefield before a slot change, commits the outcome once and leaves normally', () => {
-    prepareBattlefield();
-    // У региона три двойки, у обеих сторон три четвёрки.
-    state().poiSlice.actions.modifyCellRegionParameter('0-0', 'threat', 100);
-    state().poiSlice.actions.modifyCellRegionParameter('0-0', 'prosperity', -100);
-    update((draft) => {
-      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
-      // Партия видит обе группы и стоит чуть дальше дистанции контакта.
-      draft.world.regions['0-0']!.partyPosition = { x: 650, y: 800 };
-    });
-    const instance = controller();
-    instance.togglePause();
-    instance.advance(1 / GAME_MINUTES_PER_REAL_SECOND);
-    expect(instance.hud.getState().battles).toHaveLength(1);
-    instance.advance(4 / GAME_MINUTES_PER_REAL_SECOND);
-    expect(instance.hud.getState()).toMatchObject({ battles: [], battleSmoke: [] });
-    expect(instance.hud.getState().medallions).toContainEqual({
-      id: battlefieldId,
-      templateId: 'battlefield',
-      discoveryState: 'revealed',
-    });
-    expect(instance.getSimulation().pois[battlefieldId]).toMatchObject({
-      position: { x: 687, y: 800 },
-      discoveryDifficulty: 20,
-      lifetimeDaysLeft: 2,
-    });
-    expect(battlefield()).toBeUndefined();
-    expect(state().poiSlice.pois[victim]).toBeDefined();
-    instance.moveToPoi(battlefieldId);
-    instance.advance(1);
-    expect(instance.hud.getState().arrivedPoiId).toBe(battlefieldId);
-    const changed = vi.fn();
-    const unsubscribe = useGameState.subscribe(changed);
-    instance.confirmEntry();
-    unsubscribe();
-    expect(changed).toHaveBeenCalledTimes(1);
-    expect(state().poiSlice.pois[victim]).toBeUndefined();
-    expect(state().party.currentPartyPosition).toBe(battlefieldId);
-    expect(state().interactionSlice.currentInteraction).toMatchObject({
-      poiId: battlefieldId,
-      activeFrameId: 'battlefield',
-    });
-    const regionLevels = { techLevel: 4, prosperity: 4, threat: 4, contamination: 0 };
-    expect(buildActionContext(state()).regionLevels).toEqual(regionLevels);
-    expect(resolveLocationPresentation(state(), battlefieldId)).toMatchObject({
-      title: 'Recent Battlefield',
-      regionLevels,
-    });
-    expect(battlefield().regionLevelOverrides).toEqual({ techLevel: 4, prosperity: 4, threat: 4 });
-    expect(resolveLocationPresentation(state(), '0-0').regionLevels).toEqual({
-      techLevel: 2,
-      prosperity: 2,
-      threat: 2,
-      contamination: 0,
-    });
-    state().poiSlice.actions.modifyCellRegionParameter('0-0', 'contamination', 100);
-    expect(buildActionContext(state()).regionLevels).toEqual({ ...regionLevels, contamination: 1 });
-    read();
-    const options = resolveInteractionOptions(state());
-    expect(Object.values(options.actions).flat()).not.toContainEqual(
-      expect.objectContaining({ actionId: 'system:leavePoi' }),
-    );
-    expect(options.navigation.poiTransitions).toMatchObject([
-      { direction: 'parent', poiId: '0-0', isDisabled: false },
-    ]);
-    state().world.actions.travelToPoi('0-0');
-    expect(state().ui.currentScreen).toBe('regionMap');
-    const reopened = controller();
-    expect(reopened.getSimulation().groupBattles).toEqual([]);
-    expect(reopened.getSimulation().pois[battlefieldId].lifetimeDaysLeft).toBe(2);
-    reopened.navigate('strategicMap');
-    state().ui.closeStrategicMap();
-    expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(2);
-    expect(state().poiSlice.pois['0-0'].childPoiIds.filter((id) => id === battlefieldId)).toEqual([
-      battlefieldId,
-    ]);
-    expect(battlefield().details.visitedTimes).toBe(1);
-  });
-
-  it.each([
-    { path: 'active', nightlyRecovery: 1, expected: 3 },
-    { path: 'background', nightlyRecovery: 1, expected: 3 },
-    { path: 'active', nightlyRecovery: 0, expected: 2 },
-    { path: 'background', nightlyRecovery: 0, expected: 2 },
-  ])(
-    'applies recovery $nightlyRecovery to the survivor after the midnight volley ($path)',
-    ({ path, nightlyRecovery, expected }) => {
-      const start = new Date('2069-05-10T23:55:00').getTime();
-      prepareBattlefield(start);
-      setFixturePopulationTemplate(hunter, { headcount: 3, nightlyRecovery });
-      update((draft) => {
-        // При seed 264 обе стороны теряют по одному бойцу.
-        const poi = draft.poiSlice.pois[hunter] as BattlePoi;
-        poi.population.headcount = 3;
-        poi.regionLevelOverrides.prosperity = 8;
-      });
-      const simulation = advanceToFirstVolley(path, 264);
-      expect(simulation.pois[hunter].group?.headcount).toBe(expected);
-      expect(state().poiSlice.pois[victim]).toBeUndefined();
-      // Уровень места учитывает обе потери даже при успешном пополнении победителя.
-      expect(battlefield().regionLevelOverrides?.prosperity).toBe(6);
-      expect(createRegionSimulation(state()).pois[hunter].group).toMatchObject({
-        headcount: expected,
-        maxHeadcount: 3,
-      });
-    },
-  );
-
-  it.each(['active', 'background'])(
-    'skips both recovery sources for both sides of an ongoing fight (%s)',
-    (path) => {
-      const start = new Date('2069-05-10T23:59:00').getTime();
-      prepareTimedBattle(start);
-      setFixturePopulationTemplate('fixtureHub', { headcount: 10 });
-      for (const id of [hunter, victim])
-        setFixturePopulationTemplate(id, { headcount: 3, nightlyRecovery: 1 });
-      update((draft) => {
-        const hub = draft.poiSlice.pois.fixtureHub as NonCellPoiNode;
-        hub.population = { headcount: 10, maxHeadcount: 10 };
-        for (const id of [hunter, victim]) {
-          const poi = draft.poiSlice.pois[id] as BattlePoi;
-          poi.population = { headcount: 2, maxHeadcount: 3 };
-          poi.group.basePoiId = hub.id;
-        }
-      });
-      if (path === 'active') {
-        const instance = controller();
-        instance.togglePause();
-        instance.advance(1 / GAME_MINUTES_PER_REAL_SECOND);
-      } else {
-        enterFixtureHub();
-        read();
-        state().world.actions.changeTime(1);
-      }
-      expect(state().world.currentTime).toBe(start + 60_000);
-      expect(state().world.regions['0-0']?.activeBattles).toHaveLength(1);
-      const pois = state().poiSlice.pois;
-      expect((pois.fixtureHub as NonCellPoiNode).population?.headcount).toBe(10);
-      for (const id of [hunter, victim])
-        expect((pois[id] as BattlePoi).population.headcount).toBe(2);
-    },
-  );
-
-  it.for(['active', 'background'])(
-    'counts midnight once for a battle ending at midnight (%s)',
-    (path, { onTestFinished }) => {
-      const start = new Date('2069-05-10T23:55:00').getTime();
-      prepareBattlefield(start);
-      // Погибший на границе отряд уже не участвует в дневных правилах.
-      const template = POI_TEMPLATES.fixtureStealthGroup;
-      onTestFinished(() => {
-        POI_TEMPLATES.fixtureStealthGroup = template;
-      });
-      POI_TEMPLATES.fixtureStealthGroup = {
-        ...template,
-        onDayPass: [
-          { effects: [{ type: 'changeRegionParameter', cellParam: 'threat', delta: 10 }] },
-        ],
-      };
-      advanceToFirstVolley(path, battlefieldSeed);
-      expect(state().poiSlice.pois['0-0']).toMatchObject({
-        details: { regionParameters: { threat: 150 } },
-      });
-      expect(state().world.currentTime).toBe(start + 5 * 60000);
-      expect(state().poiSlice.pois[victim]).toBeUndefined();
-      expect(battlefield()).toMatchObject({
-        templateId: 'battlefield',
-        regionPosition: { x: 687, y: 800 },
-        regionLevelOverrides: { techLevel: 4, prosperity: 4, threat: 4 },
-        details: { lifetimeDaysLeft: 1, discoveryState: 'hidden' },
-      });
-      expect(
-        controller()
-          .hud.getState()
-          .medallions.some(({ id }) => id === battlefieldId),
-      ).toBe(false);
-      state().world.actions.changeTime(24 * 60);
-      expect(battlefield()).toBeUndefined();
-      expect(state().poiSlice.pois['0-0'].childPoiIds).not.toContain(battlefieldId);
-    },
-  );
-
-  it('skips an already expired battlefield on return after two days without reusing its ID', () => {
-    prepareBattlefield();
-    enterFixtureHub();
-    read();
-    configureGameRng({ mode: 'seeded', seed: battlefieldSeed });
-    state().world.actions.changeTime(48 * 60);
-    expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(2);
-    expect(battlefield()).toBeUndefined();
-    state().world.actions.travelToPoi('0-0');
-    expect(state().poiSlice.pois[victim]).toBeUndefined();
-    expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(2);
-    expect(battlefield()).toBeUndefined();
-    expect(state().poiSlice.pois['0-0'].childPoiIds).not.toContain(battlefieldId);
-    expect(controller().getSimulation().pois[battlefieldId]).toBeUndefined();
   });
 
   it('shows smoke before scouting and keeps a single known side when reaching the fight and reopening the map', () => {
@@ -586,13 +382,14 @@ describe('NPC battle world transactions', () => {
       return battleState(continuous);
     });
     const next = gameRng();
-    expect(expected[1].activeBattles[0].sides[0][0].damageTaken).toBe(0.25);
+    expect(expected[0].activeBattles[0].queues).toBeNull();
+    expect(expected[1].activeBattles[0].queues?.[0][0].damageTaken).toBe(1);
     expect(expected[3].counts).toEqual([5, 6]);
     expect(expected.at(-1)?.groupBattles).toMatchObject([
       { winnerIds: [hunter], loserIds: [victim], time: start + 20 * 60000 },
     ]);
 
-    configureGameRng({ mode: 'seeded', seed: 41 });
+    configureGameRng({ mode: 'seeded', seed: 8292 });
     let instance = controller();
     for (const [i, minutes] of intervals.entries()) {
       expect(instance.hud.getState().paused).toBe(true);
@@ -636,7 +433,10 @@ describe('NPC battle world transactions', () => {
       expect(checkpoint.activeBattles).toMatchObject([
         {
           nextTickAt: start + 15 * 60000,
-          sides: [[{ damageTaken: 1 }], [{ damageTaken: 4 }]],
+          queues: [
+            Array(5).fill({ poiId: hunter, damageTaken: 0 }),
+            Array(6).fill({ poiId: victim, damageTaken: 0 }),
+          ],
         },
       ]);
       expect(battleState(controller())).toEqual(checkpoint);
@@ -649,8 +449,8 @@ describe('NPC battle world transactions', () => {
   );
 
   it.each([
-    { entryMinute: 2, seed: 41 },
-    { entryMinute: 5, seed: 45 },
+    { entryMinute: 2, seed: 5 },
+    { entryMinute: 5, seed: 2 },
   ])(
     'applies each due volley once after entering the inn at minute $entryMinute',
     ({ entryMinute, seed }) => {
@@ -725,8 +525,9 @@ describe('NPC battle world transactions', () => {
         priorityScore: 0,
         until: draft.world.currentTime + 60 * 60000,
         lastSeenAt: draft.world.currentTime,
+        lastKnownComposition: { headcount: 1, fighterPower: 1 },
         lastKnownPosition: { x: 700, y: 800 },
-        reaction: 'cowardly',
+        ...scriptedDecision('cowardly'),
       };
     });
     const instance = controller();
@@ -778,6 +579,40 @@ describe('NPC battle world transactions', () => {
     const reopened = controller().getSimulation();
     expect(reopened.groupBattles).toHaveLength(0);
     expect(reopened.pois[victim]).toBeUndefined();
+  });
+  it('commits both losses and a single battlefield when nobody survives the volley', () => {
+    prepareBattlefield();
+    update((draft) => {
+      (draft.poiSlice.pois[hunter] as BattlePoi).population.headcount = 1;
+    });
+    // Оба попали. Бросок места битвы 0,169 проходит только при учёте обеих потерь.
+    configureGameRng({ mode: 'seeded', seed: 27 });
+    const instance = controller();
+    instance.togglePause();
+    instance.advance(5 / GAME_MINUTES_PER_REAL_SECOND);
+    const sim = instance.getSimulation();
+    expect(sim.activeBattles).toEqual([]);
+    expect(sim.groupBattles).toMatchObject([
+      { winnerIds: [], loserIds: [hunter, victim], time: sim.currentTime },
+    ]);
+    state().world.actions.synchronizeRegion(sim);
+    for (const id of [hunter, victim]) expect(state().poiSlice.pois[id]).toBeUndefined();
+    // Повторная передача того же снимка в ту же отметку не создаёт ещё одно место битвы.
+    state().world.actions.synchronizeRegion(sim);
+    const children = state().poiSlice.pois['0-0'].childPoiIds;
+    expect(children.filter((id) => id === battlefieldId)).toHaveLength(1);
+    const reopened = createRegionSimulation(state());
+    for (const id of [hunter, victim]) {
+      expect(state().poiSlice.pois[id]).toBeUndefined();
+      expect(state().poiSlice.pois['0-0'].childPoiIds).not.toContain(id);
+    }
+    expect(reopened.activeBattles).toEqual([]);
+    expect(reopened.groupBattles).toEqual([]);
+    expect(reopened.pois[battlefieldId].templateId).toBe('battlefield');
+    expect(reopened.nextDynamicPoiSequence).toBe(2);
+    const expected = createSeededRng(27);
+    for (let i = 0; i < 4; i++) expected();
+    expect(gameRng()).toBe(expected());
   });
   it('commits every defeated group from a shared outcome in one transaction', () => {
     const sim = createRegionSimulation(state());

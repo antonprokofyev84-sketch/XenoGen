@@ -1,21 +1,24 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE,
-  PLAYER_REGION_SPEED,
-} from '@/data/region.rules';
+import { MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE } from '@/data/region.rules';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { chooseFleeTarget } from '@/systems/region/fleeSteering';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
-import { applyObservations, observedTarget } from '@/systems/region/groupManeuver';
+import { applyObservations } from '@/systems/region/groupManeuver';
 import {
   groupDestination,
   moveRegionGroups,
   prepareGroupMovement,
 } from '@/systems/region/groupMovement';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { regionDistance } from '@/systems/region/movement';
 import { stepRegion } from '@/systems/region/stepRegion';
-import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
+import {
+  createTestGroup,
+  testObservation,
+  testRegionSimulation,
+  testRegionSnapshot,
+} from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { GroupAlert, GroupFleeManeuver, GroupReaction } from '@/types/groupReaction.types';
@@ -26,8 +29,9 @@ const threat = { x: 800, y: 800 };
 const alert = (reaction: GroupReaction, position = threat): GroupAlert => ({
   priorityScore: 0,
   until: 60 * 60_000,
-  reaction,
+  ...scriptedDecision(reaction),
   lastSeenAt: 0,
+  lastKnownComposition: { headcount: 1, fighterPower: 1 },
   lastKnownPosition: { ...position },
 });
 function initialManeuver(reaction: GroupReaction) {
@@ -41,20 +45,8 @@ function initialManeuver(reaction: GroupReaction) {
   }
 }
 function snapshot(reaction: GroupReaction): RegionSimulation {
-  return {
-    travelMode: 'normal',
-    partyBaseSpeed: PLAYER_REGION_SPEED,
-    activeBattles: [],
-    cellId: '0-0',
-    nextDynamicPoiSequence: 1,
-    groupBattles: [],
-    playerProfile: { faction: 'player', power: 1, prosperity: 0 },
+  return testRegionSimulation({
     size,
-    currentTime: 0,
-    partyPosition: { x: 100, y: 100 },
-    movementTarget: null,
-    members: [],
-    camp: null,
     scout: { strength: 1, innerRadius: 1, outerRadius: 1 },
     pois: {
       group: {
@@ -73,7 +65,7 @@ function snapshot(reaction: GroupReaction): RegionSimulation {
         }),
       },
     },
-  };
+  });
 }
 function currentAlert(poi: RegionPoi): GroupAlert {
   // Все вызовы используют группу из snapshot до окончания её настороженности.
@@ -167,8 +159,8 @@ describe('Executing group reactions', () => {
     configureGameRng({ mode: 'seeded', seed: 81 });
     const sim = snapshot('aggressive');
     const poi = sim.pois.group;
-    const duration = prepareGroupMovement(sim.pois, size, 0);
-    expect(groupDestination(poi)).toEqual(threat);
+    const duration = prepareGroupMovement(sim).minutes;
+    expect(groupDestination(poi, sim.activeBattles)).toEqual(threat);
     expect(poi.group?.awareness.maneuver).not.toHaveProperty('waypoint');
     catchUpGroups(testRegionSnapshot(sim.pois, size, duration * 60_000), duration);
     expect(poi.group?.awareness.maneuver).toMatchObject({
@@ -178,15 +170,15 @@ describe('Executing group reactions', () => {
     });
     expect(poi.position).toEqual(threat);
     expect(currentAlert(poi)).toMatchObject({
-      reaction: 'aggressive',
+      action: 'attack',
       until: 3600000,
     });
-    prepareGroupMovement(sim.pois, size, 0);
-    const waypoint = groupDestination(poi);
+    const search = prepareGroupMovement(sim);
+    const waypoint = groupDestination(poi, sim.activeBattles);
     expect(waypoint).not.toEqual(threat);
-    moveRegionGroups(sim.pois, 0.1);
-    prepareGroupMovement(sim.pois, size, 0);
-    expect(groupDestination(poi)).toEqual(waypoint);
+    moveRegionGroups(search, 0.1);
+    prepareGroupMovement(sim);
+    expect(groupDestination(poi, sim.activeBattles)).toEqual(waypoint);
   });
 
   it('keeps a neutral group on its ordinary route even when touching the player', () => {
@@ -198,7 +190,7 @@ describe('Executing group reactions', () => {
     expect(sim.pois.group.position.x).toBeCloseTo(
       600 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE,
     );
-    expect(groupDestination(sim.pois.group)).toEqual({ x: 1200, y: 800 });
+    expect(groupDestination(sim.pois.group, sim.activeBattles)).toEqual({ x: 1200, y: 800 });
   });
 
   it.each(['aggressive', 'cowardly'] as const)(
@@ -206,12 +198,12 @@ describe('Executing group reactions', () => {
     (reaction) => {
       const sim = snapshot(reaction);
       const poi = sim.pois.group;
-      prepareGroupMovement(sim.pois, size, 0);
-      const original = { ...groupDestination(poi) };
+      prepareGroupMovement(sim);
+      const original = { ...groupDestination(poi, sim.activeBattles) };
       sim.partyPosition = { x: 400, y: 800 };
-      advanceGroupAwareness(sim.pois, 2, 2 * 60_000, sim);
-      prepareGroupMovement(sim.pois, size, 0);
-      expect(groupDestination(poi)).toEqual(original);
+      advanceGroupAwareness(sim, 2, 2 * 60_000, { player: sim });
+      prepareGroupMovement(sim);
+      expect(groupDestination(poi, sim.activeBattles)).toEqual(original);
       expect(currentAlert(poi).lastKnownPosition).toEqual(threat);
       // Успех обнаружения без переброса реакции в текущем периоде alerted.
       let seed = 0;
@@ -219,25 +211,26 @@ describe('Executing group reactions', () => {
       configureGameRng({ mode: 'seeded', seed });
       // Группа snapshot всегда имеет detection; увеличиваем силу для успешного наблюдения.
       poi.group!.detection = { strength: 100, innerRadius: 131, outerRadius: 1600 };
-      advanceGroupAwareness(sim.pois, 2, 4 * 60_000, sim);
-      prepareGroupMovement(sim.pois, size, 0);
+      advanceGroupAwareness(sim, 2, 4 * 60_000, { player: sim });
+      prepareGroupMovement(sim);
       expect(currentAlert(poi).lastKnownPosition).toEqual(sim.partyPosition);
-      expect(groupDestination(poi)).not.toEqual(original);
-      if (reaction === 'aggressive') expect(groupDestination(poi)).toEqual(sim.partyPosition);
-      else expect(groupDestination(poi)?.x).toBeGreaterThan(poi.position.x);
+      expect(groupDestination(poi, sim.activeBattles)).not.toEqual(original);
+      if (reaction === 'aggressive')
+        expect(groupDestination(poi, sim.activeBattles)).toEqual(sim.partyPosition);
+      else expect(groupDestination(poi, sim.activeBattles)?.x).toBeGreaterThan(poi.position.x);
     },
   );
 
   it('selects a fresh flee waypoint after reaching the previous one', () => {
     const sim = snapshot('cowardly');
     const poi = sim.pois.group;
-    const duration = prepareGroupMovement(sim.pois, size, 0);
-    const first = groupDestination(poi);
-    moveRegionGroups(sim.pois, duration);
-    prepareGroupMovement(sim.pois, size, 0);
-    expect(groupDestination(poi)).not.toEqual(first);
+    const movement = prepareGroupMovement(sim);
+    const first = groupDestination(poi, sim.activeBattles);
+    moveRegionGroups(movement, movement.minutes);
+    prepareGroupMovement(sim);
+    expect(groupDestination(poi, sim.activeBattles)).not.toEqual(first);
     // prepareGroupMovement назначает следующую цель убегающему POI.
-    expect(regionDistance(groupDestination(poi)!, threat)).toBeGreaterThan(
+    expect(regionDistance(groupDestination(poi, sim.activeBattles)!, threat)).toBeGreaterThan(
       regionDistance(poi.position, threat),
     );
   });
@@ -262,7 +255,9 @@ describe('Executing group reactions', () => {
       expect(regionDistance(closed.pois.group.position, active.pois.group.position)).toBeLessThan(
         1e-7,
       );
-      expect(groupDestination(closed.pois.group)).toEqual(groupDestination(active.pois.group));
+      expect(groupDestination(closed.pois.group, closed.activeBattles)).toEqual(
+        groupDestination(active.pois.group, active.activeBattles),
+      );
       expect(gameRng()).toBe(next);
     },
   );
@@ -304,7 +299,7 @@ describe('Search limits and threat freshness', () => {
     for (let i = 1; i < 80; i++) {
       catchUpGroups(testRegionSnapshot(sim.pois, size, 60000 + i * 6000), 0.1);
       expect(awareness.maneuver).toMatchObject({ task: 'searchArea', until: 9 * 60000 });
-      const destination = groupDestination(poi);
+      const destination = groupDestination(poi, sim.activeBattles);
       if (destination) {
         withinMap(destination);
         expect(regionDistance(destination, record.lastKnownPosition)).toBeLessThanOrEqual(120);
@@ -315,7 +310,7 @@ describe('Search limits and threat freshness', () => {
     catchUpGroups(testRegionSnapshot(sim.pois, size, 9 * 60000), 0.1);
     expect(awareness.maneuver).toEqual({ type: 'ordinary' });
     expect(currentAlert(poi)).toMatchObject({
-      reaction: 'aggressive',
+      action: 'attack',
       lastSeenAt: 0,
       until: 60 * 60000,
     });
@@ -356,9 +351,9 @@ describe('Search limits and threat freshness', () => {
     awareness.observations.b = alert('cowardly', b.position);
     catchUpGroups(testRegionSnapshot(sim.pois, size, 120000), 2);
     expect(awareness.maneuver).toMatchObject({ task: 'evade' });
-    expect(groupDestination(poi)).toBeUndefined();
+    expect(groupDestination(poi, sim.activeBattles)).toBeUndefined();
     catchUpGroups(testRegionSnapshot(sim.pois, size, 150000), 0.5);
-    const route = groupDestination(poi);
+    const route = groupDestination(poi, sim.activeBattles);
     expect(route?.x).toBeGreaterThan(poi.position.x);
     catchUpGroups(testRegionSnapshot(sim.pois, size, 180000), 0.5);
     expect(awareness.maneuver).toMatchObject({ task: 'withdraw', until: 300000, waypoint: route });
@@ -366,21 +361,19 @@ describe('Search limits and threat freshness', () => {
       { awareness: awareness, longTermGoal: { type: 'wander' } },
       poi.position,
       {
-        [PLAYER_REGION_ACTOR_ID]: observedTarget(
-          currentAlert(poi),
-          threat,
-          'aggressive',
-          180000,
-          0,
-        ),
+        [PLAYER_REGION_ACTOR_ID]: testObservation(threat, scriptedDecision('aggressive'), {
+          previous: currentAlert(poi),
+          time: 180000,
+        }),
       },
       24,
+      sim,
     );
     expect(awareness.maneuver).toMatchObject({ task: 'withdraw', until: 300000 });
     catchUpGroups(testRegionSnapshot(sim.pois, size, 300000), 2);
     expect(awareness.maneuver).toEqual({ type: 'ordinary' });
-    expect(awareness.observations.b.reaction).toBe('cowardly');
-    expect(currentAlert(poi).reaction).toBe('aggressive');
+    expect(awareness.observations.b.action).toBe('avoid');
+    expect(currentAlert(poi).action).toBe('attack');
   });
 
   it('does not reschedule a fractional threat deadline after a world clock sync', () => {
@@ -388,7 +381,7 @@ describe('Search limits and threat freshness', () => {
     const poi = sim.pois.group;
     // snapshot создаёт группу с задачей уклонения.
     const { awareness } = poi.group!;
-    const record = observedTarget(undefined, threat, 'cowardly', 0.032, 0);
+    const record = testObservation(threat, scriptedDecision('cowardly'), { time: 0.032 });
     awareness.observations[PLAYER_REGION_ACTOR_ID] = record;
     expect(record.lastSeenAt).toBe(0);
     sim.currentTime = 180000 - 6000;
@@ -416,12 +409,16 @@ describe('Search limits and threat freshness', () => {
       { awareness: awareness, longTermGoal: { type: 'wander' } },
       poi.position,
       {
-        [PLAYER_REGION_ACTOR_ID]: observedTarget(currentAlert(poi), threat, 'cowardly', 180000, 0),
+        [PLAYER_REGION_ACTOR_ID]: testObservation(threat, scriptedDecision('cowardly'), {
+          previous: currentAlert(poi),
+          time: 180000,
+        }),
       },
       24,
+      sim,
     );
     expect(awareness.maneuver).toMatchObject({ task: 'evade' });
     expect(awareness.maneuver).not.toHaveProperty('until');
-    expect(groupDestination(poi)).toBeUndefined();
+    expect(groupDestination(poi, sim.activeBattles)).toBeUndefined();
   });
 });

@@ -1,4 +1,11 @@
+/**
+ * Превращает недостающие ресурсы и невыполненные требования действия в текст
+ * подсказки. Условия проверяются в interaction/conditions.ts, здесь используются
+ * готовые данные и названия из словаря интерфейса.
+ */
 import type { CostShortage } from '@/systems/interaction/actionCosts';
+import type { NumericComparison } from '@/types/common.types';
+import { isGroupCondition } from '@/types/condition.types';
 import type { ActionCondition } from '@/types/condition.types';
 
 import { t } from './i18n';
@@ -18,7 +25,23 @@ export function describeCostShortage(shortage: CostShortage): string {
   }
 }
 
+function formatComparison(condition: NumericComparison) {
+  return condition.exact !== undefined
+    ? `= ${condition.exact}`
+    : [
+        condition.min !== undefined ? `≥ ${condition.min}` : '',
+        condition.max !== undefined ? `≤ ${condition.max}` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+}
+
+/**
+ * Для отношения отряда и состояния квеста берём готовую фразу. Для числовых
+ * условий добавляем к названию характеристики требуемую границу или диапазон.
+ */
 export function describeRequirement(condition: ActionCondition): string {
+  if (isGroupCondition(condition)) return t(`interactionText.${condition.type}`);
   let key = '';
   switch (condition.type) {
     case 'questVar':
@@ -40,14 +63,6 @@ export function describeRequirement(condition: ActionCondition): string {
       key = t(`gameHud.parameters.${condition.param}`);
       break;
   }
-  const range =
-    condition.exact !== undefined
-      ? `= ${condition.exact}`
-      : [
-          condition.min !== undefined ? `≥ ${condition.min}` : '',
-          condition.max !== undefined ? `≤ ${condition.max}` : '',
-        ]
-          .filter(Boolean)
-          .join(', ');
+  const range = formatComparison(condition);
   return `${t(`interactionText.requirementLabels.${condition.type}`)} ${key} ${range}`.trim();
 }

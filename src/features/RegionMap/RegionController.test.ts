@@ -7,25 +7,14 @@ import {
 } from '@/data/region.rules';
 import { regionDistance } from '@/systems/region/movement';
 import { stepRegion } from '@/systems/region/stepRegion';
+import { testRegionSimulation } from '@/systems/region/testGroup';
 import type { RegionSimulation } from '@/types/region.types';
 
 import { RegionController } from './RegionController';
 
 function simulation(): RegionSimulation {
-  return {
-    travelMode: 'normal',
-    partyBaseSpeed: PLAYER_REGION_SPEED,
-    activeBattles: [],
-    cellId: '0-0',
-    nextDynamicPoiSequence: 1,
-    groupBattles: [],
-    playerProfile: { faction: 'player', power: 1, prosperity: 0 },
-    size: { width: 1600, height: 1600 },
+  return testRegionSimulation({
     currentTime: new Date('2069-05-10T08:00:00').getTime(),
-    partyPosition: { x: 100, y: 100 },
-    movementTarget: null,
-    members: [],
-    camp: null,
     scout: { strength: 50, innerRadius: 180, outerRadius: 240 },
     pois: {
       hub: {
@@ -36,7 +25,7 @@ function simulation(): RegionSimulation {
         discoveryDifficulty: 0,
       },
     },
-  };
+  });
 }
 
 function controller(initial = simulation()) {

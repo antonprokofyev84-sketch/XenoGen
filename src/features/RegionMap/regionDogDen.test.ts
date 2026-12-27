@@ -9,11 +9,11 @@ import { startingRegion } from '@/features/RegionMap/testPopulatedRegion';
 import { useGameState } from '@/state/useGameState';
 import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
 import { startGroupBattle } from '@/systems/region/groupEncounters';
-import { observedTarget } from '@/systems/region/groupManeuver';
-import { resolveReactionChance } from '@/systems/region/groupReaction';
+import { encounterChances, scriptedDecision } from '@/systems/region/groupReaction';
 import { scoutRegionPois } from '@/systems/region/playerScouting';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { stepRegion } from '@/systems/region/stepRegion';
+import { testObservation } from '@/systems/region/testGroup';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { assertValidInitialData } from '@/systems/validation/validateInitialData';
 import { setFixtureRegionTime } from '@/systems/world/testRegionEntry';
@@ -72,7 +72,10 @@ describe('Dog den in the trade route valley', () => {
     expect(sim.currentTime).toBe(midnight);
     expect(state().world.currentTime).toBe(midnight);
     expect(state().poiSlice.pois[den]).toMatchObject({ population: { headcount: 7 } });
-    expect(state().poiSlice.pois[pack]).toMatchObject({ group: { shelterId: den } });
+    expect(state().poiSlice.pois[pack]).toMatchObject({
+      group: { shelterId: den },
+      population: { headcount: 4, maxHeadcount: 4 },
+    });
     const dogs = sim.pois[pack];
     expect(dogs).toMatchObject({
       templateId: 'wildDogs',
@@ -83,15 +86,13 @@ describe('Dog den in the trade route valley', () => {
         faction: 'beasts',
         reputation: -80,
         headcount: 4,
-        maxHeadcount: 4,
         longTermGoal: { type: 'patrol', anchor: { type: 'poi', poiId: den }, radius: 200 },
       },
     });
     // Стая создана из мобильного шаблона wildDogs с включённым обнаружением.
-    const profile = dogs.group!.profile;
-    expect(resolveReactionChance(profile, 100, 4, 2)).toEqual({ aggression: 0, flee: 0 });
-    expect(resolveReactionChance(profile, -80, 2, 4).flee).toBeGreaterThan(50);
-    expect(resolveReactionChance(profile, -80, 4, 2).aggression).toBe(100);
+    const windows = dogs.group!.windows;
+    expect(encounterChances(windows, 0).avoid).toBeGreaterThan(50);
+    expect(encounterChances(windows, 100).attack).toBe(100);
     stepRegion(sim, 1);
     expect(dogs.position).not.toEqual(sim.pois[den].position);
     sim.partyPosition = { ...dogs.position };
@@ -116,12 +117,10 @@ describe('Dog den in the trade route valley', () => {
     const dogs = sim.pois[pack];
     dogs.discoveryState = 'revealed';
     // У стаи wildDogs есть память наблюдений за отрядом игрока.
-    dogs.group!.awareness.observations.$player = observedTarget(
-      undefined,
+    dogs.group!.awareness.observations.$player = testObservation(
       dogs.position,
-      'aggressive',
-      sim.currentTime,
-      0,
+      scriptedDecision('aggressive'),
+      { time: sim.currentTime },
     );
     visit(sim, pack);
     expect(interaction()?.activeFrameId).toBe('wildDogs:attack');

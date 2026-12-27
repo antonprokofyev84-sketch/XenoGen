@@ -16,6 +16,7 @@ import {
   enterFixtureHub,
   setFixturePopulationTemplate,
   setFixtureRegionTime,
+  startRegionGame,
 } from '@/systems/world/testRegionEntry';
 import type { RegionSimulation } from '@/types/region.types';
 import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
@@ -38,10 +39,7 @@ function arrival(minutes: number): RegionSimulation {
 }
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
 });
 
 afterEach(() => {
@@ -113,8 +111,14 @@ describe('World dispatch and map synchronization', () => {
     enterFixtureHub();
     update((draft) => worldDraft.returnToRegion(draft));
     const reopened = createRegionSimulation(state());
-    expect(reopened.pois[second].group).toMatchObject({ headcount: 1, maxHeadcount: 2 });
-    expect(reopened.pois[third].group).toMatchObject({ headcount: 4, maxHeadcount: 5 });
+    expect(reopened.pois[second].group?.headcount).toBe(1);
+    expect(reopened.pois[third].group?.headcount).toBe(4);
+    expect(state().poiSlice.pois[second]).toMatchObject({
+      population: { headcount: 1, maxHeadcount: 2 },
+    });
+    expect(state().poiSlice.pois[third]).toMatchObject({
+      population: { headcount: 4, maxHeadcount: 5 },
+    });
     expect(
       createRegionPlace(reopened, { templateId: 'fixtureRegionWorkshop', position: contact }),
     ).toBe('dynamic:0-0:4');
@@ -358,14 +362,11 @@ describe('Region runtime and world draft integration', () => {
     const pois = state().poiSlice.pois;
     expect(pois.fixtureHub).toMatchObject({ population: { headcount: 7 } });
     expect(pois[id]).toMatchObject({
-      population: { headcount: 4 },
+      population: { headcount: 4, maxHeadcount: 5 },
       group: { shelterId: 'fixtureHub' },
     });
     update((draft) => worldDraft.returnToRegion(draft));
-    expect(createRegionSimulation(state()).pois[id].group).toMatchObject({
-      headcount: 4,
-      maxHeadcount: 5,
-    });
+    expect(createRegionSimulation(state()).pois[id].group?.headcount).toBe(4);
     expect(state().poiSlice.pois.fixtureHub).toMatchObject({ population: { headcount: 7 } });
   });
 

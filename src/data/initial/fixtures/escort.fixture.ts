@@ -72,7 +72,13 @@ export const ESCORT_PLACEMENTS: readonly InitialPoi[] = [
     regionPosition: tradeRoute
       ? { x: VALLEY_SOUTH_GATE.x + 60, y: VALLEY_SOUTH_GATE.y + 50 }
       : { x: 900, y: 600 },
-    details: { discoveryState: 'revealed', faction: 'mercenarys' },
+    // В засаде оставляем фиксированного перехватчика для воспроизводимости сценария.
+    ...(tradeRoute
+      ? {
+          mercenaryFactions: ['mercenarys', 'mercenaryGuards'],
+          details: { discoveryState: 'revealed' },
+        }
+      : { details: { discoveryState: 'revealed', faction: 'mercenarys' } }),
   },
   {
     id: 'fixtureAggressiveGroup',

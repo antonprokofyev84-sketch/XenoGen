@@ -1,24 +1,31 @@
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, assert, describe, expect, it, vi } from 'vitest';
 
 import { createInitialDataBundle } from '@/data/initial/bundle';
+import { FACTION_DEFINITIONS } from '@/data/initial/factions';
 import { VALLEY_EAST_GATE, VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
-import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
-import { CARAVAN_ROUTE_RULES, GAME_MINUTES_PER_REAL_SECOND } from '@/data/region.rules';
+import {
+  CARAVAN_ROUTE_RULES,
+  GAME_MINUTES_PER_REAL_SECOND,
+  GROUP_SAFE_DISTANCE,
+  REGION_STEP_GAME_MINUTES,
+} from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { createMapTransform, worldToScreen } from '@/features/RegionMap/mapTransform';
 import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import { startingRegion } from '@/features/RegionMap/testPopulatedRegion';
 import { useGameState } from '@/state/useGameState';
+import { createRegionActors, resolveActorRelation } from '@/systems/region/actors';
 import { generateCaravanRoute } from '@/systems/region/caravanRoute';
-import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
+import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
 import { fleeBattle } from '@/systems/region/groupManeuver';
-import { groupSpeed } from '@/systems/region/groupMovement';
+import { groupCourse, groupDestination, groupSpeed } from '@/systems/region/groupMovement';
 import { regionPoiPresentation } from '@/systems/region/groupPresentation';
 import { regionDistance } from '@/systems/region/movement';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { stepRegion } from '@/systems/region/stepRegion';
-import { configureGameRng } from '@/systems/rolls/rng';
+import { advanceClosed } from '@/systems/region/testGroup';
+import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { assertValidInitialData } from '@/systems/validation/validateInitialData';
 import type { RegionSimulation } from '@/types/region.types';
 
@@ -40,69 +47,170 @@ function minutesToFarm(sim: RegionSimulation) {
   return (distance - CARAVAN_ROUTE_RULES.stopDistance) / groupSpeed(caravan);
 }
 
-function advanceClosed(sim: RegionSimulation, minutes: number, held?: string) {
-  sim.currentTime += minutes * 60_000;
-  sim.groupBattles.push(...catchUpGroups(sim, minutes, held));
+function followRoute(sim: RegionSimulation, end: number, afterStep: () => void) {
+  let remaining: number = REGION_STEP_GAME_MINUTES;
+  // События могут дробить шаг. Повторный вход в той же точке не должен зациклить расчёт.
+  for (let i = 0; i < 420 && sim.currentTime < end; i++) {
+    remaining -= stepRegion(sim, remaining).minutes;
+    if (remaining <= 1e-9) remaining = REGION_STEP_GAME_MINUTES;
+    afterStep();
+  }
+  expect(sim.currentTime).toBeGreaterThanOrEqual(end);
 }
 
 describe('Caravan trade journey', () => {
   it.each([
-    [0, 4, 'ordinary'],
-    [80, 4, 'ordinary'],
-    [-100, 1, 'ordinary'],
-    [-100, 2, 'flee'],
-    [-100, 0.5, 'pursue'],
+    [4, 'avoid', 18],
+    [6, 'neutral', 24],
+  ] as const)(
+    'keeps a safe route past a stationary player (seed %i, action %s)',
+    (seed, action, duration) => {
+      startingRegion(seed);
+      state().factions.actions.changeReputation('traders', -100);
+      const sim = createRegionSimulation(state());
+      const caravan = sim.pois.fixtureCaravan;
+      const farm = sim.pois.fixtureFarm.position;
+      const start = caravan.position;
+      const scale = 180 / regionDistance(start, farm);
+      sim.partyPosition = {
+        x: start.x + (farm.x - start.x) * scale,
+        y: start.y + (farm.y - start.y) * scale,
+      };
+      const end = sim.currentTime + duration * 60_000;
+      assert.isDefined(caravan.group);
+      const { observations } = caravan.group.awareness;
+      let escaped = false;
+      let closest = Infinity;
+      followRoute(sim, end, () => {
+        const record = observations.$player;
+        if (!record) return;
+        const distance = regionDistance(caravan.position, sim.partyPosition);
+        if (action === 'avoid') {
+          closest = Math.min(closest, distance);
+          expect(record.threat).toBeUndefined();
+        } else {
+          if (record.chaseResponse === 'flee' && !record.threat) escaped = true;
+          if (escaped) expect(distance).toBeGreaterThanOrEqual(GROUP_SAFE_DISTANCE - 1e-7);
+        }
+      });
+      expect(observations.$player.action).toBe(action);
+      if (action === 'avoid') expect(closest).toBeCloseTo(GROUP_SAFE_DISTANCE);
+      else expect(escaped).toBe(true);
+    },
+  );
+
+  it.each([
+    [0, 4, 'ordinary', 5],
+    [80, 4, 'ordinary', 1],
+    [-100, 1, 'ordinary', 2],
+    [-100, 2, 'flee', 1],
+    [-100, 0.2, 'pursue', 13],
   ] as const)(
     'reacts to player reputation %i and power %f while keeping the route',
-    (reputation, power, maneuver) => {
+    (reputation, power, maneuver, seed) => {
       startingRegion();
       state().factions.actions.changeReputation('traders', reputation);
       const sim = createRegionSimulation(state());
       const caravan = sim.pois.fixtureCaravan;
       sim.pois = { fixtureCaravan: caravan };
       sim.partyPosition = { x: caravan.position.x + 40, y: caravan.position.y };
-      sim.playerProfile.power = power;
+      sim.playerProfile.fighterPower = power;
       const itinerary = structuredClone(route(sim));
-      // Вблизи игрок виден гарантированно. Второй бросок seed 1 попадает в первые 10%.
-      configureGameRng({ mode: 'seeded', seed: 1 });
-      advanceGroupAwareness(sim.pois, 5, sim.currentTime + 5 * 60_000, sim);
+      configureGameRng({ mode: 'seeded', seed });
+      advanceGroupAwareness(sim, 5, sim.currentTime + 5 * 60_000, { player: sim });
       expect(caravan.group?.awareness.observations.$player).toBeDefined();
       expect(caravan.group?.awareness.maneuver.type).toBe(maneuver);
       expect(route(sim)).toEqual(itinerary);
     },
   );
 
-  it.each([1, 812])(
-    'keeps the faction profiles and the employer after a reload for seed %i',
-    (seed) => {
+  it.each([
+    [1, 'mercenaryGuards', 'Cautious Mercenaries'],
+    [4, 'mercenarys', 'Aggressive Mercenaries'],
+  ] as const)(
+    'keeps the hired faction and uses the employer’s current reputation after reopening for seed %i',
+    (seed, faction, label) => {
       const sim = startingRegion(seed);
       const hired = sim.pois.fixtureHiredGuard;
       expect(hired.group).toMatchObject({
-        faction: 'mercenarys',
+        faction,
         employerFactionId: 'traders',
-        assistance: 75,
-        profile: REACTION_PROFILES.mercenaries,
+        windows: FACTION_DEFINITIONS[faction].windows,
       });
-      expect(sim.pois.fixturePatrol.group?.profile).toEqual(REACTION_PROFILES.peaceful);
+      expect(sim.pois.fixturePatrol.group?.windows).toEqual(
+        FACTION_DEFINITIONS.independents.windows,
+      );
       expect(sim.pois.fixtureCaravan.group).toMatchObject({
         faction: 'traders',
-        profile: REACTION_PROFILES.traders,
-        assistance: 0,
+        windows: FACTION_DEFINITIONS.traders.windows,
         reputation: 0,
       });
       const hint = () =>
         regionPoiPresentation(sim.pois, []).medallions.find(
           (entry) => entry.id === 'fixtureHiredGuard',
         )?.hint;
-      expect(hint()).toContain('Mercenaries');
+      expect(hint()).toContain(label);
       hired.discoveryState = 'unknown';
       expect(hint()).toBeUndefined();
       synchronizeRegion(sim);
+      state().factions.actions.changeReputation('traders', -75);
       const reopened = createRegionSimulation(state());
       expect(reopened.pois.fixtureHiredGuard.group).toMatchObject({
+        faction,
         employerFactionId: 'traders',
-        profile: REACTION_PROFILES.mercenaries,
+        windows: FACTION_DEFINITIONS[faction].windows,
+        reputation: -75,
       });
+      expect(reopened.pois.fixturePatrol.group).toMatchObject({
+        faction: 'independents',
+        reputation: 0,
+      });
+      expect(reopened.pois.fixturePatrol.group?.employerFactionId).toBeUndefined();
+      const {
+        fixtureHiredGuard: guard,
+        fixturePatrol: local,
+        fixtureCaravan: caravan,
+      } = createRegionActors(reopened.pois);
+      expect(resolveActorRelation(guard, caravan, 0)).toBe(100);
+      expect(resolveActorRelation(caravan, guard, 0)).toBe(100);
+      expect(resolveActorRelation(local, caravan, 0)).toBe(0);
+    },
+  );
+
+  it.each([
+    [1, 'neutral', 'ordinary'],
+    [4, 'attack', 'pursue'],
+  ] as const)(
+    'differs in initiative but always protects the caravan for seed %i',
+    (seed, action, maneuver) => {
+      startingRegion(seed);
+      state().factions.actions.changeReputation('traders', -100);
+      const sim = createRegionSimulation(state());
+      const {
+        fixtureCaravan: caravan,
+        fixtureHiredGuard: hired,
+        fixtureAggressiveGroup: raiders,
+      } = sim.pois;
+      sim.partyPosition = { ...hired.position };
+      // Один и тот же бросок против слабого врага проходит только у активной охраны.
+      configureGameRng({ mode: 'seeded', seed: 5 });
+      sim.currentTime += 5 * 60_000;
+      advanceGroupAwareness(sim, 5, sim.currentTime, {
+        observers: { fixtureCaravan: caravan, fixtureHiredGuard: hired },
+        player: sim,
+      });
+      expect(hired.group?.awareness.observations.$player.action).toBe(action);
+      expect(hired.group?.awareness.maneuver.type).toBe(maneuver);
+
+      raiders.position = { ...caravan.position };
+      const [battle] = startGroupBattles(
+        sim.pois,
+        sim.activeBattles,
+        [battleContact('fixtureAggressiveGroup', 'fixtureCaravan')],
+        sim.currentTime,
+      );
+      stepRegion(sim, 0.1);
+      expect(battle.sides[1].map(({ poiId }) => poiId)).toContain('fixtureHiredGuard');
     },
   );
 
@@ -244,6 +352,8 @@ describe('Caravan trade journey', () => {
     advanceClosed(sim, 90);
     const caravan = sim.pois.fixtureCaravan;
     const parked = { ...caravan.position };
+    expect(groupDestination(caravan, sim.activeBattles)).toBeUndefined();
+    expect(groupCourse(caravan, sim.activeBattles).pace).toBe('rest');
     const remaining = route(sim).stops[0].minutesLeft;
     // Угроза относится к мобильной группе каравана из стартовой расстановки.
     fleeBattle(
@@ -259,6 +369,41 @@ describe('Caravan trade journey', () => {
     expect(caravan.position).toEqual(parked);
     expect(route(sim).stops[0].minutesLeft).toBeLessThan(remaining);
     expect(route(sim).stops[0].minutesLeft).toBeGreaterThan(remaining - 30);
+  });
+
+  it('retargets after losing the first planned stop and keeps the selected approach across visits', () => {
+    const sim = startingRegion();
+    route(sim).stops = [
+      { poiId: 'fixtureFarm', minutesLeft: 180 },
+      { poiId: 'fixtureHarbor', minutesLeft: 240 },
+    ];
+    stepRegion(sim, 0.1);
+    const first = route(sim).stops[0].position;
+    expect(first).toBeDefined();
+    synchronizeRegion(sim);
+    state().poiSlice.actions.markPoiForRemoval('fixtureFarm');
+    const next = createRegionSimulation(state());
+    const caravan = next.pois.fixtureCaravan;
+    expect(route(next).stops.map(({ poiId }) => poiId)).toEqual(['fixtureHarbor']);
+    stepRegion(next, 0.1);
+    const harbor = route(next).stops[0].position;
+    expect(harbor).toBeDefined();
+    expect(harbor).not.toEqual(first);
+    expect(route(next)).not.toHaveProperty('waypoint');
+    configureGameRng({ mode: 'seeded', seed: 39 });
+    for (let i = 0; i < 3; i++) {
+      expect(groupDestination(caravan, next.activeBattles)).toEqual(harbor);
+      expect(groupCourse(caravan, next.activeBattles).pace).toBe('normal');
+    }
+    expect(gameRng()).toBe(createSeededRng(39)());
+    synchronizeRegion(next);
+    const reopened = createRegionSimulation(state());
+    expect(groupDestination(reopened.pois.fixtureCaravan, reopened.activeBattles)).toEqual(harbor);
+    state().poiSlice.actions.markPoiForRemoval('fixtureHarbor');
+    const leaving = createRegionSimulation(state());
+    expect(groupDestination(leaving.pois.fixtureCaravan, leaving.activeBattles)).toEqual(
+      route(leaving).exit,
+    );
   });
 
   it('skips removed stops and cancels a player destination when the caravan leaves', () => {
@@ -302,7 +447,7 @@ describe('Caravan trade journey', () => {
     const sim = startingRegion();
     route(sim).stops = [{ poiId: 'fixtureFarm', minutesLeft: 1500 }];
     advanceClosed(sim, 2 * 1440);
-    expect(sim.departedPoiIds?.sort()).toEqual([...convoy].sort());
+    expect(sim.departedPoiIds.sort()).toEqual([...convoy].sort());
     expect(sim.groupBattles).toEqual([]);
     synchronizeRegion(sim);
     for (const id of convoy) expect(state().poiSlice.pois[id]).toBeUndefined();

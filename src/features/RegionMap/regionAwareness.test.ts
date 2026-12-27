@@ -1,8 +1,7 @@
 import { produce } from 'immer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FACTION_DEFINITIONS } from '@/data/initial/factions';
-import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import { GAME_MINUTES_PER_REAL_SECOND } from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
@@ -11,9 +10,13 @@ import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
 import { createRegionActors } from '@/systems/region/actors';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
+import { prepareDetour } from '@/systems/region/groupMovement';
 import { resolveGroupPresentation } from '@/systems/region/groupPresentation';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
+import { testObservation } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
+import { startRegionGame } from '@/systems/world/testRegionEntry';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
@@ -28,10 +31,7 @@ const read = () => {
 };
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
 });
 afterEach(() => configureGameRng({ mode: 'random' }));
 
@@ -66,9 +66,11 @@ describe('Awareness persistence and world transactions', () => {
     sim.pois = { hunter, runner };
     hunter.position = { x: 800, y: 800 };
     runner.position = { x: 800, y: 1536 };
-    sim.partyPosition = { x: 800, y: 1336 };
+    sim.partyPosition = { x: 800, y: 1450 };
+    // У патруля из bootstrap задаём гарантированный обход. Игрок уже ближе 100.
+    Object.assign(runner.group!, { reputation: -100, windows: { avoid: { max: 100 } } });
     sim.currentTime += 5 * 60_000;
-    advanceGroupAwareness(sim.pois, 5, sim.currentTime, sim);
+    advanceGroupAwareness(sim, 5, sim.currentTime, { player: sim });
     expect(hunter.group?.awareness.observations.$player).toBeUndefined();
     expect(runner.group?.awareness.maneuver.type).toBe('flee');
 
@@ -96,9 +98,10 @@ describe('Awareness persistence and world transactions', () => {
       const awareness = poi.group!.awareness;
       awareness.observations[PLAYER_REGION_ACTOR_ID] = {
         priorityScore: 0,
-        reaction: 'aggressive',
+        ...scriptedDecision('aggressive'),
         until: draft.world.currentTime + 3600000,
         lastSeenAt: draft.world.currentTime,
+        lastKnownComposition: { headcount: 1, fighterPower: 1 },
         lastKnownPosition: { ...poi.regionPosition },
       };
       awareness.maneuver = {
@@ -134,15 +137,17 @@ describe('Awareness persistence and world transactions', () => {
           priorityScore: 0,
           until: draft.world.currentTime + 60 * 60_000,
           lastSeenAt: draft.world.currentTime,
+          lastKnownComposition: { headcount: 1, fighterPower: 1 },
           lastKnownPosition: { x: 888, y: 832 },
-          reaction: 'aggressive',
+          ...scriptedDecision('aggressive'),
         },
         fixtureCaravan: {
           priorityScore: 0,
           until: draft.world.currentTime + 60 * 60_000,
           lastSeenAt: draft.world.currentTime,
+          lastKnownComposition: { headcount: 1, fighterPower: 1 },
           lastKnownPosition: { x: 500, y: 832 },
-          reaction: 'aggressive',
+          ...scriptedDecision('aggressive'),
         },
       };
       awareness.maneuver = {
@@ -174,10 +179,43 @@ describe('Awareness persistence and world transactions', () => {
     next.advance(0.1 / GAME_MINUTES_PER_REAL_SECOND);
     next.pause();
     expect(poi().group?.awareness.maneuver).toEqual({ type: 'ordinary' });
-    expect(poi().group?.awareness.observations.fixtureCaravan.reaction).toBe('aggressive');
+    expect(poi().group?.awareness.observations.fixtureCaravan.action).toBe('attack');
   });
+  it('keeps the first turn around an obstacle in independent world and map copies', () => {
+    const instance = controller();
+    const sim = instance.getSimulation();
+    const poi = sim.pois.fixturePatrol;
+    // Начальная расстановка создаёт мобильный патруль.
+    const group = poi.group!;
+    poi.position = { x: 400, y: 800 };
+    const destination = { x: 800, y: 800 };
+    group.longTermGoal = { type: 'wander', waypoint: destination };
+    group.awareness.observations.fixtureCaravan = testObservation(
+      { x: 600, y: 800 },
+      { intent: 'hostile', action: 'avoid' },
+      { time: sim.currentTime },
+    );
+    prepareDetour(group.awareness, poi.position, destination, sim.size);
+    const original = group.awareness.detour;
+    assert.isDefined(original);
+    expect(original.waypoint).toBeDefined();
+    configureGameRng({ mode: 'seeded', seed: 37 });
+    instance.navigate('strategicMap');
+    state().ui.closeStrategicMap();
+    const saved = patrol().group?.awareness.detour;
+    const reopened = controller().getSimulation().pois.fixturePatrol.group?.awareness.detour;
+    assert.isDefined(saved);
+    expect(saved).toEqual(original);
+    expect(saved.waypoint).not.toBe(original.waypoint);
+    assert.isDefined(reopened);
+    expect(reopened).toEqual(saved);
+    expect(reopened.waypoint).not.toBe(saved.waypoint);
+    expect(reopened.destination).not.toBe(saved.destination);
+    expect(gameRng()).toBe(createSeededRng(37)());
+  });
+
   it('commits several pair memories and keeps independent copies through inventory and overview', () => {
-    configureGameRng({ mode: 'seeded', seed: 1 });
+    configureGameRng({ mode: 'seeded', seed: 2 });
     update((draft) => {
       placeStationaryGuards(draft);
       // Оба наблюдаемых отряда попадают во внутренний круг за один поиск.
@@ -194,11 +232,12 @@ describe('Awareness persistence and world transactions', () => {
     state().ui.closeCharacterDetails();
     const poi = () => state().poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode;
     const awareness = structuredClone(poi().group?.awareness);
-    expect(awareness?.observations.fixtureCowardlyGroup.reaction).toBe('aggressive');
-    expect(awareness?.observations[PLAYER_REGION_ACTOR_ID].reaction).toBe('aggressive');
-    expect(awareness?.maneuver.type).toBe('pursue');
+    assert.isDefined(awareness);
+    expect(awareness.observations.fixtureCowardlyGroup.action).toBe('attack');
+    expect(awareness.observations[PLAYER_REGION_ACTOR_ID].action).toBe('attack');
+    expect(awareness.maneuver.type).toBe('pursue');
     expect(poi().group?.longTermGoal).not.toHaveProperty('waypoint');
-    expect(awareness?.observations[PLAYER_REGION_ACTOR_ID].lastSeenAt).toBe(
+    expect(awareness.observations[PLAYER_REGION_ACTOR_ID].lastSeenAt).toBe(
       state().world.currentTime,
     );
     const reopened = controller();
@@ -216,19 +255,22 @@ describe('Awareness persistence and world transactions', () => {
     const actors = createRegionActors(sim.pois);
     expect(actors.fixtureAggressiveGroup).toMatchObject({
       faction: 'raiders',
-      power: 3 * 4 ** (3 / 9),
+      headcount: 3,
+      fighterPower: 4 ** (3 / 9),
       prosperity: 3,
     });
     expect(actors.fixtureCowardlyGroup).toMatchObject({
       faction: 'scavengers',
-      power: 4 ** (3 / 9),
+      headcount: 1,
+      fighterPower: 4 ** (3 / 9),
       prosperity: 3,
     });
     expect(sim.pois.fixtureCaravan.discoveryDifficulty).toBe(13);
     expect(actors.fixtureStealthGroup).toMatchObject({
       discoveryDifficulty: 100,
       faction: 'independents',
-      power: 4 ** (3 / 9),
+      headcount: 1,
+      fighterPower: 4 ** (3 / 9),
       prosperity: 3,
     });
   });
@@ -243,8 +285,9 @@ describe('Awareness persistence and world transactions', () => {
             priorityScore: 0,
             until: draft.world.currentTime + 60 * 60_000,
             lastSeenAt: draft.world.currentTime,
+            lastKnownComposition: { headcount: 1, fighterPower: 1 },
             lastKnownPosition: { x: 800, y: 800 },
-            reaction: 'aggressive' as const,
+            ...scriptedDecision('aggressive'),
           },
         ]),
       );
@@ -252,18 +295,18 @@ describe('Awareness persistence and world transactions', () => {
     state().poiSlice.actions.markPoiForRemoval('fixtureCowardlyGroup');
     const poi = state().poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode;
     expect(poi.group?.awareness.observations.fixtureCowardlyGroup).toBeUndefined();
-    expect(poi.group?.awareness.observations.fixtureCaravan.reaction).toBe('aggressive');
+    expect(poi.group?.awareness.observations.fixtureCaravan.action).toBe('attack');
     expect(createRegionSimulation(state()).pois.fixtureCowardlyGroup).toBeUndefined();
   });
-  it('initializes faction reputation as mutable runtime without copying profile metadata', () => {
+  it('initializes faction reputation as mutable runtime without copying faction windows', () => {
     expect(state().factions.reputationById.raiders).toBe(-50);
     state().factions.actions.changeReputation('raiders', 20);
     expect(state().factions.reputationById.raiders).toBe(-30);
     expect(FACTION_DEFINITIONS.raiders.initialReputation).toBe(-50);
     const sim = createRegionSimulation(state());
-    expect(sim.pois.fixturePatrol.group?.profile).toBe(REACTION_PROFILES.raiders);
+    expect(sim.pois.fixturePatrol.group?.windows).toBe(FACTION_DEFINITIONS.raiders.windows);
     expect(sim.pois.fixturePatrol.group?.reputation).toBe(-30);
-    expect(sim.pois.fixtureCaravan.group?.profile).toBe(REACTION_PROFILES.traders);
+    expect(sim.pois.fixtureCaravan.group?.windows).toBe(FACTION_DEFINITIONS.traders.windows);
   });
   it('commits detection, alert and elapsed time once, then preserves them through inventory and overview', () => {
     prepareNearbyPatrol();
@@ -281,23 +324,20 @@ describe('Awareness persistence and world transactions', () => {
     unsubscribe();
     expect(changed).toHaveBeenCalledTimes(1);
     expect(state().world.currentTime).toBe(time + 6000);
-    expect(patrol().group?.awareness.observations[PLAYER_REGION_ACTOR_ID]?.until).toBe(
-      time + 6000 + 60 * 60_000,
-    );
-    const awareness = structuredClone(patrol().group?.awareness);
-    expect(
-      resolveGroupPresentation(patrol().details.discoveryState, patrol().group)?.state,
-    ).not.toBe('ordinary');
+    const { group, details } = patrol();
+    assert.isDefined(group);
+    const awareness = structuredClone(group.awareness);
+    expect(awareness.observations[PLAYER_REGION_ACTOR_ID].until).toBe(time + 6000 + 60 * 60_000);
+    expect(resolveGroupPresentation(details.discoveryState, group)?.state).not.toBe('ordinary');
     state().ui.closeCharacterDetails();
     const next = controller();
     next.navigate('strategicMap');
     state().ui.closeStrategicMap();
     expect(patrol().group?.awareness).toEqual(awareness);
     const reopened = controller();
-    expect(reopened.getSimulation().pois.fixturePatrol.group?.awareness).toEqual(awareness);
-    expect(reopened.getSimulation().pois.fixturePatrol.group?.awareness).not.toBe(
-      patrol().group?.awareness,
-    );
+    const current = reopened.getSimulation().pois.fixturePatrol.group?.awareness;
+    expect(current).toEqual(awareness);
+    expect(current).not.toBe(patrol().group?.awareness);
     configureGameRng({ mode: 'seeded', seed: 44 });
     reopened.pause();
     expect(gameRng()).toBe(createSeededRng(44)());
@@ -313,7 +353,7 @@ describe('Awareness persistence and world transactions', () => {
       // Успешное наблюдение предыдущего шага создало запись игрока; выбираем мирный разговор.
       (draft.poiSlice.pois.fixturePatrol as NonCellPoiNode).group!.awareness.observations[
         PLAYER_REGION_ACTOR_ID
-      ].reaction = 'neutral';
+      ].action = 'neutral';
     });
     const visitor = controller();
     const position = patrol().regionPosition;

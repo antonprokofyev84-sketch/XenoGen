@@ -1,8 +1,8 @@
 ---
 name: code-review
-description: Conducts multi-axis code review. Use before merging any change. Use when reviewing code written by yourself, another agent, or a human. Use when you need to assess code quality across multiple dimensions before it enters the main branch.
+description: Review an implementation, fix or refactor for correctness, state ownership, readability, security and performance. Use for code and architecture reviews, including regression checks. For a new design before coding, use feature-design.
 metadata:
-   version: 1.2.0
+  version: 1.2.0
 ---
 
 # Code Review and Quality
@@ -11,18 +11,11 @@ metadata:
 
 Multi-dimensional code review with quality gates. Every change gets reviewed before merge — no exceptions. Review covers five axes: correctness, readability, architecture, security, and performance.
 
-### Review Modes & Approval Standards
+### Scope
 
-- **Standard Review:** Approve a change when it definitely improves overall code health, even if it isn't perfect. Perfect code doesn't exist — the goal is continuous improvement. Don't block a change because it isn't exactly how you would have written it. If it improves the codebase and follows the project's conventions, approve it.
-- **Thermo-Nuclear / Deep Quality Audit:** For critical systems, architectural pivots, core libraries, or when explicitly requested. Uncompromising and strict on structural simplification. Look actively for "code judo" moves: restructurings that preserve behavior while making the implementation dramatically simpler, smaller, and more direct. Do not rubber-stamp "it works" code that leaves the codebase more complex or spaghetti-tangled.
+For a review request, report findings without changing the implementation. If fixes are also requested, stay within scope and verify each fix. Identify unrelated working-tree changes first.
 
-## When to Use
-
-- Before merging any PR or change
-- After completing a feature implementation
-- When another agent or model produced code you need to evaluate
-- When refactoring existing code
-- After any bug fix (review both the fix and the regression test)
+Use a standard review for a feature, fix, refactor or pre-merge check. For an architectural review or a critical change, follow state and execution paths across modules, including unchanged consumers. Apply the same standard of evidence in both modes. Keep sound local code and accepted trade-offs.
 
 ## The Five-Axis Review
 
@@ -33,7 +26,7 @@ Every review evaluates code across these dimensions:
 Does the code do what it claims to do?
 
 - Does it match the spec or task requirements?
-- Are edge cases handled (null, empty, boundary values)?
+- Which boundary conditions can real callers reach? Trace the path before recommending a guard. See [preconditions](../../preconditions.md).
 - Are error paths handled (not just the happy path)?
 - Does it pass all tests? Are the tests actually testing the right things?
 - Are there off-by-one errors, race conditions, or state inconsistencies?
@@ -47,7 +40,7 @@ Can another engineer (or agent) understand this code without the author explaini
 - Is the code organized logically (related code grouped, clear module boundaries)?
 - Are there any "clever" tricks that should be simplified?
 - **Could this be done in fewer lines?** (1000 lines where 100 suffice is a failure)
-- **Are abstractions earning their complexity?** (Don't generalize until the third use case)
+- Does each abstraction simplify a concrete scenario or enforce a real boundary?
 - **Delete complexity instead of rearranging it ("Code Judo"):** Look for opportunities to reframe the design so that whole branches, helpers, modes, or layers disappear entirely. Prefer solutions that make the code feel inevitable in hindsight.
 - **Direct, boring code over magic & thin indirection:** Flag thin wrappers, pass-through helpers, or identity abstractions that add indirection without buying clarity. Be skeptical of generic mechanisms that obscure simple data shapes.
 - Would comments help clarify non-obvious intent? (But don't comment obvious code.)
@@ -58,19 +51,20 @@ Can another engineer (or agent) understand this code without the author explaini
 Does the change fit the system's design?
 
 - Does it follow existing patterns or introduce a new one? If new, is it justified?
-- **Anti-spaghetti & ad-hoc branching gate:** Be highly suspicious of new ad-hoc conditionals, scattered special cases, or one-off boolean flags inserted into unrelated flows ("weird if statements in random places"). Treat these as design problems requiring a dedicated abstraction, state machine, or policy object rather than a stylistic nit.
+- For mutable data, orders, timing or transitions, use the [state lifecycle checklist](references/state-lifecycle.md). Inspect every added or changed field, including flags and copies of derived values.
+- Trace a normal action and a reachable interruption. Look for special cases that can be removed by changing ownership or using an existing transition. Justify any extra layer with a concrete need.
 - **Model the domain:** Does the domain structure make illegal states impossible to represent? Is there a clear glossary of domain terms? If existing code is already clear and local, leave it.
 - **Boundary discipline:** Is outside data checked/parsed where it enters? Inside boundaries, is it trusted? Is core business logic isolated in pure functions?
 - **Type system discipline:** Are illegal values impossible to write? Is external data parsed once at ingestion? Are compiler or linter errors/warnings silenced (never allow `@ts-ignore`, `# noqa`, or compiler suppression without explicit justification)? Question unnecessary optionality, `unknown`, `any`, or cast-heavy code when a clearer type boundary should exist.
 - **Canonical reuse & layer discipline:** Keep logic in the canonical layer. Feature logic must not leak into shared paths or APIs. Always reuse existing canonical utilities/helpers rather than introducing bespoke near-duplicates.
-- **Idempotency & state atomicity:** Are state-mutating operations idempotent? If related updates occur, are they structured atomically rather than leaving state half-applied?
+- **Idempotency and atomicity.** Are operations that promise safe retries idempotent? Are related updates atomic?
 - **Shared state & concurrency:** If components do not need the same mutable state, does each have its own? If they do share state, is there only a single writer enforced by structure? Flag unnecessary sequential async operations when independent tasks can execute cleanly in parallel.
 - Are dependencies flowing in the right direction (no circular dependencies)?
 - Is the abstraction level appropriate (not over-engineered, not too coupled)?
 
 ### 4. Security
 
-For detailed security guidance, see `security-and-hardening`. Does the change introduce vulnerabilities?
+For security-sensitive changes, use the [security checklist](references/security-checklist.md).
 
 - Is user input validated and sanitized?
 - Are secrets kept out of code, logs, and version control?
@@ -83,7 +77,7 @@ For detailed security guidance, see `security-and-hardening`. Does the change in
 
 ### 5. Performance
 
-For detailed profiling and optimization, see `performance-optimization`. Does the change introduce performance problems?
+When timing or resource use matters, use the [performance checklist](references/performance-checklist.md).
 
 - Any N+1 query patterns?
 - Any unbounded loops or unconstrained data fetching?
@@ -114,12 +108,12 @@ In addition to PR diff size, monitor target file size:
 
 **Splitting strategies when a change is too large:**
 
-| Strategy | How | When |
-|----------|-----|------|
-| **Stack** | Submit a small change, start the next one based on it | Sequential dependencies |
-| **By file group** | Separate changes for groups needing different reviewers | Cross-cutting concerns |
-| **Horizontal** | Create shared code/stubs first, then consumers | Layered architecture |
-| **Vertical** | Break into smaller full-stack slices of the feature | Feature work |
+| Strategy          | How                                                     | When                    |
+| ----------------- | ------------------------------------------------------- | ----------------------- |
+| **Stack**         | Submit a small change, start the next one based on it   | Sequential dependencies |
+| **By file group** | Separate changes for groups needing different reviewers | Cross-cutting concerns  |
+| **Horizontal**    | Create shared code/stubs first, then consumers          | Layered architecture    |
+| **Vertical**      | Break into smaller full-stack slices of the feature     | Feature work            |
 
 **When large changes are acceptable:** Complete file deletions and automated refactoring where the reviewer only needs to verify intent, not every line.
 
@@ -139,13 +133,14 @@ Every change needs a description that stands alone in version control history.
 
 ### Pre-Review Triage Script
 
-Before reading individual files, run `scripts/triage_diff.py` to gather objective diff metrics in a single call:
+For a diff review, start with the [triage script](scripts/triage_diff.py) from the repository root. Match the mode to the actual scope. A full-system audit also needs unchanged paths. Exclude unrelated changes from your conclusions.
 
 ```bash
-python3 scripts/triage_diff.py --mode working --include-untracked --json
+python .agents/skills/code-review/scripts/triage_diff.py --mode working --include-untracked --json
 ```
 
 Supported modes and flags:
+
 - `--mode working|staged` — inspect working tree or staged changes (with optional `--include-untracked` in `working` mode)
 - `--base <ref>` — inspect branch diff against `<ref>...HEAD`
 - `--pr <number>` — inspect a GitHub PR via `gh pr diff`
@@ -156,7 +151,7 @@ The triage report surfaces change sizing (`~100` / `~300` / `~1000` line thresho
 
 ### Step 1: Understand the Context
 
-Before looking at code, understand the intent:
+Read the relevant contract, actual types and subsequent user decisions. Reuse an established priority in equivalent situations. Separate observable requirements from suggested field names or sample tuning. Identify documented tolerances before classifying a deviation.
 
 ```
 - What is this change trying to accomplish?
@@ -171,7 +166,9 @@ Tests reveal intent and coverage:
 ```
 - Do tests exist for the change?
 - Do they test behavior (not implementation details)?
-- Are edge cases covered?
+- Does the test distinguish the expected outcome from the actual failure?
+- For events that can coincide, is their order covered at the boundary?
+- Does the test allow every outcome the contract explicitly permits?
 - Do tests have descriptive names?
 - Would the tests catch a regression if the code changed?
 ```
@@ -191,25 +188,31 @@ For each file changed:
 
 ### Step 4: Categorize Findings
 
-Label every comment with its severity so the author knows what's required vs optional:
+Start with a reachable scenario and its consequence. Cite the location, expected behavior and evidence. Assess frequency, impact and the simplest safe correction, including the cost of new flags, checks, phases or synchronization. Apply [the project rules](../../../AGENTS.md).
 
-| Prefix | Meaning | Author Action |
-|--------|---------|---------------|
-| *(no prefix)* | Required change | Must address before merge |
-| **Critical:** | Blocks merge | Security vulnerability, data loss, broken functionality |
-| **Nit:** | Minor, optional | Author may ignore — formatting, style preferences |
-| **Optional:** / **Consider:** | Suggestion | Worth considering but not required |
-| **FYI** | Informational only | No action needed — context for future reference |
+- Treat invariant violations, inconsistent state, data loss and blocked play as required fixes even if rare. Report a confirmed contract violation separately from tolerated variation.
+- Prefer a local fix for a real error. For a rare, harmless variation within the contract that needs disproportionate machinery, keep the simpler path. If surprising, suggest a short comment at the decision point explaining the tolerance and its reason.
+- Do not reopen an accepted limitation without changed requirements, new evidence about impact or frequency, or a simpler solution. Label a new simplification as optional. A hypothetical sequence alone is insufficient grounds for a finding.
+
+Label findings by severity.
+
+| Prefix                        | Meaning            | Author Action                                           |
+| ----------------------------- | ------------------ | ------------------------------------------------------- |
+| _(no prefix)_                 | Required change    | Must address before merge                               |
+| **Critical:**                 | Blocks merge       | Security vulnerability, data loss, broken functionality |
+| **Nit:**                      | Minor, optional    | Author may ignore — formatting, style preferences       |
+| **Optional:** / **Consider:** | Suggestion         | Worth considering but not required                      |
+| **FYI**                       | Informational only | No action needed — context for future reference         |
 
 This prevents authors from treating all feedback as mandatory and wasting time on optional suggestions.
 
 #### Presumptive Blockers
 
-Do not approve merely because behavior seems correct. Treat these conditions as presumptive blockers (requiring changes or explicit senior justification):
+Check these structural risks. Tie a blocking verdict to a demonstrated defect or a breached project rule. Avoid demanding extra abstractions for their own sake.
 
 1. **Missed Structural Simplification ("Code Judo"):** The PR preserves large amounts of incidental complexity when a visible re-framing would delete whole branches, helpers, or states.
 2. **File Size Explosion:** The PR pushes a file from under 1,000 lines to over 1,000 lines without decomposing it first.
-3. **Ad-Hoc Spaghetti Branching:** The PR introduces one-off conditionals, boolean flags, or scattered special cases bolted onto unrelated flows instead of dedicated abstractions.
+3. **Scattered exceptions:** Separate branches or flags implement the same transition inconsistently across paths.
 4. **Boundary & Layer Leaks:** Feature-specific logic leaks into shared modules, or implementation details leak through public APIs.
 5. **Canonical Helper Duplication:** Bespoke logic is introduced where a canonical codebase utility or standard library function already exists.
 6. **Thin Wrappers & Generic Magic:** New identity wrappers, pass-through layers, or cast-heavy contracts (`any`, unnecessary `unknown`, loose shapes) that add indirection without buying clarity.
@@ -227,58 +230,11 @@ Check the author's verification story:
 - Is there a before/after comparison?
 ```
 
-## Multi-Model Review Pattern
+## Scope and cleanup
 
-Use different models for different review perspectives:
-
-```
-Model A writes the code
-    │
-    ▼
-Model B reviews for correctness and architecture
-    │
-    ▼
-Model A addresses the feedback
-    │
-    ▼
-Human makes the final call
-```
-
-This catches issues that a single model might miss — different models have different blind spots.
-
-**Example prompt for a review agent:**
-```
-Review this code change for correctness, security, and adherence to
-our project conventions. The spec says [X]. The change should [Y].
-Flag any issues as Critical, Important, or Suggestion.
-```
-
-## Dead Code Hygiene
-
-After any refactoring or implementation change, check for orphaned code:
-
-1. Identify code that is now unreachable or unused
-2. List it explicitly
-3. **Ask before deleting:** "Should I remove these now-unused elements: [list]?"
-
-Don't leave dead code lying around — it confuses future readers and agents. But don't silently delete things you're not sure about. When in doubt, ask.
-
-```
-DEAD CODE IDENTIFIED:
-- formatLegacyDate() in src/utils/date.ts — replaced by formatDate()
-- OldTaskCard component in src/components/ — replaced by TaskCard
-- LEGACY_API_URL constant in src/config.ts — no remaining references
-→ Safe to remove these?
-```
-
-## Review Speed
-
-Slow reviews block entire teams. The cost of context-switching to review is less than the waiting cost imposed on others.
-
-- **Respond within one business day** — this is the maximum, not the target
-- **Ideal cadence:** Respond shortly after a review request arrives, unless deep in focused coding. A typical change should complete multiple review rounds in a single day
-- **Prioritize fast individual responses** over quick final approval. Quick feedback reduces frustration even if multiple rounds are needed
-- **Large changes:** Ask the author to split them rather than reviewing one massive changeset
+- After a change, check for orphaned fields, functions and compatibility shims. Trace callers, serialized data and public consumers before recommending removal.
+- In an authorized refactor, remove verified leftovers of the replaced behavior. Ask only when a consequential choice remains unresolved, such as compatibility with existing saves.
+- Review large changes in coherent slices, then trace one scenario across their boundaries. When an independent review is requested, share the contract and verification evidence.
 
 ## Handling Disagreements
 
@@ -289,7 +245,7 @@ When resolving review disputes, apply this hierarchy:
 3. **Software design** must be evaluated on engineering principles, not personal preference
 4. **Codebase consistency** is acceptable if it doesn't degrade overall health
 
-**Don't accept "I'll clean it up later."** Experience shows deferred cleanup rarely happens. Require cleanup before submission unless it's a genuine emergency. If surrounding issues can't be addressed in this change, require filing a bug with self-assignment.
+Keep unresolved defects visible. An accepted tolerance with a clear rationale is a design decision. Recheck it only under the conditions in Step 4.
 
 ## Honesty in Review
 
@@ -306,6 +262,7 @@ When reviewing code — whether written by you, another agent, or a human:
 Part of code review is dependency review:
 
 **Before adding any dependency:**
+
 1. Does the existing stack solve this? (Often it does.)
 2. How large is the dependency? (Check bundle impact.)
 3. Is it actively maintained? (Check last commit, open issues.)
@@ -320,25 +277,31 @@ Part of code review is dependency review:
 ## Review: [PR/Change title]
 
 ### Context
+
 - [ ] I understand what this change does and why
 
 ### Correctness
+
 - [ ] Change matches spec/task requirements
-- [ ] Edge cases handled
+- [ ] Reachable boundaries and tolerances checked
 - [ ] Error paths handled
 - [ ] Tests cover the change adequately
 
 ### Readability
+
 - [ ] Names are clear and consistent
 - [ ] Logic is straightforward
 - [ ] No unnecessary complexity
 
 ### Architecture
+
 - [ ] Follows existing patterns
 - [ ] No unnecessary coupling or dependencies
-- [ ] Appropriate abstraction level
+- [ ] Each fact has an owner and lifetime. Derivable fields and redundant flags have been challenged.
+- [ ] Cancellation, re-entry and simultaneous events preserve the intended invariants.
 
 ### Security
+
 - [ ] No secrets in code
 - [ ] Input validated at boundaries
 - [ ] No injection vulnerabilities
@@ -346,11 +309,15 @@ Part of code review is dependency review:
 - [ ] External data sources treated as untrusted
 
 ### Performance
+
 - [ ] No N+1 patterns
 - [ ] No unbounded operations
 - [ ] Pagination on list endpoints
 
 ### Quality Gates & Structural Invariants
+
+Use the refactoring measurements for changed code within their applicable scope. Report any measurements you could not verify.
+
 - [ ] `risk-gate`: All functions evaluated have CRAP < 10 (split or tested appropriately)
 - [ ] `clone-check`: Zero duplicate code blocks with structural similarity >= 0.8
 - [ ] `mutant-gate`: Zero surviving mutants on changed units (mutation testing passes)
@@ -359,29 +326,32 @@ Part of code review is dependency review:
 - [ ] `simplicity`: Complexity deleted rather than rearranged (no thin pass-through wrappers)
 
 ### Verification
+
 - [ ] Tests pass
 - [ ] Build succeeds
 - [ ] Manual verification done (if applicable)
 
 ### Verdict
+
 - [ ] **Approve** — Ready to merge
 - [ ] **Request changes** — Issues must be addressed
 ```
+
 ## See Also
 
-- For refactoring rules, CRAP formulas, duplication, and mutation gates, see the `refactoring` skill
+- For refactoring rules, CRAP formulas, duplication, and mutation gates, see [refactoring](../refactoring/SKILL.md)
 - For detailed security review guidance, see `references/security-checklist.md`
 - For performance review checks, see `references/performance-checklist.md`
 
 ## Common Rationalizations
 
-| Rationalization | Reality |
-|---|---|
-| "It works, that's good enough" | Working code that's unreadable, insecure, or architecturally wrong creates debt that compounds. |
-| "I wrote it, so I know it's correct" | Authors are blind to their own assumptions. Every change benefits from another set of eyes. |
-| "We'll clean it up later" | Later never comes. The review is the quality gate — use it. Require cleanup before merge, not after. |
-| "AI-generated code is probably fine" | AI code needs more scrutiny, not less. It's confident and plausible, even when wrong. |
-| "The tests pass, so it's good" | Tests are necessary but not sufficient. They don't catch architecture problems, security issues, or readability concerns. |
+| Rationalization                      | Reality                                                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| "It works, that's good enough"       | Working code that's unreadable, insecure, or architecturally wrong creates debt that compounds.                           |
+| "I wrote it, so I know it's correct" | Authors are blind to their own assumptions. Every change benefits from another set of eyes.                               |
+| "We'll clean it up later"            | Later never comes. The review is the quality gate — use it. Require cleanup before merge, not after.                      |
+| "AI-generated code is probably fine" | AI code needs more scrutiny, not less. It's confident and plausible, even when wrong.                                     |
+| "The tests pass, so it's good"       | Tests are necessary but not sufficient. They don't catch architecture problems, security issues, or readability concerns. |
 
 ## Red Flags
 

@@ -10,6 +10,7 @@ import { regionDistance } from '@/systems/region/movement';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { canEnterPoi } from '@/systems/world/poiEntry';
+import { startRegionGame } from '@/systems/world/testRegionEntry';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 import { RegionController } from './RegionController';
@@ -28,13 +29,12 @@ const setTime = (time: string) =>
   });
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
   // Проверки восстановления используют мирный регион; перехват лагеря проверяется отдельно.
   state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
   state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
+  for (const faction of ['scavengers', 'traders', 'independents'])
+    state().factions.actions.changeReputation(faction, 100);
   update((draft) => {
     draft.characters.byId.protagonist.stamina = 20;
   });
@@ -126,6 +126,24 @@ describe('Personal stamina on a regional journey', () => {
 });
 
 describe('Camp rest and sleep', () => {
+  it.each(['stopRest', 'packCamp'] as const)(
+    'ignores a stale %s command after leaving camp',
+    (command) => {
+      const instance = controller();
+      instance.makeCamp();
+      instance.rest(60);
+      instance.packCamp();
+      const position = { x: 1500, y: 1400 };
+      instance.moveToPoint(position);
+      instance[command]();
+      expect(instance.hud.getState()).toMatchObject({
+        camp: null,
+        paused: false,
+        target: { type: 'point', position },
+      });
+    },
+  );
+
   it.each([-8, -8.001])(
     'preserves the exact 2 SP payment threshold after resting from %s SP',
     (initial) => {

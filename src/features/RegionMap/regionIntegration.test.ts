@@ -6,7 +6,7 @@ import { populatedRegion } from '@/features/RegionMap/testPopulatedRegion';
 import { configureGameRng, gameRng } from '@/systems/rolls/rng';
 import type { RegionSimulation } from '@/types/region.types';
 
-function run(initial: RegionSimulation, fps: number, speed: 1 | 2 | 4, seed: number) {
+function run(initial: RegionSimulation, fps: number | 'variable', speed: 1 | 2 | 4, seed: number) {
   configureGameRng({ mode: 'seeded', seed });
   const sync = vi.fn((simulation: RegionSimulation) => ({
     simulation: structuredClone(simulation),
@@ -23,9 +23,15 @@ function run(initial: RegionSimulation, fps: number, speed: 1 | 2 | 4, seed: num
   controller.start(() => {});
   controller.setSpeed(speed, 0);
   controller.moveToPoint({ x: 100, y: 100 }, 0);
-  let frame = 1;
+  // Чередуем короткие и длинные кадры без расхода игрового RNG.
+  const intervals = fps === 'variable' ? [7, 42, 11, 19, 84, 13, 30, 8] : [1000 / fps];
+  let frame = 0;
+  let nextFrame = intervals[0];
   const until = (timestamp: number) => {
-    while ((frame * 1000) / fps < timestamp) tick((frame++ * 1000) / fps);
+    while (nextFrame < timestamp) {
+      tick(nextFrame);
+      nextFrame += intervals[++frame % intervals.length];
+    }
     return timestamp;
   };
   const checkpoints = [];
@@ -66,12 +72,12 @@ afterEach(() => {
 
 describe('Regional integration across frame rates and time speeds', () => {
   it.each([
-    { count: 10, peaceful: false, seed: 61, completed: 1, ongoing: 0, places: 0 },
-    { count: 15, peaceful: false, seed: 20, completed: 0, ongoing: 2, places: 0 },
+    { count: 10, peaceful: false, seed: 4, completed: 1, ongoing: 0, places: 0 },
+    { count: 15, peaceful: false, seed: 44, completed: 0, ongoing: 2, places: 0 },
     { count: 10, peaceful: true, seed: 812, completed: 0, ongoing: 0, places: 0 },
     { count: 15, peaceful: true, seed: 812, completed: 0, ongoing: 0, places: 0 },
-    { count: 15, peaceful: false, seed: 8, completed: 1, ongoing: 1, places: 1 },
-    { count: 15, peaceful: false, seed: 133, completed: 2, ongoing: 0, places: 2 },
+    { count: 15, peaceful: false, seed: 24, completed: 1, ongoing: 1, places: 1 },
+    { count: 15, peaceful: false, seed: 207, completed: 2, ongoing: 0, places: 2 },
   ])(
     'keeps observations, battles, stamina, deadlines and RNG with $count mobile POIs, peaceful=$peaceful, seed=$seed',
     ({ count, peaceful, seed, completed, ongoing, places }) => {
@@ -82,8 +88,16 @@ describe('Regional integration across frame rates and time speeds', () => {
       expect(survivors).toBe(count - completed);
       expect(groupBattles).toHaveLength(completed);
       expect(activeBattles).toHaveLength(ongoing);
-      if (seed === 8)
-        expect(activeBattles[0].decisions).toEqual({ 'group-01': 'ignore', 'group-06': 'ignore' });
+      if (seed === 44) {
+        expect(activeBattles[0].consideredBy).toEqual({ 'group-08': true, 'group-12': true });
+        expect(activeBattles[1].consideredBy).toEqual({ 'group-01': true, 'group-07': true });
+        // К 40-й минуте доброволец уже вступил. Представление боя хранит сторону, приказ завершён.
+        expect(activeBattles[1].sides[1].map(({ poiId }) => poiId)).toEqual([
+          'group-06',
+          'group-07',
+        ]);
+        expect(pois['group-07'].group?.awareness.maneuver).toEqual({ type: 'ordinary' });
+      }
       expect(Object.values(pois).filter((poi) => poi.templateId === 'battlefield')).toHaveLength(
         places,
       );
@@ -93,7 +107,7 @@ describe('Regional integration across frame rates and time speeds', () => {
       );
       expect(expected.checkpoints[3].camp).toEqual({ type: 'idle' });
       const timings = [];
-      for (const fps of [30, 60, 120, 144]) {
+      for (const fps of [30, 60, 120, 144, 'variable'] as const) {
         for (const speed of [1, 2, 4] as const) {
           const started = performance.now();
           const actual = run(initial, fps, speed, seed);

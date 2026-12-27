@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 
 import { createInitialDataBundle } from '@/data/initial/bundle';
 import { ESCORT_PLACEMENTS, ESCORT_TEMPLATES } from '@/data/initial/fixtures/escort.fixture';
@@ -55,21 +55,83 @@ describe('Mobile POI initial data', () => {
       poisByCell: { ...bundle.poisByCell, '0-0': ESCORT_PLACEMENTS },
     });
   });
-  it('requires an employer when placing a mercenary group', () => {
+  function withHiringOptions(choices: readonly string[]) {
     const bundle = createInitialDataBundle();
-    const issues = validateInitialData({
+    return {
       ...bundle,
+      poiTemplates: { ...bundle.poiTemplates, ...ESCORT_TEMPLATES },
       poisByCell: {
         ...bundle.poisByCell,
-        '0-0': bundle.poisByCell['0-0']?.map((poi) =>
-          poi.id === 'fixturePatrol' ? { ...poi, details: { faction: 'mercenarys' } } : poi,
+        '0-0': ESCORT_PLACEMENTS.map((poi) =>
+          poi.id === 'fixtureHiredGuard'
+            ? { ...poi, details: {}, mercenaryFactions: choices }
+            : poi,
         ),
       },
+    };
+  }
+
+  it.each(['mercenarys', 'guards', null, {}])(
+    'reports the placement path for a malformed hiring list %j',
+    (value) => {
+      const bundle = withHiringOptions([]);
+      const guard = bundle.poisByCell['0-0'].find(({ id }) => id === 'fixtureHiredGuard');
+      assert.isDefined(guard);
+      Object.assign(guard, { mercenaryFactions: value });
+      expect(validateInitialData(bundle)).toContainEqual({
+        path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard.mercenaryFactions',
+        message: expect.any(String),
+      });
+    },
+  );
+
+  it('reports a missing hiring option at its original index', () => {
+    const choices = ['mercenarys'];
+    choices[2] = 'mercenaryGuards';
+
+    expect(validateInitialData(withHiringOptions(choices))).toEqual([
+      {
+        path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard.mercenaryFactions.1',
+        message: expect.any(String),
+      },
+    ]);
+  });
+
+  it('rejects a nested array even when it converts to a valid mercenary ID', () => {
+    const choices = ['mercenarys'];
+    Object.assign(choices, { 1: ['mercenaryGuards'] });
+    expect(validateInitialData(withHiringOptions(choices))).toContainEqual({
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard.mercenaryFactions.1',
+      message: expect.any(String),
     });
+  });
+
+  it.each([
+    { choices: [] },
+    { choices: ['mercenarys', 'mercenarys'] },
+    { choices: ['mercenarys', 'independents'] },
+    { choices: ['mercenaryGuards', 'missing'] },
+  ])('rejects invalid hiring options $choices before the draw', ({ choices }) => {
+    const issues = validateInitialData(withHiringOptions(choices));
     expect(issues).toContainEqual({
-      path: 'INITIAL_POIS_BY_CELL.0-0.fixturePatrol',
-      message: expect.stringContaining('нанимателя'),
+      path: expect.stringContaining('fixtureHiredGuard.mercenaryFactions'),
+      message: expect.any(String),
     });
+  });
+
+  it.each(['mercenarys', 'mercenaryGuards'])('checks windows for hiring option %s', (id) => {
+    const choices = ['mercenarys', 'mercenaryGuards'];
+    const bundle = withHiringOptions(choices);
+    const issues = validateInitialData({
+      ...bundle,
+      factions: { ...bundle.factions, [id]: { ...bundle.factions[id], windows: undefined } },
+    });
+    expect(issues).toEqual([
+      {
+        path: `INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard.mercenaryFactions.${choices.indexOf(id)}`,
+        message: expect.stringContaining('окон'),
+      },
+    ]);
   });
 
   it('requires an exit for the surviving mercenaries', () => {
@@ -87,7 +149,7 @@ describe('Mobile POI initial data', () => {
       message: expect.stringContaining('выход'),
     });
   });
-  it('rejects a mercenary escort whose direct employer also lacks diplomatic relations', () => {
+  it('rejects a mercenary escort hired by another mercenary faction', () => {
     const bundle = createInitialDataBundle();
     const issues = validateInitialData({
       ...bundle,
@@ -95,7 +157,7 @@ describe('Mobile POI initial data', () => {
       poisByCell: {
         ...bundle.poisByCell,
         '0-0': ESCORT_PLACEMENTS.map((poi) =>
-          poi.id === 'fixtureCaravan' ? { ...poi, details: { faction: 'mercenarys' } } : poi,
+          poi.id === 'fixtureCaravan' ? { ...poi, details: { faction: 'mercenaryGuards' } } : poi,
         ),
       },
     });

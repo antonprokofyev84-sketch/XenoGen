@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, gameRng } from '@/systems/rolls/rng';
+import { startRegionGame } from '@/systems/world/testRegionEntry';
 
 import { RegionController } from './RegionController';
 import { createFlockRoute } from './flockRoute';
@@ -13,10 +15,7 @@ import { synchronizeRegion } from './regionWorld';
 const state = useGameState.getState;
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
 });
 
 afterEach(() => {
@@ -50,10 +49,17 @@ it('shows smoke over the hidden cache and keeps workshop smoke visible through i
   expect(state()).toBe(before);
 });
 
-it('respects an explicit revealed-only smoke effect', () => {
+it('respects an explicit revealed-only smoke effect', ({ onTestFinished }) => {
   const sim = createRegionSimulation(state());
   const workshop = sim.pois.fixtureRegionWorkshop;
-  workshop.mapEffect = { type: 'smoke', visibility: 'revealed' };
+  const template = POI_TEMPLATES[workshop.templateId];
+  onTestFinished(() => {
+    POI_TEMPLATES[workshop.templateId] = template;
+  });
+  POI_TEMPLATES[workshop.templateId] = {
+    ...template,
+    mapEffect: { type: 'smoke', visibility: 'revealed' },
+  };
   sim.pois = { fixtureRegionWorkshop: workshop };
   const controller = new RegionController(sim, synchronizeRegion);
   expect(controller.hud.getState().smokeSources).toEqual([]);

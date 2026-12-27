@@ -7,9 +7,10 @@ import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
 import { prepareGroupMovement } from '@/systems/region/groupMovement';
 import { resolveGroupPresentation } from '@/systems/region/groupPresentation';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
-import { setFixtureRegionTime } from '@/systems/world/testRegionEntry';
+import { setFixtureRegionTime, startRegionGame } from '@/systems/world/testRegionEntry';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 const state = () => useGameState.getState();
@@ -17,17 +18,14 @@ const patrol = () => state().poiSlice.pois.fixturePatrol as NonCellPoiNode;
 const update = (operation: (draft: StoreState) => void) =>
   useGameState.setState(produce(state(), operation));
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
 });
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('Patrol world persistence', () => {
   it('copies the patrol goal and pending point through commits, inventory and overview', () => {
     const sim = createRegionSimulation(state());
-    prepareGroupMovement(sim.pois, sim.size, sim.currentTime);
+    prepareGroupMovement(sim);
     // Fixture patrol is a mobile group initialized by bootstrap.
     const goal = sim.pois.fixturePatrol.group!.longTermGoal;
     expect(goal).toMatchObject({
@@ -67,7 +65,8 @@ describe('Patrol world persistence', () => {
         if (pursuing) {
           awareness.observations.fixtureCaravan = {
             priorityScore: 0,
-            reaction: 'aggressive',
+            ...scriptedDecision('aggressive'),
+            lastKnownComposition: { headcount: 1, fighterPower: 1 },
             lastKnownPosition: { x: 960, y: 560 },
             lastSeenAt: draft.world.currentTime,
             until: draft.world.currentTime + 600000,

@@ -1,17 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { FACTION_DEFINITIONS } from '@/data/initial/factions';
-import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import { PRIORITY_SWITCH_MARGIN } from '@/data/region.rules';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
 import { scoutProfile } from '@/systems/region/groupCharacteristics';
-import {
-  applyObservations,
-  chooseGroupManeuver,
-  observedTarget,
-} from '@/systems/region/groupManeuver';
+import { applyObservations, chooseGroupManeuver } from '@/systems/region/groupManeuver';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { resolveTargetPriorityWeights, scoreTargetPriority } from '@/systems/region/targetPriority';
-import { createTestGroup } from '@/systems/region/testGroup';
+import { createTestGroup, testObservation, testRegionSnapshot } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import type {
   GroupAwareness,
@@ -23,7 +19,7 @@ import type { RegionPoi } from '@/types/region.types';
 const position = { x: 800, y: 800 };
 const weights = { advantage: 1 / 3, prosperity: 1 / 3, hostility: 1 / 3 };
 const record = (priorityScore: number, x = 900) =>
-  observedTarget(undefined, { x, y: 800 }, 'aggressive', 0, priorityScore);
+  testObservation({ x, y: 800 }, scriptedDecision('aggressive'), { priorityScore });
 const memory = (maneuver: GroupManeuver = { type: 'ordinary' }): GroupAwareness => ({
   observations: { a: record(0.3), b: record(0.3, 810) },
   maneuver,
@@ -32,6 +28,9 @@ const memory = (maneuver: GroupManeuver = { type: 'ordinary' }): GroupAwareness 
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('Target motivation and scores', () => {
+  const observer = { headcount: 1, fighterPower: 1, priorityWeights: weights };
+  const target = { headcount: 1, fighterPower: 1, prosperity: 0 };
+
   it('gives two archetypes different priorities within the same faction', () => {
     const caravan = resolveTargetPriorityWeights(
       'caravan',
@@ -43,13 +42,15 @@ describe('Target motivation and scores', () => {
     );
     expect(caravan).toEqual({ advantage: 2 / 3.5, prosperity: 0.5 / 3.5, hostility: 1 / 3.5 });
     expect(patrol).toEqual({ advantage: 0.5 / 3.75, prosperity: 0.25 / 3.75, hostility: 3 / 3.75 });
-    const easy = { power: 0.25, prosperity: 0 };
-    const enemy = { power: 2, prosperity: 0 };
-    expect(scoreTargetPriority(1, easy, 0, caravan)).toBeGreaterThan(
-      scoreTargetPriority(1, enemy, -100, caravan),
+    const easy = { ...target, fighterPower: 0.25 };
+    const enemy = { ...target, headcount: 2 };
+    const trader = { ...observer, priorityWeights: caravan };
+    const guard = { ...observer, priorityWeights: patrol };
+    expect(scoreTargetPriority(trader, easy, 0)).toBeGreaterThan(
+      scoreTargetPriority(trader, enemy, -100),
     );
-    expect(scoreTargetPriority(1, easy, 0, patrol)).toBeLessThan(
-      scoreTargetPriority(1, enemy, -100, patrol),
+    expect(scoreTargetPriority(guard, easy, 0)).toBeLessThan(
+      scoreTargetPriority(guard, enemy, -100),
     );
   });
   it('combines trader motivation with the caravan bias and preserves a zero axis', () => {
@@ -66,20 +67,19 @@ describe('Target motivation and scores', () => {
     [4, 1],
     [8, 1],
   ])('clamps the power advantage for ratio %s', (ratio, expected) => {
-    expect(
-      scoreTargetPriority(ratio, { power: 1, prosperity: 9 }, -100, {
-        advantage: 1,
-        prosperity: 0,
-        hostility: 0,
-      }),
-    ).toBe(expected);
+    const scout = {
+      headcount: 1,
+      fighterPower: ratio,
+      priorityWeights: { advantage: 1, prosperity: 0, hostility: 0 },
+    };
+    expect(scoreTargetPriority(scout, { ...target, prosperity: 9 }, -100)).toBe(expected);
   });
   it('normalizes prosperity and clamps hostility independently', () => {
-    expect(scoreTargetPriority(1, { power: 1, prosperity: 9 }, 100, weights)).toBeCloseTo(0.5);
-    expect(scoreTargetPriority(1, { power: 1, prosperity: 0 }, -100, weights)).toBeCloseTo(0.5);
+    expect(scoreTargetPriority(observer, { ...target, prosperity: 9 }, 100)).toBeCloseTo(0.5);
+    expect(scoreTargetPriority(observer, target, -100)).toBeCloseTo(0.5);
     expect(
-      scoreTargetPriority(2, { power: 1, prosperity: 0 }, 0, weights) -
-        scoreTargetPriority(1, { power: 1, prosperity: 0 }, 0, weights),
+      scoreTargetPriority({ ...observer, headcount: 2 }, target, 0) -
+        scoreTargetPriority(observer, target, 0),
     ).toBeCloseTo(0.25 / 3);
   });
 });
@@ -89,15 +89,16 @@ describe('Choosing and switching pursuit targets', () => {
     configureGameRng({ mode: 'seeded', seed: 18 });
     const state = memory();
     state.observations.a.priorityScore = 0.8;
-    state.observations.rich = { ...record(1, 801), reaction: 'neutral' };
+    state.observations.rich = { ...record(1, 801), action: 'neutral' };
     state.observations.stale = record(1, 802);
-    expect(chooseGroupManeuver(state, position, ['rich', 'b', 'a'])).toMatchObject({
+    const group = { awareness: state, longTermGoal: { type: 'stationary' } } as const;
+    expect(chooseGroupManeuver(group, position, ['rich', 'b', 'a'], [])).toMatchObject({
       targetId: 'a',
     });
     state.observations.b.priorityScore = 0.8;
-    expect(chooseGroupManeuver(state, position, ['a', 'b'])).toMatchObject({ targetId: 'b' });
+    expect(chooseGroupManeuver(group, position, ['a', 'b'], [])).toMatchObject({ targetId: 'b' });
     state.observations.a.lastKnownPosition = { x: 810, y: 800 };
-    expect(chooseGroupManeuver(state, position, ['b', 'a'])).toMatchObject({ targetId: 'a' });
+    expect(chooseGroupManeuver(group, position, ['b', 'a'], [])).toMatchObject({ targetId: 'a' });
     expect(gameRng()).toBe(createSeededRng(18)());
   });
   describe.each(['moveToLastKnown', 'searchArea'] as const)('%s', (task) => {
@@ -113,29 +114,31 @@ describe('Choosing and switching pursuit targets', () => {
     ])('switches=$switches for difference=$difference', ({ difference, switches }) => {
       const state = memory(maneuver());
       state.observations.b.priorityScore = state.observations.a.priorityScore + difference;
-      const selected = chooseGroupManeuver(state, position, ['b']);
+      const selected = chooseGroupManeuver(
+        { awareness: state, longTermGoal: { type: 'stationary' } },
+        position,
+        ['b'],
+        [],
+      );
       if (switches)
         expect(selected).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'b' });
       else expect(selected).toEqual(state.maneuver);
     });
-    it('never promotes an old high score when only the current target is seen again', () => {
+    it.each<{ scenario: string; updates: GroupAwareness['observations'] }>([
+      { scenario: 'ignores the stale score of a hidden competitor', updates: { a: record(0.1) } },
+      {
+        scenario: 'compares the new scores from one batch',
+        updates: { a: record(0.7), b: record(0.8) },
+      },
+    ])('$scenario', ({ updates }) => {
       const state = memory(maneuver());
       state.observations.b.priorityScore = 1;
       applyObservations(
         { awareness: state, longTermGoal: { type: 'wander' } },
         position,
-        { a: record(0.1) },
+        updates,
         24,
-      );
-      expect(state.maneuver).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'a' });
-    });
-    it('compares against the current target score from the same observation batch', () => {
-      const state = memory(maneuver());
-      applyObservations(
-        { awareness: state, longTermGoal: { type: 'wander' } },
-        position,
-        { a: record(0.7), b: record(0.8) },
-        24,
+        { activeBattles: [] },
       );
       expect(state.maneuver).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'a' });
     });
@@ -151,7 +154,7 @@ describe('Choosing and switching pursuit targets', () => {
         discoveryDifficulty: 0,
         ...createTestGroup({
           priorityWeights: { advantage: 0, prosperity: 1, hostility: 0 },
-          profile: REACTION_PROFILES.fixtureAggressive,
+          windows: { attack: { max: 100 } },
           reputation: -50,
         }),
         regionLevelOverrides: { threat: 0, techLevel: 0, prosperity, contamination: 0 },
@@ -160,21 +163,22 @@ describe('Choosing and switching pursuit targets', () => {
       const observer = group(800, 0),
         a = group(900, 3),
         b = group(850, 2);
+      observer.group.faction = 'traders';
       observer.group.detection = scoutProfile(50);
-      const pois = { observer, a, b };
-      advanceGroupAwareness(pois, 5, 300000);
+      const snapshot = testRegionSnapshot({ observer, a, b }, { width: 1600, height: 1600 }, 0);
+      advanceGroupAwareness(snapshot, 5, 300000);
       expect(observer.group.awareness.maneuver).toMatchObject({ targetId: 'a' });
       observer.group.awareness.maneuver = maneuver();
       a.regionLevelOverrides.prosperity = 0;
       b.regionLevelOverrides.prosperity = 9;
       a.discoveryDifficulty = 1000;
       b.discoveryDifficulty = 1000;
-      advanceGroupAwareness(pois, 1, 360000);
+      advanceGroupAwareness(snapshot, 1, 360000);
       expect(observer.group.awareness.observations.a.priorityScore).toBeCloseTo(1 / 3);
       expect(observer.group.awareness.observations.b.priorityScore).toBeCloseTo(2 / 9);
       expect(observer.group.awareness.maneuver).toEqual(maneuver());
       b.discoveryDifficulty = 0;
-      advanceGroupAwareness(pois, 2, 480000);
+      advanceGroupAwareness(snapshot, 2, 480000);
       expect(observer.group.awareness.observations.b.priorityScore).toBe(1);
       expect(observer.group.awareness.maneuver).toEqual({
         type: 'pursue',

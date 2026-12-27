@@ -1,5 +1,5 @@
 import { produce } from 'immer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import {
@@ -16,11 +16,13 @@ import { useGameState } from '@/state/useGameState';
 import { restingStaminaRecovery } from '@/systems/characters/stamina';
 import { resolveInteractionOptions } from '@/systems/interaction/resolveOptions';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
+import * as reactions from '@/systems/region/groupReaction';
 import { regionDistance } from '@/systems/region/movement';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { stepRegion } from '@/systems/region/stepRegion';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
+import { startRegionGame } from '@/systems/world/testRegionEntry';
 import type { GroupReaction } from '@/types/groupReaction.types';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
@@ -59,8 +61,9 @@ function remember(reaction: GroupReaction, ignoreMinutes = 0) {
     awareness.observations[PLAYER_REGION_ACTOR_ID] = {
       priorityScore: 0,
       until: draft.world.currentTime + 60 * 60000,
-      reaction,
+      ...reactions.scriptedDecision(reaction),
       lastSeenAt: draft.world.currentTime,
+      lastKnownComposition: { headcount: 1, fighterPower: 1 },
       lastKnownPosition: { x: 700, y: 800 },
       ...(ignoreMinutes > 0
         ? { ignoreUntil: draft.world.currentTime + ignoreMinutes * 60000 }
@@ -84,10 +87,7 @@ function contact() {
   });
 }
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
   state().inventory.actions.modifyMoney('protagonist', 100);
   for (const other of ['fixtureCaravan', 'fixturePatrol', 'fixtureCowardlyGroup'])
     state().poiSlice.actions.markPoiForRemoval(other);
@@ -106,7 +106,10 @@ beforeEach(() => {
     };
   });
 });
-afterEach(() => configureGameRng({ mode: 'random' }));
+afterEach(() => {
+  vi.restoreAllMocks();
+  configureGameRng({ mode: 'random' });
+});
 
 describe('Player interception and shared entry', () => {
   it.each(['city', 'camp'])(
@@ -199,6 +202,7 @@ describe('Player interception and shared entry', () => {
       other.details.discoveryDifficulty = 0;
       other.details.faction = 'scavengers';
     });
+    configureGameRng({ mode: 'seeded', seed: 3 });
     const instance = controller();
     instance.togglePause();
     instance.advance(0.1);
@@ -407,8 +411,9 @@ describe('Player interception and shared entry', () => {
       memory.observations[id] = {
         priorityScore: 0,
         until: draft.world.currentTime + 60000 * 60,
-        reaction: 'aggressive',
+        ...reactions.scriptedDecision('aggressive'),
         lastSeenAt: draft.world.currentTime,
+        lastKnownComposition: { headcount: 1, fighterPower: 1 },
         lastKnownPosition: { x: 600, y: 800 },
       };
       draft.poiSlice.pois.strong = strong;
@@ -431,6 +436,51 @@ describe('Player interception and shared entry', () => {
 });
 
 describe('Encounter choices and pairwise truce', () => {
+  it('keeps the first intent through speaking, map observation, re-entry and a paid truce', () => {
+    const roll = vi.spyOn(reactions, 'rollWindowContact');
+    contact();
+    enter();
+    expect(poi().group?.awareness.observations.$player).toBeUndefined();
+    configureGameRng({ mode: 'seeded', seed: 7 });
+    act('fixture:groupSpeak');
+    const decision = { intent: 'hostile', action: 'attack' };
+    expect(poi().group?.awareness.observations.$player).toMatchObject(decision);
+    act('fixture:partWays');
+    const sim = createRegionSimulation(state());
+    const hunter = sim.pois[id];
+    sim.currentTime += 2 * 60_000;
+    advanceGroupAwareness(sim, 2, sim.currentTime, { observers: { [id]: hunter }, player: sim });
+    expect(hunter.group?.awareness.observations.$player).toMatchObject({
+      ...decision,
+      lastSeenAt: sim.currentTime,
+    });
+    expect(hunter.group?.awareness.maneuver).toMatchObject({ type: 'pursue', targetId: '$player' });
+    synchronizeRegion(sim);
+    expect(poi().group?.awareness.observations.$player).toEqual(
+      hunter.group?.awareness.observations.$player,
+    );
+    enter();
+    expect(frame()).toBe(`${id}:attack`);
+    const now = state().world.currentTime;
+    act('fixture:groupBribe');
+    expect(poi().group?.awareness).toMatchObject({
+      maneuver: { type: 'ordinary' },
+      observations: {
+        $player: {
+          ...decision,
+          action: 'neutral',
+          until: now + 24 * 60 * 60_000,
+          ignoreUntil: now + 15 * 60_000,
+        },
+      },
+    });
+    expect(roll).toHaveBeenCalledTimes(1);
+    const next = createSeededRng(7);
+    // Два броска при раскрытии и одна проверка видимости на карте.
+    for (let i = 0; i < 3; i++) next();
+    expect(gameRng()).toBe(next());
+  });
+
   it('pays a bribe once, preserves NPC memory and stays neutral after the truce', () => {
     remember('aggressive');
     contact();
@@ -440,8 +490,9 @@ describe('Encounter choices and pairwise truce', () => {
       group.group!.awareness.observations.fixtureStealthGroup = {
         priorityScore: 0,
         until: draft.world.currentTime + 60 * 60000,
-        reaction: 'neutral',
+        ...reactions.scriptedDecision('neutral'),
         lastSeenAt: draft.world.currentTime,
+        lastKnownComposition: { headcount: 1, fighterPower: 1 },
         lastKnownPosition: { x: 680, y: 800 },
       };
       // Наблюдателю нужна видимая цель, чтобы продлить запись во время перемирия.
@@ -450,6 +501,7 @@ describe('Encounter choices and pairwise truce', () => {
       bystander.details.discoveryDifficulty = 15;
     });
     const npcMemory = structuredClone(poi().group?.awareness.observations.fixtureStealthGroup);
+    assert.isDefined(npcMemory);
     const instance = controller();
     instance.moveToPoi(id);
     instance.confirmEntry();
@@ -461,17 +513,19 @@ describe('Encounter choices and pairwise truce', () => {
     unsubscribe();
     expect(changed).toHaveBeenCalledTimes(1);
     expect(state().inventory.containers.protagonist.money).toBe(90);
-    expect(poi().group?.awareness.observations[PLAYER_REGION_ACTOR_ID]).toMatchObject({
-      reaction: 'neutral',
+    const memory = poi().group?.awareness;
+    assert.isDefined(memory);
+    expect(memory.observations[PLAYER_REGION_ACTOR_ID]).toMatchObject({
+      action: 'neutral',
       ignoreUntil: start + 15 * 60000,
       until: start + 24 * 60 * 60000,
     });
-    expect(poi().group?.awareness.maneuver).not.toEqual({
+    expect(memory.maneuver).not.toEqual({
       type: 'pursue',
       task: 'moveToLastKnown',
       targetId: PLAYER_REGION_ACTOR_ID,
     });
-    expect(poi().group?.awareness.observations.fixtureStealthGroup).toEqual(npcMemory);
+    expect(memory.observations.fixtureStealthGroup).toEqual(npcMemory);
     expect(state().world.regions['0-0']?.movementTarget).toBeNull();
     const reopened = controller();
     const position = reopened.getSimulation().partyPosition;
@@ -482,19 +536,17 @@ describe('Encounter choices and pairwise truce', () => {
     expect(reopened.getSimulation().pois[id].position).not.toEqual(position);
     expect(
       reopened.getSimulation().pois[id].group?.awareness.observations.fixtureStealthGroup.until,
-    ).toBeGreaterThan(npcMemory?.until ?? 0);
+    ).toBeGreaterThan(npcMemory.until);
     expect(poi().group?.awareness.observations[PLAYER_REGION_ACTOR_ID].until).toBe(
       start + 24 * 60 * 60000,
     );
     const sim = reopened.getSimulation();
     // Resume just after the truce, while the same player memory remains active.
-    advanceGroupAwareness(sim.pois, 2, start + 16 * 60000, sim);
-    expect(sim.pois[id].group?.awareness.observations[PLAYER_REGION_ACTOR_ID].until).toBe(
-      start + 24 * 60 * 60000,
-    );
-    expect(sim.pois[id].group?.awareness.observations[PLAYER_REGION_ACTOR_ID].reaction).toBe(
-      'neutral',
-    );
+    advanceGroupAwareness(sim, 2, start + 16 * 60000, { player: sim });
+    expect(sim.pois[id].group?.awareness.observations[PLAYER_REGION_ACTOR_ID]).toMatchObject({
+      until: start + 24 * 60 * 60000,
+      action: 'neutral',
+    });
   });
   it('leaves an unaffordable bribe disabled and applies no reaction or money change', () => {
     remember('aggressive');
@@ -601,8 +653,9 @@ describe('Unnoticed approach', () => {
           group.group!.awareness.observations.fixtureStealthGroup = {
             priorityScore: 0,
             until: draft.world.currentTime + 60000 * 60,
-            reaction: 'cowardly',
+            ...reactions.scriptedDecision('cowardly'),
             lastSeenAt: draft.world.currentTime,
+            lastKnownComposition: { headcount: 1, fighterPower: 1 },
             lastKnownPosition: { x: 1500, y: 100 },
           };
           group.group!.awareness.maneuver = {
@@ -632,15 +685,16 @@ describe('Unnoticed approach', () => {
       (draft.poiSlice.pois[id] as NonCellPoiNode).details.discoveryState = 'revealed';
     });
     enter();
-    configureGameRng({ mode: 'seeded', seed: 31 });
+    configureGameRng({ mode: 'seeded', seed: 7 });
     act('fixture:groupSpeak');
-    const rng = createSeededRng(31);
-    rng();
+    const rng = createSeededRng(7);
+    rng(); // Намерение.
+    rng(); // Действие при враждебности.
     expect(gameRng()).toBe(rng());
     expect(frame()).toBe(id);
     expect(actions()).toContain('fixture:partWays');
     expect(actions()).not.toContain(`${id}:ambush`);
-    expect(poi().group?.awareness.observations[PLAYER_REGION_ACTOR_ID].reaction).toBe('aggressive');
+    expect(poi().group?.awareness.observations[PLAYER_REGION_ACTOR_ID].action).toBe('attack');
   });
   it('opens the ambush test Frame only while the player is still unseen', () => {
     contact();
@@ -682,7 +736,7 @@ describe('Unnoticed approach', () => {
     act('fixture:groupSpeak');
     expect(frame()).toBe(stealth);
     act('fixture:partWays');
-    expect(poi(stealth).group?.awareness.observations[PLAYER_REGION_ACTOR_ID].reaction).toBe(
+    expect(poi(stealth).group?.awareness.observations[PLAYER_REGION_ACTOR_ID].action).toBe(
       'neutral',
     );
     expect(createRegionSimulation(state()).pois[stealth].group?.detection).toBeUndefined();

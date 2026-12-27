@@ -29,6 +29,7 @@ npm run dev
 | `npm run build`                   | TypeScript и production build |
 | `npm run preview`                 | Просмотр production build     |
 | `npm test` / `npm run test:watch` | Vitest                        |
+| `npm run test:region-balance`     | [Баланс сражений и помощи](docs/new/region-group-behavior-review.md#баланс-сражений) |
 | `npm run lint`                    | ESLint                        |
 | `npm run format:check`            | Проверка форматирования       |
 

@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { GROUP_ARCHETYPE_PROFILES } from '@/data/initial/groupArchetypes';
-import { REACTION_PROFILES } from '@/data/initial/reactionProfiles';
 import {
   groupPower,
   groupWalkSpeed,
   resolveGroupCharacteristics,
 } from '@/systems/region/groupCharacteristics';
-import { resolveReactionChance } from '@/systems/region/groupReaction';
 import type { ResolvedRegionLevels } from '@/types/region.types';
 
 const regionLevels = (threat: number, techLevel: number): ResolvedRegionLevels => ({
@@ -66,14 +64,4 @@ describe('Group characteristics', () => {
       }
     },
   );
-  it('saturates the existing raider reaction profile at the new power extremes', () => {
-    expect(resolveReactionChance(REACTION_PROFILES.raiders, -100, 16, 1)).toEqual({
-      aggression: 100,
-      flee: 0,
-    });
-    expect(resolveReactionChance(REACTION_PROFILES.raiders, -100, 1, 16)).toEqual({
-      aggression: 20,
-      flee: 50,
-    });
-  });
 });

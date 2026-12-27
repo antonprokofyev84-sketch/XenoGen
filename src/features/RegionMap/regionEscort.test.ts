@@ -6,12 +6,16 @@ import { RegionController } from '@/features/RegionMap/RegionController';
 import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import { startingRegion } from '@/features/RegionMap/testPopulatedRegion';
 import { useGameState } from '@/state/useGameState';
+import { buildActionContext } from '@/systems/interaction/actionContext';
+import { evaluateCondition } from '@/systems/interaction/conditions';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
-import { observedTarget } from '@/systems/region/groupManeuver';
+import { fleeBattle } from '@/systems/region/groupManeuver';
 import { regionPoiPresentation } from '@/systems/region/groupPresentation';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { stepRegion } from '@/systems/region/stepRegion';
+import { testObservation } from '@/systems/region/testGroup';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { assertValidInitialData } from '@/systems/validation/validateInitialData';
 import { createInitialWorld } from '@/systems/world/initialWorldFactory';
@@ -47,11 +51,11 @@ describe('Player attacks on an escorted group', () => {
   });
 
   it.each([
-    [-100, 'enemy', 'aggressive'],
+    [-100, 'enemy', 'attack'],
     [80, 'ally', 'neutral'],
   ] as const)(
     'uses the employer’s current reputation %i on the map and in conversation',
-    (delta, relation, reaction) => {
+    (delta, relation, action) => {
       state().factions.actions.changeReputation('traders', delta);
       const sim = createRegionSimulation(state());
       const { medallions } = regionPoiPresentation(sim.pois, []);
@@ -61,11 +65,25 @@ describe('Player attacks on an escorted group', () => {
       });
       expect(sim.pois.fixtureHiredGuard.group?.reputation).toBe(delta);
       visit(sim, 'fixtureHiredGuard');
+      const context = buildActionContext(state());
+      expect(evaluateCondition(state(), { type: 'reputation', exact: delta }, context)).toBe(true);
+      // Явное условие про самих наёмников проверяет их собственную репутацию.
+      expect(
+        evaluateCondition(
+          state(),
+          {
+            type: 'reputation',
+            factionId: 'mercenarys',
+            exact: -10,
+          },
+          context,
+        ),
+      ).toBe(true);
       // Первый бросок 1,17% проходит даже при неблагоприятном соотношении сил.
       configureGameRng({ mode: 'seeded', seed: 7 });
       act('fixture:groupSpeak');
       read();
-      expect(guard().group?.awareness.observations.$player.reaction).toBe(reaction);
+      expect(guard().group?.awareness.observations.$player.action).toBe(action);
     },
   );
 
@@ -256,12 +274,10 @@ describe('Escort fixture in the world', () => {
     const poi = sim.pois.fixtureHiredGuard;
     sim.partyPosition = { ...poi.position };
     // Охранник из расстановки escort — мобильный собеседник.
-    poi.group!.awareness.observations.$player = observedTarget(
-      undefined,
+    poi.group!.awareness.observations.$player = testObservation(
       sim.partyPosition,
-      'neutral',
-      sim.currentTime,
-      0,
+      scriptedDecision('neutral'),
+      { time: sim.currentTime },
     );
     const instance = new RegionController(sim, synchronizeRegion);
     instance.moveToPoi('fixtureHiredGuard');
@@ -282,8 +298,27 @@ describe('Escort fixture in the world', () => {
     expect(guard().group?.longTermGoal.type).toBe('escort');
   });
 
-  it('starts a raid from the initial positions without scripted orders', () => {
+  it('persists an alarm separately from sightings and cancels it when its source leaves', () => {
     const sim = createRegionSimulation(state());
+    const source = sim.pois.fixtureAggressiveGroup;
+    // В стартовой расстановке fixtureCaravan — мобильная группа с охраной.
+    const caravan = sim.pois.fixtureCaravan.group!;
+    fleeBattle(caravan, 'fixtureAggressiveGroup', source.position, sim.currentTime);
+    synchronizeRegion(sim);
+    const reopened = createRegionSimulation(state());
+    const memory = reopened.pois.fixtureCaravan.group?.awareness;
+    expect(memory?.battleAlarms?.fixtureAggressiveGroup.position).toEqual(source.position);
+    expect(memory?.observations.fixtureAggressiveGroup).toBeUndefined();
+    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
+    const resumed = createRegionSimulation(state());
+    expect(resumed.pois.fixtureCaravan.group?.awareness).toMatchObject({
+      maneuver: { type: 'ordinary' },
+    });
+    expect(resumed.pois.fixtureCaravan.group?.awareness.battleAlarms).toBeUndefined();
+  });
+
+  it('starts a raid from the initial positions without scripted orders', () => {
+    const sim = startingRegion(2);
     for (let i = 0; i < 600 && sim.activeBattles.length === 0; i++) stepRegion(sim, 0.1);
     expect(sim.activeBattles[0]).toMatchObject({
       initiatorId: 'fixtureAggressiveGroup',
@@ -322,7 +357,7 @@ describe('Escort fixture in the world', () => {
       longTermGoal: { type: 'route', exit: VALLEY_EAST_GATE },
     });
     reopened.currentTime += 240 * 60_000;
-    reopened.groupBattles.push(...catchUpGroups(reopened, 240));
+    catchUpGroups(reopened, 240);
     expect(reopened.departedPoiIds).toEqual(['fixtureHiredGuard']);
     synchronizeRegion(reopened);
     expect(state().poiSlice.pois.fixtureHiredGuard).toBeUndefined();

@@ -11,10 +11,11 @@ import { useGameState } from '@/state/useGameState';
 import { useMapInteractionStore } from '@/state/useMapInteractionStore';
 import { performTestFrameAction } from '@/systems/interaction/testFrameAction';
 import { scoutProfile } from '@/systems/region/groupCharacteristics';
-import { observedTarget } from '@/systems/region/groupManeuver';
 import * as groupProfiles from '@/systems/region/groupProfile';
+import { scriptedDecision } from '@/systems/region/groupReaction';
 import { regionDistance } from '@/systems/region/movement';
 import { createRegionSimulation } from '@/systems/region/snapshot';
+import { testObservation } from '@/systems/region/testGroup';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { TravelManager } from '@/systems/travel/travelManager';
 import { canEnterPoi, resolvePoiEntryBlock } from '@/systems/world/poiEntry';
@@ -87,7 +88,7 @@ describe('The first regional journey', () => {
     onTestFinished,
   }) => {
     // В обоих боях остаются места сражений, а патруль при встрече выбирает агрессию.
-    configureGameRng({ mode: 'seeded', seed: 1108 });
+    configureGameRng({ mode: 'seeded', seed: 687 });
     // Для двух боёв на одном маршруте часовые должны видеть даже разведчика со скрытностью 100.
     const resolve = groupProfiles.resolveGroupProfile;
     const sentries = vi
@@ -205,12 +206,10 @@ describe('The first regional journey', () => {
       hunter.details.lifetimeDaysLeft = 1;
       // Mobile placements have awareness and a map position.
       const awareness = runner.group!.awareness;
-      awareness.observations[hunter.id] = observedTarget(
-        undefined,
+      awareness.observations[hunter.id] = testObservation(
         hunter.regionPosition!,
-        'cowardly',
-        draft.world.currentTime,
-        0.5,
+        scriptedDecision('cowardly'),
+        { time: draft.world.currentTime, priorityScore: 0.5 },
       );
       awareness.maneuver = { type: 'flee', task: 'evade' };
     });

@@ -10,10 +10,10 @@ import {
 } from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { startingRegion } from '@/features/RegionMap/testPopulatedRegion';
-import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { availableRegionPois } from '@/systems/region/groupBattle';
 import { groupWalkSpeed } from '@/systems/region/groupCharacteristics';
-import { observedTarget } from '@/systems/region/groupManeuver';
+import { scriptedDecision } from '@/systems/region/groupReaction';
+import { advanceClosed, testObservation } from '@/systems/region/testGroup';
 import { configureGameRng, gameRng } from '@/systems/rolls/rng';
 import type { RegionBattle, RegionSimulation } from '@/types/region.types';
 
@@ -26,7 +26,7 @@ const minute = 60_000;
 const volunteers = ['watch1', 'watch2', 'watch3'];
 
 /** Плотная засада. Игрок вне радиусов обнаружения, остальные группы опознаны заранее. */
-function raid(assistance: number) {
+function raid(helpMax: number) {
   const sim = startingRegion();
   sim.currentTime = start;
   sim.partyPosition = { x: 0, y: 0 };
@@ -50,12 +50,10 @@ function raid(assistance: number) {
   raiders.position = { ...caravan.position };
   // Рейдеры из расстановки escort — мобильная группа.
   const awareness = raiders.group!.awareness;
-  awareness.observations.fixtureCaravan = observedTarget(
-    undefined,
+  awareness.observations.fixtureCaravan = testObservation(
     caravan.position,
-    'aggressive',
-    start,
-    1,
+    scriptedDecision('aggressive'),
+    { time: start, priorityScore: 1 },
   );
   awareness.maneuver = { type: 'pursue', targetId: 'fixtureCaravan', task: 'moveToLastKnown' };
 
@@ -70,18 +68,13 @@ function raid(assistance: number) {
     // Копируем мобильный отряд охраны, меняя его задачу на дежурство.
     const group = poi.group!;
     group.longTermGoal = { type: 'stationary' };
-    group.assistance = assistance;
+    group.windows = { help: { max: helpMax } };
     const run =
       groupWalkSpeed(group) * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * NPC_PACE_SPEED.run;
     poi.position = { x: x + REGION_POI_CONTACT_DISTANCE + (5 + index) * run, y };
     sim.pois[id] = poi;
   }
   return sim;
-}
-
-function advanceClosed(sim: RegionSimulation, minutes: number) {
-  sim.currentTime += minutes * minute;
-  sim.groupBattles.push(...catchUpGroups(sim, minutes));
 }
 
 function participants(battle: RegionBattle) {
@@ -112,7 +105,7 @@ function result({
 
 it('replays the noon raid, both arrivals and the outcome at every frame rate and speed', () => {
   const initial = raid(100);
-  const seed = 812;
+  const seed = 2;
   const closed = structuredClone(initial);
   configureGameRng({ mode: 'seeded', seed });
   const intervals = [0.1, 4.9, 1.9, 0.1, 2.9, 0.1, 50];
@@ -135,7 +128,7 @@ it('replays the noon raid, both arrivals and the outcome at every frame rate and
   expect(participants(beforePatrol.activeBattles[0])).not.toContain('watch1');
   expect(participants(third.activeBattles[0])).toContain('watch1');
   expect(third.activeBattles[0].nextTickAt).toBe(start + 15 * minute);
-  expect(final.groupBattles.some(({ winnerIds }) => winnerIds.length)).toBe(true);
+  expect(final.groupBattles.some(({ winnerIds }) => winnerIds !== null)).toBe(true);
 
   const uninterrupted = structuredClone(initial);
   configureGameRng({ mode: 'seeded', seed });
@@ -187,9 +180,9 @@ function measure(initial: RegionSimulation, seed: number, fullDay: boolean) {
 
 const benchmark = Boolean(process.env.REGION_BENCHMARK);
 it.each([0, 50, 100])(
-  'measures a day with assistance %i',
-  (assistance) => {
-    const initial = raid(assistance);
+  'measures a day with a flat help window of %i',
+  (helpMax) => {
+    const initial = raid(helpMax);
     const count = benchmark ? 100 : 2;
     const fullDays = benchmark ? 20 : 1;
     const raids = Array.from({ length: count }, (_, i) => measure(initial, i + 1, i < fullDays));
@@ -199,7 +192,7 @@ it.each([0, 50, 100])(
     const mean = (values: number[]) => values.reduce((sum, n) => sum + n, 0) / values.length;
     if (benchmark)
       console.info({
-        assistance,
+        helpMax,
         count,
         survived: raids.filter((d) => d.survived).length,
         help: help.length,
@@ -210,8 +203,8 @@ it.each([0, 50, 100])(
         free: mean(free),
         places: raids.filter((d) => d.place).length,
       });
-    if (assistance === 0) expect(help).toEqual([]);
-    if (assistance === 100) expect(help.length).toBeGreaterThan(0);
+    if (helpMax === 0) expect(help).toEqual([]);
+    if (helpMax === 100) expect(help.length).toBeGreaterThan(0);
     for (const raid of raids) expect(raid.size).toBeGreaterThanOrEqual(3);
     expect(free).toHaveLength(fullDays);
     for (const groups of free) expect(groups).toBeLessThan(Object.keys(initial.pois).length);
