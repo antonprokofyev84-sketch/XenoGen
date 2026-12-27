@@ -242,14 +242,14 @@ describe('Caravan trade journey', () => {
     expect(medallions.map(({ id }) => id)).toEqual(
       expect.arrayContaining([...convoy, 'fixtureFarm', 'fixtureHarbor']),
     );
-    expect(medallions.find(({ id }) => id === 'fixtureCaravan')?.activity).toMatch(
+    expect(medallions.find(({ id }) => id === 'fixtureCaravan')?.hint).toMatch(
       /^Heading to (Farm|Harbor Town)$/,
     );
     const destination = sim.pois[route(sim).stops[0].poiId];
     destination.discoveryState = 'unknown';
     expect(
       regionPoiPresentation(sim.pois, []).medallions.find(({ id }) => id === 'fixtureCaravan')
-        ?.activity,
+        ?.hint,
     ).toBe('On a trade route');
     destination.discoveryState = 'revealed';
     advanceClosed(sim, 15);
@@ -335,7 +335,7 @@ describe('Caravan trade journey', () => {
     controller.advance(120);
     const end = controller.getSimulation();
     expect(end.activeBattles).toHaveLength(0);
-    expect(end.groupBattles).toHaveLength(0);
+    expect(end.battleTickResults).toHaveLength(0);
     synchronizeRegion(end);
     for (const id of convoy) {
       expect(end.pois[id]).toBeUndefined();
@@ -448,7 +448,7 @@ describe('Caravan trade journey', () => {
     route(sim).stops = [{ poiId: 'fixtureFarm', minutesLeft: 1500 }];
     advanceClosed(sim, 2 * 1440);
     expect(sim.departedPoiIds.sort()).toEqual([...convoy].sort());
-    expect(sim.groupBattles).toEqual([]);
+    expect(sim.battleTickResults).toEqual([]);
     synchronizeRegion(sim);
     for (const id of convoy) expect(state().poiSlice.pois[id]).toBeUndefined();
   });

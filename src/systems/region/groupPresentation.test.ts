@@ -1,144 +1,133 @@
 import { describe, expect, it } from 'vitest';
 
-import { INITIAL_CELLS } from '@/data/initial/cells';
-import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
-import { resolveGroupPresentation } from '@/systems/region/groupPresentation';
+import { regionPoiPresentation } from '@/systems/region/groupPresentation';
 import { scriptedDecision } from '@/systems/region/groupReaction';
-import { createCellNode, createPoiNode } from '@/systems/world/initialWorldFactory';
+import { createTestGroup, testObservation } from '@/systems/region/testGroup';
 import { resolveRegionPoiName } from '@/systems/world/locationPresentation';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { GroupReaction } from '@/types/groupReaction.types';
+import type { RegionPoi } from '@/types/region.types';
+
+const position = { x: 0, y: 0 };
 
 function patrol(reaction: GroupReaction | null) {
-  const poi = createPoiNode(
-    {
-      id: 'patrol',
-      templateId: 'fixturePatrol',
-      parentId: '0-0',
-      details: { discoveryState: 'revealed' },
-    },
-    createCellNode(INITIAL_CELLS[0]),
-    POI_TEMPLATES.fixturePatrol,
-  );
-  // createPoiNode нормализует awareness для template патруля с detection.
-  poi.group!.awareness.observations =
-    reaction === null
-      ? {}
-      : {
-          [PLAYER_REGION_ACTOR_ID]: {
-            priorityScore: 0,
-            until: 1000,
-            ...scriptedDecision(reaction),
-            lastSeenAt: 0,
-            lastKnownComposition: { headcount: 1, fighterPower: 1 },
-            lastKnownPosition: { x: 0, y: 0 },
-          },
-        };
+  const poi = {
+    templateId: 'fixturePatrol',
+    position,
+    discoveryState: 'revealed',
+    discoveryDifficulty: 0,
+    lifetimeDaysLeft: null,
+    ...createTestGroup({
+      reputation: 80,
+      longTermGoal: { type: 'patrol', anchor: { type: 'point', position }, radius: 220 },
+    }),
+  } satisfies RegionPoi;
+  if (reaction) {
+    poi.group.awareness.observations[PLAYER_REGION_ACTOR_ID] = testObservation(
+      { x: 100, y: 100 },
+      scriptedDecision(reaction),
+    );
+  }
   return poi;
 }
+
+function marker(poi: RegionPoi) {
+  return regionPoiPresentation({ patrol: poi }, []).medallions[0];
+}
+
 describe('Group medallion information', () => {
   it('distinguishes avoiding the player, active flight and waiting for a battle', () => {
-    const poi = patrol('neutral');
-    // patrol() создаёт раскрытую группу с памятью игрока.
-    const { awareness } = poi.group!;
-    const player = awareness.observations.$player;
-    const show = () => resolveGroupPresentation('revealed', poi.group);
-    player.action = 'avoid';
-    expect(show()).toMatchObject({ state: 'cowardly', hint: 'Avoiding you · Patrolling' });
-    Object.assign(player, {
+    const poi = patrol(null);
+    const { awareness } = poi.group;
+    awareness.observations.$player = testObservation(position, {
+      intent: 'hostile',
+      action: 'avoid',
+    });
+    expect(marker(poi).hint).toBe('Avoiding you · Patrolling');
+    awareness.observations.$player = testObservation(position, {
+      intent: 'neutral',
       action: 'neutral',
       chaseResponse: 'flee',
       threat: 'proximity',
     });
     awareness.maneuver = { type: 'flee', task: 'evade' };
-    expect(show()).toMatchObject({ state: 'cowardly', hint: 'Frightened · Fleeing' });
-    delete player.threat;
-    awareness.maneuver = {
-      type: 'waitForBattle',
-      targetId: 'hunter',
-    };
-    expect(show()).toMatchObject({ state: 'alerted', activity: 'Waiting for the battle to end' });
-    expect(resolveGroupPresentation('hidden', poi.group)).toBeNull();
+    expect(marker(poi).hint).toBe('Frightened · Fleeing');
+    delete awareness.observations.$player.threat;
+    awareness.maneuver = { type: 'waitForBattle', targetId: 'hunter' };
+    expect(marker(poi)).toMatchObject({
+      hint: 'Alerted · Waiting for the battle to end',
+      maneuver: 'waitForBattle',
+    });
   });
 
   it('does not turn NPC-only awareness into an alert about the player', () => {
     const poi = patrol('aggressive');
-    // createPoiNode создал awareness патруля; переносим ту же память на другого NPC.
-    const awareness = poi.group!.awareness;
-    awareness.observations.caravan = awareness.observations[PLAYER_REGION_ACTOR_ID];
-    delete awareness.observations[PLAYER_REGION_ACTOR_ID];
-    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)).toEqual({
-      state: 'ordinary',
-      hint: 'Patrolling',
-      activity: 'Patrolling',
-    });
+    const { observations } = poi.group.awareness;
+    observations.caravan = observations[PLAYER_REGION_ACTOR_ID];
+    delete observations[PLAYER_REGION_ACTOR_ID];
+    expect(marker(poi)).toMatchObject({ hint: 'Patrolling', relation: 'ally' });
   });
+
   it.each([
-    [null, 'ordinary', 'Patrolling'],
-    ['neutral', 'alerted', 'Alerted'],
-    ['aggressive', 'aggressive', 'Aggressive'],
-    ['cowardly', 'cowardly', 'Frightened'],
-  ] as const)('shows state %s for a revealed group', (reaction, state, hint) => {
-    const poi = patrol(reaction);
-    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)).toEqual({
-      state,
-      activity: 'Patrolling',
-      hint: reaction ? hint + ' · Patrolling' : hint,
-    });
-  });
+    [null, 'Patrolling', 'ally'],
+    ['neutral', 'Alerted · Patrolling', 'ally'],
+    ['aggressive', 'Aggressive · Patrolling', 'enemy'],
+    ['cowardly', 'Frightened · Patrolling', 'ally'],
+  ] as const)(
+    'shows the hint and relation for %s with a friendly faction',
+    (reaction, hint, relation) => {
+      expect(marker(patrol(reaction))).toMatchObject({ hint, relation, maneuver: 'ordinary' });
+    },
+  );
+
   it('distinguishes pursuit of the player from other activity without exposing an NPC identity', () => {
     const poi = patrol('aggressive');
-    // patrol() создаёт раскрытую группу с активной памятью об игроке.
-    const awareness = poi.group!.awareness;
+    const { awareness } = poi.group;
     awareness.maneuver = {
       type: 'pursue',
       task: 'moveToLastKnown',
       targetId: PLAYER_REGION_ACTOR_ID,
     };
-    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
-      'Aggressive · Pursuing you',
+    expect(marker(poi)).toMatchObject({ hint: 'Aggressive · Pursuing you', pace: 'run' });
+    awareness.observations.hiddenNpc = testObservation(
+      { x: 100, y: 100 },
+      scriptedDecision('aggressive'),
     );
     awareness.maneuver.targetId = 'hiddenNpc';
-    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
-      'Aggressive · In pursuit',
-    );
+    expect(marker(poi).hint).toBe('Aggressive · In pursuit');
     awareness.maneuver = { type: 'pursue', task: 'searchArea', targetId: 'hiddenNpc', until: 1000 };
-    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
-      'Aggressive · Searching the area',
-    );
+    expect(marker(poi).hint).toBe('Aggressive · Searching the area');
     awareness.maneuver = { type: 'flee', task: 'evade' };
-    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
-      'Aggressive · Fleeing',
-    );
+    expect(marker(poi).hint).toBe('Aggressive · Fleeing');
     awareness.maneuver = { type: 'flee', task: 'withdraw', until: 1000, waypoint: { x: 1, y: 2 } };
-    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)?.hint).toBe(
-      'Aggressive · Withdrawing',
-    );
+    expect(marker(poi).hint).toBe('Aggressive · Withdrawing');
   });
+
   it.each(['hidden', 'unknown'] as const)(
     'keeps %s group behavior and identity undisclosed for every reaction',
     (discoveryState) => {
       for (const reaction of ['aggressive', 'neutral', 'cowardly'] as const) {
-        const poi = patrol(reaction);
-        poi.details.discoveryState = discoveryState;
-        expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)).toBeNull();
-        expect(resolveRegionPoiName(poi.templateId, poi.details.discoveryState)).toBe(
+        const poi = { ...patrol(reaction), discoveryState };
+        if (discoveryState === 'hidden') expect(marker(poi)).toBeUndefined();
+        else
+          expect(marker(poi)).toEqual({ id: 'patrol', templateId: poi.templateId, discoveryState });
+        expect(resolveRegionPoiName(poi.templateId, discoveryState)).toBe(
           discoveryState === 'unknown' ? 'Unidentified party' : 'Unidentified location',
         );
       }
     },
   );
-  it('does not add group state to a static location', () => {
-    const poi = createPoiNode(
-      {
-        id: 'hub',
-        templateId: 'fixtureHub',
-        parentId: '0-0',
-        details: { discoveryState: 'revealed' },
-      },
-      createCellNode(INITIAL_CELLS[0]),
-      POI_TEMPLATES.fixtureHub,
-    );
-    expect(resolveGroupPresentation(poi.details.discoveryState, poi.group)).toBeNull();
+
+  it('does not add group information to a static location', () => {
+    const hub: RegionPoi = {
+      templateId: 'fixtureHub',
+      position,
+      discoveryState: 'revealed',
+      discoveryDifficulty: 0,
+      lifetimeDaysLeft: null,
+    };
+    expect(regionPoiPresentation({ hub }, []).medallions).toEqual([
+      { id: 'hub', templateId: 'fixtureHub', discoveryState: 'revealed' },
+    ]);
   });
 });

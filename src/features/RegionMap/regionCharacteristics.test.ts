@@ -81,7 +81,7 @@ describe('Instance regional levels and derived characteristics', () => {
     expect(group).not.toHaveProperty('regionLevels');
     expect(stored().group).not.toHaveProperty('regionLevels');
     expect(stored().group).not.toHaveProperty('headcount');
-    const { fighterPower, maxStamina, detection } = group;
+    const { fighterPower, maxStamina, scout } = group;
     group.headcount = 1;
     expect(stored().population).toEqual({ headcount: 3, maxHeadcount: 3 });
     const actors = createRegionActors(sim.pois);
@@ -106,7 +106,7 @@ describe('Instance regional levels and derived characteristics', () => {
       headcount: 1,
       fighterPower,
       maxStamina,
-      detection,
+      scout,
     });
     expect(reopened.pois.copy.group?.headcount).toBe(3);
     expect(state().poiSlice.pois.copy).toMatchObject({
@@ -122,7 +122,7 @@ describe('Instance regional levels and derived characteristics', () => {
     const sim = createRegionSimulation(state());
     sim.currentTime += 5 * 60000;
     advanceGroupAwareness(sim, 5, sim.currentTime, { player: sim });
-    // fixtureAggressiveGroup имеет detection и гарантированно замечает игрока рядом со стартом.
+    // fixtureAggressiveGroup имеет autoDetect и гарантированно замечает игрока рядом со стартом.
     const mapScore =
       sim.pois.fixtureAggressiveGroup.group!.awareness.observations.$player.priorityScore;
     state().world.actions.synchronizeRegion(sim);

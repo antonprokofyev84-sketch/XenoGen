@@ -11,7 +11,6 @@ import { useGameState } from '@/state/useGameState';
 import { createRegionActors } from '@/systems/region/actors';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
 import { prepareDetour } from '@/systems/region/groupMovement';
-import { resolveGroupPresentation } from '@/systems/region/groupPresentation';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { testObservation } from '@/systems/region/testGroup';
@@ -39,7 +38,7 @@ function prepareNearbyPatrol() {
   update((draft) => {
     placeStationaryGuards(draft);
     const poi = draft.poiSlice.pois.fixturePatrol as NonCellPoiNode;
-    // Bootstrap создал карту и начальный runtime патруля с detection.
+    // Bootstrap создал карту и начальный runtime патруля с autoDetect.
     poi.regionPosition = { ...draft.world.regions['0-0']!.partyPosition };
     // Сценарий изолирует обнаружение на заранее заданном прямом участке.
     poi.group!.longTermGoal = { type: 'wander', waypoint: { x: 1500, y: 832 } };
@@ -116,15 +115,17 @@ describe('Awareness persistence and world transactions', () => {
     expect(
       instance.hud.getState().medallions.find((poi) => poi.id === 'fixturePatrol'),
     ).toMatchObject({
-      state: 'aggressive',
-      activity: 'Searching the area',
+      hint: 'Aggressive · Searching the area',
+      relation: 'enemy',
+      maneuver: 'pursue',
     });
     instance.advance(7.9);
     expect(
       instance.hud.getState().medallions.find((poi) => poi.id === 'fixturePatrol'),
     ).toMatchObject({
-      state: 'aggressive',
-      activity: 'Patrolling',
+      hint: 'Aggressive · Patrolling',
+      relation: 'enemy',
+      maneuver: 'ordinary',
     });
   });
   it('retains the chosen NPC pursuit through reopening and waits for fresh observation after removal', () => {
@@ -317,20 +318,24 @@ describe('Awareness persistence and world transactions', () => {
     instance.togglePause();
     instance.advance(0.1 / GAME_MINUTES_PER_REAL_SECOND);
     expect(changed).not.toHaveBeenCalled();
-    expect(
-      instance.hud.getState().medallions.find((poi) => poi.id === 'fixturePatrol')?.state,
-    ).toBe('aggressive');
+    const marker = instance.hud.getState().medallions.find((poi) => poi.id === 'fixturePatrol');
+    expect(marker).toMatchObject({
+      hint: expect.stringMatching(/^Aggressive · /),
+      relation: 'enemy',
+    });
     instance.navigate('characterDetails');
     unsubscribe();
     expect(changed).toHaveBeenCalledTimes(1);
     expect(state().world.currentTime).toBe(time + 6000);
-    const { group, details } = patrol();
+    const { group } = patrol();
     assert.isDefined(group);
     const awareness = structuredClone(group.awareness);
     expect(awareness.observations[PLAYER_REGION_ACTOR_ID].until).toBe(time + 6000 + 60 * 60_000);
-    expect(resolveGroupPresentation(details.discoveryState, group)?.state).not.toBe('ordinary');
     state().ui.closeCharacterDetails();
     const next = controller();
+    expect(next.hud.getState().medallions.find((poi) => poi.id === 'fixturePatrol')).toEqual(
+      marker,
+    );
     next.navigate('strategicMap');
     state().ui.closeStrategicMap();
     expect(patrol().group?.awareness).toEqual(awareness);
@@ -351,9 +356,10 @@ describe('Awareness persistence and world transactions', () => {
     state().ui.closeStrategicMap();
     update((draft) => {
       // Успешное наблюдение предыдущего шага создало запись игрока; выбираем мирный разговор.
-      (draft.poiSlice.pois.fixturePatrol as NonCellPoiNode).group!.awareness.observations[
-        PLAYER_REGION_ACTOR_ID
-      ].action = 'neutral';
+      const { observations } = (draft.poiSlice.pois.fixturePatrol as NonCellPoiNode).group!
+        .awareness;
+      const alert = observations[PLAYER_REGION_ACTOR_ID];
+      observations[PLAYER_REGION_ACTOR_ID] = { ...alert, action: 'neutral' };
     });
     const visitor = controller();
     const position = patrol().regionPosition;
@@ -368,9 +374,8 @@ describe('Awareness persistence and world transactions', () => {
     expect(state().world.currentTime).toBe(time + 60 * 60_000);
     expect(patrol().regionPosition).toEqual(position);
     expect(patrol().group?.awareness.observations[PLAYER_REGION_ACTOR_ID]).toBeUndefined();
-    expect(resolveGroupPresentation(patrol().details.discoveryState, patrol().group)?.state).toBe(
-      'ordinary',
-    );
-    expect(controller().hud.getState().paused).toBe(true);
+    const hud = controller().hud.getState();
+    expect(hud.medallions.find((poi) => poi.id === 'fixturePatrol')?.hint).toBe('Roaming');
+    expect(hud.paused).toBe(true);
   });
 });

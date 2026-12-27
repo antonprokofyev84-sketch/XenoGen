@@ -257,7 +257,7 @@ describe('Escort fixture in the world', () => {
     });
     expect(pois.fixturePatrol.group?.longTermGoal).toMatchObject({
       type: 'escort',
-      targetPoiId: 'fixtureCaravan',
+      escortTargetId: 'fixtureCaravan',
     });
     expect(pois.fixtureHiredGuard.group).toMatchObject({
       faction: 'mercenarys',

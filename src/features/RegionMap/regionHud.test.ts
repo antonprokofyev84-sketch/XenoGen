@@ -201,7 +201,7 @@ it('projects every identified participant without revealing hidden groups or off
     {
       sides: [first, [second[0]]],
       departed: [{ poiId: 'fixturePatrol', lost: 0 }],
-      nextTickAt: sim.activeBattles[0].nextTickAt,
+      startedAt: sim.activeBattles[0].startedAt,
     },
   ]);
   expect(useGameState.getState().world.regions['0-0']?.activeBattles).toEqual(sim.activeBattles);
@@ -224,7 +224,7 @@ it.each(['hidden', 'unknown'] as const)(
     const guard = sim.pois.fixturePatrol.group!;
     guard.longTermGoal = {
       type: 'escort',
-      targetPoiId: 'fixtureCaravan',
+      escortTargetId: 'fixtureCaravan',
       followDistance: 50,
     };
     expect(

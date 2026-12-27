@@ -30,7 +30,7 @@ const stats = resolveGroupCharacteristics('patrol', {
   prosperity: 0,
   contamination: 0,
 });
-const detection = scoutProfile(stats.scouting);
+const scout = scoutProfile(stats.scouting);
 
 function squad(faction: string, headcount: number) {
   return {
@@ -57,6 +57,9 @@ function simulate(enemies: number, windows: ReactionWindows) {
     passed: 0,
     refusedEntry: 0,
     joined: 0,
+    joinedByFirstVolley: 0,
+    defenseWins: 0,
+    battleMinutes: 0,
   };
   // Изолированный сценарий с заранее заданной симпатией, без мотива ударить.
   // Все последующие решения, передвижение и залпы выполняет обычный шаг региона.
@@ -83,7 +86,10 @@ function simulate(enemies: number, windows: ReactionWindows) {
   }
 
   function followOrder(sim: RegionPoiSnapshot, battle: RegionBattle) {
-    while (true) {
+    while (sim.activeBattles.includes(battle)) {
+      // При совпадении сроков подкрепление присоединяется до залпа этого шага.
+      const beforeFirstVolley = battle.queues === null;
+      nextEvent(sim);
       const engaged = battleOf(sim.activeBattles, 'patrol');
       if (engaged && engaged !== battle) {
         counts.intercepted++;
@@ -94,26 +100,24 @@ function simulate(enemies: number, windows: ReactionWindows) {
         if (
           battle.sides[1].some((p) => p.poiId === 'patrol') ||
           battle.departed.some((p) => p.poiId === 'patrol')
-        )
+        ) {
           counts.joined++;
+          if (beforeFirstVolley) counts.joinedByFirstVolley++;
+        }
         return;
       }
-      if (!sim.activeBattles.includes(battle)) {
-        counts.late++;
-        return;
-      }
-      nextEvent(sim);
     }
+    counts.late++;
   }
 
   for (let seed = 1; seed <= runs; seed++) {
     vi.clearAllMocks();
     rng.configureGameRng({ mode: 'seeded', seed });
     const patrol = squad('independents', 10);
-    patrol.group.detection = detection;
+    patrol.group.scout = scout;
     patrol.group.windows = windows;
     // Равномерная точка в круге и независимая фаза первого поиска относительно начала боя.
-    const distance = Math.sqrt(rng.gameRng()) * detection.outerRadius;
+    const distance = Math.sqrt(rng.gameRng()) * scout.outerRadius;
     const angle = rng.gameRng() * Math.PI * 2;
     patrol.position.x += distance * Math.cos(angle);
     patrol.position.y += distance * Math.sin(angle);
@@ -130,16 +134,20 @@ function simulate(enemies: number, windows: ReactionWindows) {
       start,
     );
     while (sim.activeBattles.includes(battle) && !battle.consideredBy.patrol) nextEvent(sim);
-    if (!battle.consideredBy.patrol) continue;
-    counts.noticed++;
-    // Единственное решение с двумя установленными намерениями — помощь стороне b.
-    if (chance.mock.calls.length) counts.chosen++;
-    if (patrol.group.awareness.maneuver.type !== 'assist') {
-      counts.refusedOrder++;
-      continue;
+    if (battle.consideredBy.patrol) {
+      counts.noticed++;
+      // Единственное решение с двумя установленными намерениями — помощь стороне b.
+      if (chance.mock.calls.length) counts.chosen++;
+      if (patrol.group.awareness.maneuver.type === 'assist') {
+        counts.ordered++;
+        followOrder(sim, battle);
+      } else counts.refusedOrder++;
     }
-    counts.ordered++;
-    followOrder(sim, battle);
+
+    // Учитываем и незамеченные бои. Защита побеждает, даже если выжил только патруль.
+    while (sim.activeBattles.includes(battle)) nextEvent(sim);
+    if (battle.sides[1].length) counts.defenseWins++;
+    counts.battleMinutes += (sim.currentTime - start) / 60_000;
   }
   entry.mockRestore();
   chance.mockRestore();
@@ -153,9 +161,9 @@ afterEach(() => {
 });
 
 it.each([20, 30])(
-  'follows identical engagements from discovery to entry against %i',
+  'measures reinforcement arrivals and defense wins against %i',
   (enemies) => {
-    expect(detection).toMatchObject({ strength: 45, outerRadius: 197.5 });
+    expect(scout).toMatchObject({ strength: 45, outerRadius: 197.5 });
     const patrols = Object.entries(profiles).map(([name, windows]) => {
       const counts = simulate(enemies, windows);
       if (extended)
@@ -164,7 +172,10 @@ it.each([20, 30])(
           name,
           runs,
           ...counts,
-          percent: (100 * counts.joined) / counts.noticed,
+          joinedPercentOfNoticed: (100 * counts.joined) / counts.noticed,
+          byFirstVolleyPercentOfNoticed: (100 * counts.joinedByFirstVolley) / counts.noticed,
+          defenseWinPercent: (100 * counts.defenseWins) / runs,
+          meanMinutes: counts.battleMinutes / runs,
         });
       expect(counts.noticed).toBeGreaterThan(0);
       expect(counts.chosen).toBe(counts.noticed);
@@ -172,12 +183,14 @@ it.each([20, 30])(
       expect(counts.arrived + counts.intercepted + counts.late).toBe(counts.ordered);
       expect(counts.intercepted).toBe(0);
       expect(counts.joined).toBe(counts.immediate + counts.passed);
+      expect(counts.joinedByFirstVolley).toBeLessThanOrEqual(counts.joined);
       expect(counts.rechecked).toBe(counts.passed + counts.refusedEntry);
       expect(counts.arrived).toBe(counts.joined + counts.refusedEntry);
       return counts;
     });
     expect(patrols[0].noticed).toBe(patrols[1].noticed);
     expect(patrols[0].joined).toBeLessThan(patrols[1].joined);
+    expect(patrols[0].defenseWins).toBeLessThan(patrols[1].defenseWins);
   },
   180000,
 );

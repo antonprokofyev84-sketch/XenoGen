@@ -58,8 +58,8 @@ function scene(mutual = false, defenders = 1) {
   const patrol = party(680);
   const group = patrol.group;
   group.windows = { help: { max: 100 } };
-  group.detection = scouting;
-  // Первый поиск через полминуты, залп через пять минут после контакта.
+  group.scout = scouting;
+  // Первый поиск в 00:05, первый залп в 00:10.
   const sim = testRegionSnapshot({ a, b, patrol }, size, 4.5 * 60_000);
   startGroupBattles(
     sim.pois,
@@ -232,20 +232,21 @@ describe('NPC discovery and battle decisions', () => {
     advanceClosed(sim, 4);
     expect(battle.sides[1].map(({ poiId }) => poiId)).toEqual(['b', 'patrol']);
     expect(battle.discoveryState).toBe('hidden');
-    expect(battle.nextTickAt).toBe(9.5 * 60_000);
+    expect(battle.startedAt).toBe(4.5 * 60_000);
+    expect(battle.queues).toBeNull();
     for (const poi of Object.values(sim.pois)) expect(poi.discoveryState).toBe('hidden');
   });
   it('makes no assistance roll before successful detection even if the player sees the battle', () => {
     const { sim, battle, group } = scene();
     battle.discoveryState = 'revealed';
-    group.detection = { ...scouting, strength: 29 };
+    group.scout = { ...scouting, strength: 29 };
     seed(5);
     advanceClosed(sim, 0.5);
     expect(battle.consideredBy).toEqual({});
     const rng = createSeededRng(5);
     rng();
     expect(gameRng()).toBe(rng());
-    group.detection = scouting;
+    group.scout = scouting;
     seed(102);
     advanceClosed(sim, 5);
     expect(activeOrder(group, battle)).toMatchObject({ type: 'volunteer', side: 1 });
@@ -344,7 +345,7 @@ describe('NPC discovery and battle decisions', () => {
     expect(activeOrder(group, battle)).toBeUndefined();
     const reference = structuredClone(sim);
     // scene создаёт patrol с группой. В эталоне отключаем поиск после первого решения.
-    delete reference.pois.patrol.group!.detection;
+    delete reference.pois.patrol.group!.scout;
     // С этим seed обе стороны промахиваются на протяжении десяти залпов.
     seed(336);
     advanceClosed(sim, 50);
@@ -391,8 +392,8 @@ describe('NPC discovery and battle decisions', () => {
     const { sim, patrol, group, b } = scene(false, 15);
     patrol.position.x = 850;
     b.group.fighterPower = 100;
-    advanceClosed(sim, 5);
-    expect(sim.groupBattles[0].winnerIds).toEqual(['b']);
+    advanceClosed(sim, 5.5);
+    expect(sim.battleTickResults[0].winnerIds).toEqual(['b']);
     expect(group.awareness.maneuver.type).toBe('ordinary');
     expect(patrol.position.x).toBeLessThan(850);
     expect(patrol.position.x).toBeGreaterThan(600 + REGION_POI_CONTACT_DISTANCE);
@@ -420,10 +421,10 @@ describe('Escort priority', () => {
           employerFactionId,
           headcount: 2,
           baseWalkSpeed: 32,
-          detection: scoutProfile(45),
+          scout: scoutProfile(45),
           longTermGoal: {
             type: 'escort',
-            targetPoiId: 'caravan',
+            escortTargetId: 'caravan',
             followDistance: 74,
             waypoint: { x: pos + 2, y: 800 },
           },
@@ -462,7 +463,7 @@ describe('Escort priority', () => {
   it('does not call an escort when the protected group volunteers in another battle', () => {
     const { sim, battle } = scene();
     const guard = party(710, 'scavengers');
-    guard.group.longTermGoal = createGroupGoal({ ...escort, targetPoiId: 'patrol' });
+    guard.group.longTermGoal = createGroupGoal({ ...escort, escortTargetId: 'patrol' });
     sim.pois.guard = guard;
     advanceClosed(sim, 4.5);
     expect(battle.sides[1].map(({ poiId }) => poiId)).toEqual(['b', 'patrol']);
@@ -475,18 +476,18 @@ describe('Escort priority', () => {
   it.each([
     {
       guard: 'b',
-      targetPoiId: 'patrol',
+      escortTargetId: 'patrol',
       scenario: 'does not send a caravan to assist its own guard',
     },
     {
       guard: 'patrol',
-      targetPoiId: 'a',
+      escortTargetId: 'a',
       scenario: 'never sends a guard to fight its own employer',
     },
-  ] as const)('$scenario', ({ guard, targetPoiId }) => {
+  ] as const)('$scenario', ({ guard, escortTargetId }) => {
     const { sim, group, b, battle } = scene();
     const escortGroup = guard === 'patrol' ? group : b.group;
-    escortGroup.longTermGoal = createGroupGoal({ ...escort, targetPoiId });
+    escortGroup.longTermGoal = createGroupGoal({ ...escort, escortTargetId });
     advanceClosed(sim, 0.5);
     expect(group.awareness.maneuver.type).toBe('ordinary');
     expect(battle.consideredBy.patrol).toBe(true);

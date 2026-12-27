@@ -48,7 +48,7 @@ function encounter(seed: number, a: number, b: number, powerA = 1, powerB = 1, s
 function duel(seed: number, a: number, b: number, powerA: number, powerB: number) {
   const snapshot = encounter(seed, a, b, powerA, powerB);
   while (snapshot.activeBattles.length) {
-    snapshot.currentTime = snapshot.activeBattles[0].nextTickAt;
+    snapshot.currentTime += tick * 60_000;
     resolveBattleTicks(snapshot, snapshot.currentTime);
   }
   return snapshot;
@@ -211,7 +211,7 @@ if (benchmark) {
         configureGameRng({ mode: 'seeded', seed });
         catchUpGroups(snapshot, 1440);
         const eliminatedBy = (until: number) =>
-          snapshot.groupBattles.reduce(
+          snapshot.battleTickResults.reduce(
             (total, { time, loserIds }) => (time <= until ? total + loserIds.length : total),
             0,
           );

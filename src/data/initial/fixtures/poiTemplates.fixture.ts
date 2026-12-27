@@ -60,7 +60,7 @@ export const FIXTURE_POI_TEMPLATES = {
     details: { faction: 'beasts', lifetimeDaysLeft: null },
     population: {},
     movement: { behavior: 'patrol', anchor: { type: 'source' }, radius: 200 },
-    detection: true,
+    autoDetect: true,
     interceptorIds: groupEncounterInterceptorIds('wildDogs'),
     actionIds: ['wildDogs:fight', 'fixture:partWays'],
   },
@@ -149,7 +149,7 @@ export const FIXTURE_POI_TEMPLATES = {
     archetypeId: 'caravan',
     population: { headcount: 1 },
     movement: { behavior: 'wander' },
-    detection: true,
+    autoDetect: true,
     actionIds: ['fixture:groupTalk', 'fixtureCaravan:fight', 'fixture:partWays'],
   },
   fixturePatrol: {
@@ -162,7 +162,7 @@ export const FIXTURE_POI_TEMPLATES = {
       anchor: { type: 'poi', poiId: 'fixtureHub' },
       radius: 220,
     },
-    detection: true,
+    autoDetect: true,
     actionIds: ['fixture:groupTalk', 'fixturePatrol:fight', 'fixture:partWays'],
   },
   fixtureAggressiveGroup: {
@@ -171,7 +171,7 @@ export const FIXTURE_POI_TEMPLATES = {
     archetypeId: 'fixtureAggressive',
     population: { headcount: 3 },
     movement: REGION_PATROL,
-    detection: true,
+    autoDetect: true,
     actionIds: ['fixture:groupTalk', 'fixtureAggressiveGroup:fight', 'fixture:partWays'],
   },
   fixtureCowardlyGroup: {
@@ -180,7 +180,7 @@ export const FIXTURE_POI_TEMPLATES = {
     archetypeId: 'fixtureCowardly',
     population: { headcount: 1 },
     movement: REGION_PATROL,
-    detection: true,
+    autoDetect: true,
     actionIds: ['fixture:groupTalk', 'fixtureCowardlyGroup:fight', 'fixture:partWays'],
   },
   // Отдельный сценарий высокой скрытности, не баланс обычного каравана.

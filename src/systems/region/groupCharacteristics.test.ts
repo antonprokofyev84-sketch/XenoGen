@@ -60,7 +60,7 @@ describe('Group characteristics', () => {
           const expected = range.min + (range.max - range.min) * t;
           expect(stats[name]).toBe(name === 'maxStamina' ? expected : Math.round(expected));
         }
-        expect(stats.baseWalkSpeed).toBe(profile.walkSpeed);
+        expect(stats.baseWalkSpeed).toBe(profile.baseWalkSpeed);
       }
     },
   );

@@ -1,18 +1,31 @@
+// Область карточек регионов на стратегической карте. Справа оставлено место
+// под список POI. Выбранная карточка отмечается состоянием aria-pressed.
+
 .mapArea {
   position: absolute;
   inset: 0 320px 0 0;
+  padding: 48px;
   display: flex;
-}
-.mapViewport {
-  width: 100%;
-  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
   overflow: auto;
+  background: #11170f;
 }
-.mapContent {
-  position: relative;
-  width: 1000px;
-  height: 1000px;
-  margin: 0 auto;
-  background-image: url('@/assets/images/strategic-map-bg.png');
-  background-position: -20px -10px;
+.poiTheme .mapRegionCard {
+  padding: 12px;
+  width: 560px;
+  flex-direction: column;
+  gap: 16px;
+  font-size: 21px;
+
+  img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+  }
+  &[aria-pressed='true'] {
+    outline: 1px solid var(--poi-ink-active);
+  }
 }

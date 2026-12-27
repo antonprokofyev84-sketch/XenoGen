@@ -60,7 +60,11 @@ describe('Readiness on arrival', () => {
       sim.pois.caravan = squad('traders');
       const arrivals = ['d', 'c'].map((poiId) => {
         const guard = squad('independents');
-        guard.group.longTermGoal = { type: 'escort', targetPoiId: 'caravan', followDistance: 74 };
+        guard.group.longTermGoal = {
+          type: 'escort',
+          escortTargetId: 'caravan',
+          followDistance: 74,
+        };
         if (poiId === 'c' && !ready) guard.group.windows = {};
         sim.pois[poiId] = guard;
         orderBattleAssist(sim, poiId, battle, testVolunteerOrder(1));
@@ -112,7 +116,7 @@ describe('Readiness on arrival', () => {
       const guard = squad('independents', 10);
       guard.group.longTermGoal = createGroupGoal({
         ...ESCORT_TEMPLATES.fixturePatrol.movement,
-        targetPoiId: 'b',
+        escortTargetId: 'b',
       });
       sim.pois.guard = guard;
       for (const id of reverse ? ['d', 'c'] : ['c', 'd']) {
@@ -267,7 +271,8 @@ describe('Changes while a volunteer is on the way', () => {
         },
       });
       const roll = vi.spyOn(reactions, 'rollIntent');
-      const outcomes = resolveBattleTicks(sim, battle.nextTickAt);
+      sim.currentTime = 5 * 60_000;
+      const outcomes = resolveBattleTicks(sim, sim.currentTime);
       expect(outcomes).toMatchObject([{ loserIds: ['b'], winnerIds: null }]);
       expect(roll).not.toHaveBeenCalled();
       if (!hasMotive) {

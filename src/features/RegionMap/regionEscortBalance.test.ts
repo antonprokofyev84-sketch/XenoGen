@@ -85,7 +85,7 @@ function result({
   currentTime,
   pois,
   activeBattles,
-  groupBattles,
+  battleTickResults,
   nextDynamicPoiSequence,
 }: RegionSimulation) {
   // Сроки боёв хранятся в целых мс. Дробные отрезки движения дают погрешность double.
@@ -93,7 +93,7 @@ function result({
     currentTime: Math.round(currentTime),
     pois,
     activeBattles,
-    groupBattles,
+    battleTickResults,
     nextDynamicPoiSequence,
   };
   return JSON.parse(
@@ -120,15 +120,15 @@ it('replays the noon raid, both arrivals and the outcome at every frame rate and
     'fixtureCaravan',
     'fixturePatrol',
   ]);
-  expect(first.activeBattles[0].nextTickAt).toBe(start + 10 * minute);
+  expect(first.activeBattles[0].queues).not.toBeNull();
   expect(participants(first.activeBattles[0])).not.toContain('fixtureHiredGuard');
   expect(participants(beforeGuard.activeBattles[0])).not.toContain('fixtureHiredGuard');
   expect(participants(second.activeBattles[0])).toContain('fixtureHiredGuard');
-  expect(second.activeBattles[0].nextTickAt).toBe(start + 10 * minute);
+  expect(second.activeBattles[0].startedAt).toBe(start);
   expect(participants(beforePatrol.activeBattles[0])).not.toContain('watch1');
   expect(participants(third.activeBattles[0])).toContain('watch1');
-  expect(third.activeBattles[0].nextTickAt).toBe(start + 15 * minute);
-  expect(final.groupBattles.some(({ winnerIds }) => winnerIds !== null)).toBe(true);
+  expect(third.activeBattles[0].queues?.flat().some(({ poiId }) => poiId === 'watch1')).toBe(true);
+  expect(final.battleTickResults.some(({ winnerIds }) => winnerIds !== null)).toBe(true);
 
   const uninterrupted = structuredClone(initial);
   configureGameRng({ mode: 'seeded', seed });

@@ -44,7 +44,7 @@ const hunter = (awareness: GroupAwareness): RegionPoi => {
     discoveryDifficulty: 25,
     ...createTestGroup({
       longTermGoal: { type: 'wander' },
-      detection: { strength: 1, innerRadius: 131, outerRadius: 1600 },
+      scout: { strength: 1, innerRadius: 131, outerRadius: 1600 },
       awareness,
     }),
   };
@@ -76,7 +76,7 @@ describe('Selecting and retaining a pursuit target', () => {
     prepare(state);
     state.observations.b.lastKnownPosition = { x: 805, y: 800 };
     expect(prepare(state)).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'a' });
-    state.observations.a.action = 'neutral';
+    state.observations.a = observe(state.observations.a.lastKnownPosition, 'neutral');
     expect(prepare(state)).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'b' });
   });
   it('checks a reached observation once even when the first step has zero duration', () => {
@@ -198,8 +198,8 @@ describe('Selecting and retaining a pursuit target', () => {
     advanceGroupAwareness(snapshot, 2, 2 * 60_000);
     prepareGroupMovement(snapshot);
     expect(groupDestination(poi, snapshot.activeBattles)).toEqual({ x: 600, y: 800 });
-    // hunter() создаёт group с detection; повышаем силу только этого наблюдателя.
-    poi.group!.detection = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
+    // hunter() создаёт group с scout; повышаем силу только этого наблюдателя.
+    poi.group!.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });
@@ -218,8 +218,8 @@ describe('Selecting and retaining a pursuit target', () => {
     const snapshot = testRegionSnapshot(pois, size, 0);
     prepareGroupMovement(snapshot);
     expect(state.maneuver.type).toBe('ordinary');
-    // hunter() создал реагирующую группу с detection.
-    poi.group!.detection = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
+    // hunter() создал реагирующую группу с scout.
+    poi.group!.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });
@@ -397,8 +397,8 @@ describe('Multi-threat steering', () => {
     advanceGroupAwareness(snapshot, 2, 2 * 60_000);
     prepareGroupMovement(snapshot);
     expect(groupDestination(poi, snapshot.activeBattles)).toEqual(first);
-    // hunter() создал group с detection; новый успешный осмотр видит цель с другой стороны.
-    poi.group!.detection = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
+    // hunter() создал group с scout; новый успешный осмотр видит цель с другой стороны.
+    poi.group!.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });

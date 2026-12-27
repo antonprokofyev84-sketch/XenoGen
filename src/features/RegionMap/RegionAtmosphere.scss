@@ -1,0 +1,192 @@
+// Декоративные слои региональной карты. Облака и птицы задаются в RegionSky.tsx,
+// а источники дыма — в RegionMap.tsx. Слои пропускают указатель к объектам карты.
+
+.regionSky,
+.regionSmokeLayer {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.regionSky {
+  z-index: var(--layer-sky);
+  container-type: size;
+
+  img {
+    position: absolute;
+    left: 0;
+    top: 21%;
+    width: clamp(72px, 13cqw, 146px);
+    opacity: 0.73;
+    filter: drop-shadow(6px 12px 4px var(--region-cloud-shadow));
+    animation: regionCloudPass 88s linear -31s infinite;
+
+    &:nth-child(2) {
+      top: 49%;
+      width: clamp(57px, 9.5cqw, 108px);
+      opacity: 0.65;
+      animation-duration: 102s;
+      animation-delay: -67s;
+    }
+
+    &:nth-child(3) {
+      top: 74%;
+      width: clamp(64px, 11cqw, 125px);
+      opacity: 0.69;
+      animation-duration: 96s;
+      animation-delay: -6s;
+    }
+  }
+}
+
+@keyframes regionCloudPass {
+  from {
+    transform: translate3d(calc(-100% - 24px), 0, 0);
+  }
+  to {
+    transform: translate3d(calc(100cqw + 24px), -8px, 0);
+  }
+}
+
+.regionFlight {
+  position: absolute;
+  inset: 0;
+}
+
+.regionFlock {
+  --rise: calc(var(--end) - var(--start));
+  position: absolute;
+  left: 0;
+  top: 0;
+  rotate: atan2(var(--rise), 100cqw);
+  scale: 0.55;
+  animation: regionFlockPass 36s linear -8s infinite;
+
+  i {
+    position: absolute;
+    color: var(--region-birds);
+    background: linear-gradient(currentColor, currentColor) 55% 50% / 70% 14% no-repeat;
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0 0 50%;
+      background: currentColor;
+      clip-path: polygon(48% 100%, 30% 71%, 31% 52%, 2% 0, 47% 29%, 67% 55%, 73% 100%);
+      transform-origin: 55% 100%;
+      animation: regionWing var(--beat) ease-in-out infinite;
+    }
+
+    &::after {
+      scale: 1 -1;
+    }
+  }
+}
+
+// Продолжаем отрезок ещё на 5% с каждой стороны. Вторую половину цикла стая за кадром.
+@keyframes regionFlockPass {
+  from {
+    translate: -5cqw calc(var(--start) - 0.05 * var(--rise));
+  }
+  49%,
+  100% {
+    translate: 105cqw calc(var(--end) + 0.05 * var(--rise));
+  }
+}
+
+@keyframes regionWing {
+  0%,
+  62%,
+  100% {
+    transform: scaleY(1);
+  }
+  34% {
+    transform: scaleY(0.45) skewX(13deg);
+  }
+}
+
+.regionSmokeLayer {
+  z-index: var(--layer-terrain);
+  inset: 0;
+}
+
+.regionSmoke {
+  position: absolute;
+  top: 0;
+  left: 0;
+
+  &[data-source='battle'] {
+    transform-origin: 0 0;
+    transform: scale(1.35);
+    filter: drop-shadow(0 1px 3px rgba(37, 24, 15, 0.8));
+  }
+
+  i {
+    position: absolute;
+    left: -20px;
+    bottom: 0;
+    width: 40px;
+    height: 38px;
+    background: url('@/assets/region/smoke.webp') center / contain no-repeat;
+    transform-origin: center bottom;
+    animation: regionPlume 6s linear infinite;
+    --drift: 31px;
+    --rise: -96px;
+    --turn: 12deg;
+
+    &:nth-child(2) {
+      animation-delay: -1.2s;
+      --drift: 23px;
+      --turn: -21deg;
+    }
+    &:nth-child(3) {
+      animation-delay: -2.4s;
+      --rise: -108px;
+      --turn: 32deg;
+    }
+    &:nth-child(4) {
+      animation-delay: -3.6s;
+      --drift: 44px;
+      --turn: -12deg;
+    }
+    &:nth-child(5) {
+      animation-delay: -4.8s;
+      --rise: -115px;
+    }
+  }
+}
+
+@keyframes regionPlume {
+  0% {
+    opacity: 0;
+    transform: scale(0.18, 0.35);
+  }
+  13% {
+    opacity: 0.92;
+  }
+  36% {
+    opacity: 0.8;
+    transform: translate3d(3px, -30px, 0) scale(0.65, 0.95) rotate(-8deg);
+  }
+  67% {
+    opacity: 0.49;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift), var(--rise), 0) scale(1.38) rotate(var(--turn));
+  }
+}
+
+// Дым остаётся подсказкой о бое даже при отключённом движении.
+@media (prefers-reduced-motion: reduce) {
+  .regionSky img,
+  .regionSmoke i {
+    animation-play-state: paused;
+  }
+
+  .regionFlight {
+    display: none;
+  }
+}

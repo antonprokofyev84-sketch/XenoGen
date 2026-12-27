@@ -421,9 +421,9 @@ describe('Player interception and shared entry', () => {
     });
     const sim = createRegionSimulation(state());
     // This deterministic crossing isolates contacts from new observations before the meeting.
-    sim.pois[id].group!.detection = { strength: 1, innerRadius: 1, outerRadius: 1 };
+    sim.pois[id].group!.scout = { strength: 1, innerRadius: 1, outerRadius: 1 };
     // createPoiNode initialized the second detector, replaced only on this private simulation.
-    sim.pois.strong.group!.detection = { strength: 1, innerRadius: 1, outerRadius: 1 };
+    sim.pois.strong.group!.scout = { strength: 1, innerRadius: 1, outerRadius: 1 };
     stepRegion(sim, 2);
     const result = stepRegion(sim, 2);
     expect(result.minutes).toBeCloseTo(1);
@@ -431,7 +431,7 @@ describe('Player interception and shared entry', () => {
     expect(sim.pois[id].discoveryState).toBe('hidden');
     expect(result.pauseReason).toBeNull();
     expect(sim.activeBattles).toMatchObject([{ sides: [[{ poiId: id }], [{ poiId: 'strong' }]] }]);
-    expect(sim.groupBattles).toEqual([]);
+    expect(sim.battleTickResults).toEqual([]);
   });
 });
 
@@ -739,7 +739,7 @@ describe('Unnoticed approach', () => {
     expect(poi(stealth).group?.awareness.observations[PLAYER_REGION_ACTOR_ID].action).toBe(
       'neutral',
     );
-    expect(createRegionSimulation(state()).pois[stealth].group?.detection).toBeUndefined();
+    expect(createRegionSimulation(state()).pois[stealth].group?.scout).toBeUndefined();
   });
   it('uses an expired player record as unseen while keeping an unrelated NPC alert', () => {
     remember('aggressive');

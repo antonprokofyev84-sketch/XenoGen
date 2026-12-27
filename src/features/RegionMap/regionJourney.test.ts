@@ -88,7 +88,7 @@ describe('The first regional journey', () => {
     onTestFinished,
   }) => {
     // В обоих боях остаются места сражений, а патруль при встрече выбирает агрессию.
-    configureGameRng({ mode: 'seeded', seed: 687 });
+    configureGameRng({ mode: 'seeded', seed: 193 });
     // Для двух боёв на одном маршруте часовые должны видеть даже разведчика со скрытностью 100.
     const resolve = groupProfiles.resolveGroupProfile;
     const sentries = vi
@@ -96,7 +96,7 @@ describe('The first regional journey', () => {
       .mockImplementation((state, poi) => {
         const profile = resolve(state, poi);
         if (poi.id === 'fixtureAggressiveGroup' || poi.id === 'fixtureCowardlyGroup')
-          profile.detection = scoutProfile(340);
+          profile.scout = scoutProfile(340);
         return profile;
       });
     onTestFinished(() => sentries.mockRestore());
@@ -126,13 +126,13 @@ describe('The first regional journey', () => {
     expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe('fixturePatrol:attack');
     expect(state().world.regions['0-0']?.movementTarget).toBeNull();
     for (const id of ['fixtureCaravan', 'fixtureStealthGroup']) {
-      expect(trip.getSimulation().groupBattles).toContainEqual(
+      expect(trip.getSimulation().battleTickResults).toContainEqual(
         expect.objectContaining({ loserIds: [id] }),
       );
       expect(state().poiSlice.pois[id]).toBeUndefined();
     }
     const sites = ['dynamic:0-0:1', 'dynamic:0-0:2'];
-    const outcomes = trip.getSimulation().groupBattles;
+    const outcomes = trip.getSimulation().battleTickResults;
     expect(outcomes).toHaveLength(2);
     for (const [index, id] of sites.entries()) {
       expect(state().poiSlice.pois[id]).toMatchObject({

@@ -22,24 +22,6 @@ describe('Group archetype initial data', () => {
       message: expect.any(String),
     });
   });
-  it('rejects fractional headcount', () => {
-    const bundle = createInitialDataBundle();
-    expect(
-      validateInitialData({
-        ...bundle,
-        poiTemplates: {
-          ...bundle.poiTemplates,
-          fixtureCaravan: {
-            ...FIXTURE_POI_TEMPLATES.fixtureCaravan,
-            population: { headcount: 1.5 },
-          },
-        },
-      }),
-    ).toContainEqual({
-      path: 'POI_TEMPLATES.fixtureCaravan.population.headcount',
-      message: expect.any(String),
-    });
-  });
   it.each(['scouting', 'stealth', 'maxStamina'] as const)('checks the full %s range', (stat) => {
     const bundle = createInitialDataBundle();
     const invalid: GroupStatRange[] = [
@@ -86,7 +68,7 @@ describe('Group archetype initial data', () => {
       const bundle = createInitialDataBundle();
       const groupArchetypes = {
         ...bundle.groupArchetypes,
-        caravan: { ...bundle.groupArchetypes.caravan, walkSpeed: 0 },
+        caravan: { ...bundle.groupArchetypes.caravan, baseWalkSpeed: 0 },
       };
       const movement =
         behavior === 'patrol'

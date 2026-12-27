@@ -38,7 +38,7 @@ beforeEach(() => {
       // Bootstrap создал runtime стартового региона.
       const position = draft.world.regions['0-0']!.partyPosition;
       poi.regionPosition = { x: position.x + 20, y: position.y };
-      // InitialWorldFactory создал awareness каравана из template с detection.
+      // InitialWorldFactory создал awareness каравана из template с autoDetect.
       poi.group!.awareness.observations[PLAYER_REGION_ACTOR_ID] = {
         priorityScore: 0,
         until: draft.world.currentTime + 60 * 60_000,
@@ -78,7 +78,7 @@ describe('Caught fleeing groups', () => {
       sim.pois = { fixtureCowardlyGroup: npc };
       // fixtureCowardlyGroup — мобильный отряд стартового региона.
       const group = npc.group!;
-      group.detection = { strength: 1000, innerRadius: 400, outerRadius: 500 };
+      group.scout = { strength: 1000, innerRadius: 400, outerRadius: 500 };
       const { observations } = group.awareness;
       expect(observations.$player.intent).toBe(known ? 'neutral' : null);
       advance(sim, 2);

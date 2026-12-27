@@ -6,7 +6,7 @@ import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
 import { prepareGroupMovement } from '@/systems/region/groupMovement';
-import { resolveGroupPresentation } from '@/systems/region/groupPresentation';
+import { regionPoiPresentation } from '@/systems/region/groupPresentation';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
@@ -15,6 +15,12 @@ import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 const state = () => useGameState.getState();
 const patrol = () => state().poiSlice.pois.fixturePatrol as NonCellPoiNode;
+function patrolMarker() {
+  const { pois, activeBattles } = createRegionSimulation(state());
+  return regionPoiPresentation(pois, activeBattles).medallions.find(
+    ({ id }) => id === 'fixturePatrol',
+  );
+}
 const update = (operation: (draft: StoreState) => void) =>
   useGameState.setState(produce(state(), operation));
 beforeEach(() => {
@@ -94,9 +100,7 @@ describe('Patrol world persistence', () => {
       expect(pois.fixtureRegionWorkshop).toBeUndefined();
       expect(pois.fixturePatrol.group?.longTermGoal).toEqual({ type: 'wander' });
       expect(pois.fixturePatrol.group).not.toHaveProperty('movement');
-      expect(
-        resolveGroupPresentation(patrol().details.discoveryState, patrol().group)?.activity,
-      ).toBe(pursuing ? 'Searching the area' : 'Roaming');
+      expect(patrolMarker()?.hint).toBe(pursuing ? 'Searching the area' : 'Roaming');
     },
   );
 
@@ -129,12 +133,14 @@ describe('Patrol world persistence', () => {
         radius: 0,
       };
     });
-    expect(
-      resolveGroupPresentation(patrol().details.discoveryState, patrol().group)?.activity,
-    ).toBe('Guarding a post');
+    expect(patrolMarker()?.hint).toBe('Guarding a post');
     update((draft) => {
       (draft.poiSlice.pois.fixturePatrol as NonCellPoiNode).details.discoveryState = 'unknown';
     });
-    expect(resolveGroupPresentation(patrol().details.discoveryState, patrol().group)).toBeNull();
+    expect(patrolMarker()).toEqual({
+      id: 'fixturePatrol',
+      templateId: 'fixturePatrol',
+      discoveryState: 'unknown',
+    });
   });
 });

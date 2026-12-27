@@ -98,18 +98,16 @@ describe('Faction action windows', () => {
 });
 
 describe('Reaction initial data', () => {
-  it.each([undefined, 0, -1, NaN, Infinity, -Infinity])(
+  it.each([undefined, 0, -1, 1.5, NaN, Infinity, -Infinity])(
     'requires positive integer mobile headcount (%s)',
     (headcount) => {
       const bundle = createInitialDataBundle();
+      const fixtureCaravan = { ...bundle.poiTemplates.fixtureCaravan, population: { headcount } };
       expect(
         validateInitialData({
           ...bundle,
-          poiTemplates: {
-            ...bundle.poiTemplates,
-            // @ts-expect-error Проверяем невалидные внешние данные.
-            fixtureCaravan: { ...bundle.poiTemplates.fixtureCaravan, population: { headcount } },
-          },
+          // @ts-expect-error Проверяем невалидные внешние данные.
+          poiTemplates: { ...bundle.poiTemplates, fixtureCaravan },
         }),
       ).toContainEqual({
         path: 'POI_TEMPLATES.fixtureCaravan.population.headcount',
@@ -333,19 +331,19 @@ describe('Reaction initial data', () => {
       });
     }
   });
-  it('rejects detection on a static template', () => {
+  it('rejects autoDetect on a static template', () => {
     const bundle = createInitialDataBundle();
     expect(
       validateInitialData({
         ...bundle,
         poiTemplates: {
           ...bundle.poiTemplates,
-          // @ts-expect-error Проверяем невалидные внешние данные.
-          fixturePatrol: { ...bundle.poiTemplates.fixturePatrol, movement: undefined },
+          // @ts-expect-error Статичное место не ведёт автоматическую разведку.
+          fixtureHub: { ...bundle.poiTemplates.fixtureHub, autoDetect: true },
         },
       }),
     ).toContainEqual({
-      path: 'POI_TEMPLATES.fixturePatrol.detection',
+      path: 'POI_TEMPLATES.fixtureHub.autoDetect',
       message: expect.any(String),
     });
   });

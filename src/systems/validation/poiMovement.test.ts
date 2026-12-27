@@ -162,28 +162,28 @@ describe('Mobile POI initial data', () => {
       },
     });
     expect(issues).toContainEqual({
-      path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard.movement.targetPoiId',
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard.movement.escortTargetId',
       message: expect.stringContaining('Нанимателю'),
     });
   });
   it.each(['missing', 'fixtureCaravan', 'fixtureHub', 'fixtureOpenSite', 'fixtureDecaySite'])(
     'rejects escort target %s',
-    (targetPoiId) => {
-      expect(validateInitialData(withMovement({ ...escort, targetPoiId }))).toContainEqual({
-        path: 'INITIAL_POIS_BY_CELL.0-0.fixtureCaravan.movement.targetPoiId',
+    (escortTargetId) => {
+      expect(validateInitialData(withMovement({ ...escort, escortTargetId }))).toContainEqual({
+        path: 'INITIAL_POIS_BY_CELL.0-0.fixtureCaravan.movement.escortTargetId',
         message: expect.any(String),
       });
     },
   );
   it('rejects a cycle between two mobile groups', () => {
-    const bundle = withMovement({ ...escort, targetPoiId: 'fixturePatrol' });
+    const bundle = withMovement({ ...escort, escortTargetId: 'fixturePatrol' });
     expect(
       validateInitialData({
         ...bundle,
         poiTemplates: { ...bundle.poiTemplates, fixturePatrol: ESCORT_TEMPLATES.fixturePatrol },
       }),
     ).toContainEqual({
-      path: 'INITIAL_POIS_BY_CELL.0-0.fixturePatrol.movement.targetPoiId',
+      path: 'INITIAL_POIS_BY_CELL.0-0.fixturePatrol.movement.escortTargetId',
       message: expect.stringContaining('Цикл'),
     });
   });
@@ -192,7 +192,7 @@ describe('Mobile POI initial data', () => {
     (followDistance) => {
       expect(
         validateInitialData(
-          withMovement({ ...escort, targetPoiId: 'fixturePatrol', followDistance }),
+          withMovement({ ...escort, escortTargetId: 'fixturePatrol', followDistance }),
         ),
       ).toContainEqual({
         path: 'POI_TEMPLATES.fixtureCaravan.movement.followDistance',
@@ -203,18 +203,18 @@ describe('Mobile POI initial data', () => {
   it.each([0, 80])('accepts escort follow distance %i at the boundary', (followDistance) => {
     expect(
       validateInitialData(
-        withMovement({ ...escort, targetPoiId: 'fixturePatrol', followDistance }),
+        withMovement({ ...escort, escortTargetId: 'fixturePatrol', followDistance }),
       ),
     ).toEqual([]);
   });
   it('requires a guard that can move', () => {
-    const bundle = withMovement({ ...escort, targetPoiId: 'fixturePatrol' });
+    const bundle = withMovement({ ...escort, escortTargetId: 'fixturePatrol' });
     expect(
       validateInitialData({
         ...bundle,
         groupArchetypes: {
           ...bundle.groupArchetypes,
-          caravan: { ...bundle.groupArchetypes.caravan, walkSpeed: 0 },
+          caravan: { ...bundle.groupArchetypes.caravan, baseWalkSpeed: 0 },
         },
       }),
     ).toContainEqual({
@@ -315,14 +315,14 @@ describe('Mobile POI initial data', () => {
         ...bundle,
         groupArchetypes: {
           ...bundle.groupArchetypes,
-          caravan: { ...bundle.groupArchetypes.caravan, walkSpeed: speed },
+          caravan: { ...bundle.groupArchetypes.caravan, baseWalkSpeed: speed },
         },
       }),
     ).toContainEqual({
       path:
         speed === 0
           ? 'POI_TEMPLATES.fixtureCaravan.movement'
-          : 'GROUP_ARCHETYPE_PROFILES.caravan.walkSpeed',
+          : 'GROUP_ARCHETYPE_PROFILES.caravan.baseWalkSpeed',
       message: expect.any(String),
     });
   });

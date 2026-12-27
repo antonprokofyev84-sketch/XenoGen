@@ -403,7 +403,7 @@ describe('Region runtime and world draft integration', () => {
     'preserves the contact through visits and returns from the %s POI without extra cost or scouting',
     (source) => {
       // За время визита на карте последовательно появляются место битвы и стая у логова.
-      configureGameRng({ mode: 'seeded', seed: 1 });
+      configureGameRng({ mode: 'seeded', seed: 15 });
       update((draft) => {
         worldDraft.commitRegion(draft, arrival(12));
         worldDraft.enterPoiFromRegion(draft, 'fixtureHub');

@@ -79,7 +79,7 @@ const wildDogs = {
   details: { faction: 'beasts', lifetimeDaysLeft: null },
   population: {},
   movement: { behavior: 'patrol', anchor: { type: 'source' }, radius: 200 },
-  detection: true,
+  autoDetect: true,
 };
 ```
 

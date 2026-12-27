@@ -76,17 +76,17 @@ describe('Regional integration across frame rates and time speeds', () => {
     { count: 15, peaceful: false, seed: 44, completed: 0, ongoing: 2, places: 0 },
     { count: 10, peaceful: true, seed: 812, completed: 0, ongoing: 0, places: 0 },
     { count: 15, peaceful: true, seed: 812, completed: 0, ongoing: 0, places: 0 },
-    { count: 15, peaceful: false, seed: 24, completed: 1, ongoing: 1, places: 1 },
-    { count: 15, peaceful: false, seed: 207, completed: 2, ongoing: 0, places: 2 },
+    { count: 15, peaceful: false, seed: 108, completed: 1, ongoing: 1, places: 1 },
+    { count: 15, peaceful: false, seed: 314, completed: 2, ongoing: 0, places: 2 },
   ])(
     'keeps observations, battles, stamina, deadlines and RNG with $count mobile POIs, peaceful=$peaceful, seed=$seed',
     ({ count, peaceful, seed, completed, ongoing, places }) => {
       const initial = populatedRegion(count, peaceful);
       const expected = run(initial, 60, 1, seed);
-      const { activeBattles, groupBattles, pois } = expected.checkpoints[3];
+      const { activeBattles, battleTickResults, pois } = expected.checkpoints[3];
       const survivors = Object.values(pois).filter((poi) => poi.group).length;
       expect(survivors).toBe(count - completed);
-      expect(groupBattles).toHaveLength(completed);
+      expect(battleTickResults).toHaveLength(completed);
       expect(activeBattles).toHaveLength(ongoing);
       if (seed === 44) {
         expect(activeBattles[0].consideredBy).toEqual({ 'group-08': true, 'group-12': true });

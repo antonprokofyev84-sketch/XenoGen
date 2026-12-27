@@ -1,3 +1,6 @@
+// Панель возврата со стратегической карты и сводки в боковом списке.
+// Стили самих карточек регионов находятся в components/MainPanel/MainPanel.scss.
+
 .poiTheme .mapTravelCommands {
   position: absolute;
   z-index: 4;
@@ -8,17 +11,20 @@
   align-items: center;
   gap: 8px;
 }
-.mapTravelCommands .panelFooter {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.mapTravelCommands .fatigueWarning {
-  color: #e6b588;
-  font-size: 14px;
-}
 .mapNoPois {
   margin: 0;
   color: var(--poi-ink-muted);
   font-size: 14px;
+}
+.mapPoiSummary {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  color: var(--poi-ink-active);
+  border: 1px solid var(--poi-edge);
+
+  small {
+    color: var(--poi-ink-muted);
+    white-space: pre-line;
+  }
 }

@@ -1,0 +1,255 @@
+// Общая раскладка экрана региона. Здесь размещены поверхность карты, отметка цели,
+// круг разведки, уведомления и панели остановки. Оформление фишек и HUD подключено
+// ниже отдельными модулями. Координаты движущихся элементов задаёт regionRenderer.ts.
+
+@use './regionTheme';
+@use './layers';
+@use './markers';
+@use './regionHud';
+
+.poiScene.regionScene {
+  color: var(--hud-text);
+  border-color: var(--hud-rule);
+  background: var(--region-ground);
+  font:
+    500 19px/1 'Bahnschrift',
+    'Arial Narrow',
+    'Roboto Condensed',
+    sans-serif;
+  font-variation-settings:
+    'wdth' 84,
+    'wght' 540;
+  font-stretch: condensed;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4px;
+  user-select: none;
+  * {
+    box-sizing: border-box;
+  }
+}
+
+.regionScene .poiMetalPanel,
+body:has(.regionScene) .poiTooltip {
+  color: var(--hud-text);
+  background: linear-gradient(115deg, var(--hud-panel-light), var(--hud-panel) 74%);
+  border: var(--hud-button-stroke) solid var(--hud-divider);
+  border-top: var(--hud-border) solid var(--hud-rule);
+  border-radius: 0;
+  box-shadow: 0 4px 14px var(--region-shadow);
+  &::after {
+    display: none;
+  }
+}
+
+.poiTheme.regionScene .game-button {
+  font: inherit;
+  text-shadow: none;
+  text-transform: uppercase;
+  color: var(--hud-button-ink);
+  background: var(--hud-button);
+  border: var(--hud-button-stroke) solid var(--hud-button-edge);
+  border-radius: 0;
+  box-shadow: none;
+  .poiIcon {
+    color: inherit;
+  }
+  &::before,
+  &::after {
+    display: none;
+  }
+  &:is(:hover, :focus-visible):not(:disabled) {
+    outline: var(--hud-border) solid var(--hud-accent);
+    outline-offset: 1px;
+    color: var(--hud-button-active-ink);
+    background: var(--hud-button-active);
+    box-shadow: 0 1px 5px var(--region-shadow);
+    small {
+      color: inherit;
+    }
+  }
+}
+
+.regionMapSurface {
+  position: absolute;
+  isolation: isolate;
+  inset: 0 0 var(--hud-dock-height);
+  container-type: size;
+  overflow: hidden;
+  background: var(--region-ground);
+  &::after {
+    content: '';
+    position: absolute;
+    z-index: calc(var(--layer-map) + 10);
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse at center, transparent 35%, var(--region-vignette) 115%),
+      linear-gradient(var(--region-haze), transparent 20%, transparent 80%, var(--region-haze));
+  }
+}
+.regionMapBackground {
+  position: absolute;
+  z-index: var(--layer-map);
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+.regionScene .regionMapGround {
+  // z-index остаётся auto, чтобы фишки игрока и боя внутри кнопки участвовали в слоях карты.
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: crosshair;
+  &:disabled {
+    opacity: 1;
+    cursor: default;
+  }
+  &:focus-visible {
+    outline: var(--hud-border) solid var(--hud-accent);
+    outline-offset: -4px;
+  }
+}
+.regionScoutRadius,
+.regionDestination {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  inset: 0 auto auto 0;
+  will-change: transform;
+}
+.regionScoutRadius {
+  z-index: var(--layer-guides);
+  border: 1.7px solid var(--region-radius);
+  box-shadow: inset 0 0 25px var(--region-radius-glow);
+}
+.regionDestination {
+  z-index: calc(var(--layer-guides) + 2);
+  width: 30px;
+  height: 30px;
+  color: var(--region-route);
+  border: var(--marker-label-stroke) solid currentColor;
+  box-shadow:
+    0 0 0 2px var(--region-shadow),
+    0 4px 8px var(--region-shadow);
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+  }
+  &::before {
+    width: 6px;
+    height: 6px;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: currentColor;
+  }
+  &::after {
+    inset: -12px;
+    background:
+      linear-gradient(currentColor, currentColor) center top / 3px 10px,
+      linear-gradient(currentColor, currentColor) center bottom / 3px 10px,
+      linear-gradient(currentColor, currentColor) left center / 10px 3px,
+      linear-gradient(currentColor, currentColor) right center / 10px 3px;
+    background-repeat: no-repeat;
+    filter: drop-shadow(0 1px 2px var(--region-ink));
+  }
+}
+
+.regionScene .regionActionPanel,
+.regionScene .regionNotice {
+  position: absolute;
+  z-index: var(--layer-panels);
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  line-height: 1.2;
+}
+.regionScene .regionActionPanel {
+  bottom: calc(var(--hud-dock-height) + 76px);
+  width: max-content;
+  max-width: 824px;
+  min-width: 440px;
+  padding: 18px 22px;
+  display: grid;
+  gap: 12px;
+  h2,
+  p {
+    margin: 0;
+  }
+  h2 {
+    font-size: 21px;
+    text-transform: uppercase;
+    color: var(--hud-accent);
+  }
+  p {
+    font-size: 18px;
+  }
+}
+.regionActionButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.regionScene .regionNotice {
+  top: 96px;
+  padding: 12px 16px;
+}
+.regionScene .regionCoordinates {
+  position: absolute;
+  z-index: var(--layer-debug);
+  bottom: calc(var(--hud-dock-height) / 2);
+  right: 384px;
+  transform: translateY(50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--hud-panel);
+  padding: 6px 8px 6px 12px;
+  font-size: 16px;
+  > span:first-child {
+    user-select: text;
+  }
+  .game-button {
+    min-width: 70px;
+    padding: 5px 8px;
+  }
+}
+.regionScene .regionDebugPanel {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: var(--layer-debug);
+  padding: 8px 12px;
+  max-width: 260px;
+  font-size: 15px;
+  &:not([open]) {
+    background: var(--region-shadow);
+    border: none;
+    box-shadow: none;
+  }
+  summary {
+    cursor: pointer;
+  }
+  form,
+  label {
+    display: grid;
+    gap: 6px;
+  }
+  form {
+    margin-top: 10px;
+  }
+  input {
+    width: 100%;
+    color: var(--hud-text);
+    background: var(--hud-panel);
+    border: 1px solid var(--hud-divider);
+    padding: 4px 8px;
+  }
+}

@@ -164,7 +164,7 @@ describe('Choosing and switching pursuit targets', () => {
         a = group(900, 3),
         b = group(850, 2);
       observer.group.faction = 'traders';
-      observer.group.detection = scoutProfile(50);
+      observer.group.scout = scoutProfile(50);
       const snapshot = testRegionSnapshot({ observer, a, b }, { width: 1600, height: 1600 }, 0);
       advanceGroupAwareness(snapshot, 5, 300000);
       expect(observer.group.awareness.maneuver).toMatchObject({ targetId: 'a' });

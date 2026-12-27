@@ -119,7 +119,7 @@ describe('Battlefield creation, visits and lifetime', () => {
     state().world.actions.travelToPoi('0-0');
     expect(state().ui.currentScreen).toBe('regionMap');
     const reopened = controller();
-    expect(reopened.getSimulation().groupBattles).toEqual([]);
+    expect(reopened.getSimulation().battleTickResults).toEqual([]);
     expect(reopened.getSimulation().pois[battlefieldId].lifetimeDaysLeft).toBe(2);
     reopened.navigate('strategicMap');
     state().ui.closeStrategicMap();

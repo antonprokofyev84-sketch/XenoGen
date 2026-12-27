@@ -69,7 +69,7 @@ it('keeps combat and rest local until noon and commits all losses with the slot 
   instance.rest(60);
   for (let i = 0; i < 60; i++) instance.advance(1 / 60);
   expect(instance.hud.getState()).toMatchObject({ paused: true, camp: { type: 'idle' } });
-  const losses = instance.getSimulation().groupBattles.flatMap((battle) => battle.loserIds);
+  const losses = instance.getSimulation().battleTickResults.flatMap((battle) => battle.loserIds);
   expect(losses.length).toBeGreaterThan(0);
   for (const id of losses) {
     expect(instance.getSimulation().pois[id]).toBeUndefined();
@@ -85,7 +85,7 @@ it('keeps combat and rest local until noon and commits all losses with the slot 
   expect(state().world.currentTime).toBe(before.world.currentTime + 240 * 60_000);
   expect(state().poiSlice.pois.fixtureHub).toBe(before.poiSlice.pois.fixtureHub);
   for (const id of losses) expect(state().poiSlice.pois[id]).toBeUndefined();
-  expect(instance.getSimulation().groupBattles).toEqual([]);
+  expect(instance.getSimulation().battleTickResults).toEqual([]);
   expect(state().world.regions['0-0']?.camp).toEqual({ type: 'idle' });
 });
 

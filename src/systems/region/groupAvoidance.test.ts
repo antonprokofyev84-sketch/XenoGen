@@ -47,7 +47,10 @@ function mover(maneuver: GroupManeuver = { type: 'ordinary' }) {
       longTermGoal: { type: 'wander', waypoint: end },
       awareness: {
         maneuver,
-        observations: { danger: avoid(center), prey: { ...avoid(end), action: 'attack' } },
+        observations: {
+          danger: avoid(center),
+          prey: testObservation(end, { intent: 'hostile', action: 'attack' }),
+        },
       },
     }),
   } satisfies RegionPoi;

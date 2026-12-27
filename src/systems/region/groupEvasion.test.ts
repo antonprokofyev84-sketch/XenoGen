@@ -57,7 +57,7 @@ function snapshot(reaction: GroupReaction): RegionSimulation {
         discoveryDifficulty: 100,
         ...createTestGroup({
           longTermGoal: { type: 'wander' },
-          detection: { strength: 1, innerRadius: 131, outerRadius: 1600 },
+          scout: { strength: 1, innerRadius: 131, outerRadius: 1600 },
           awareness: {
             maneuver: initialManeuver(reaction),
             observations: { [PLAYER_REGION_ACTOR_ID]: alert(reaction) },
@@ -209,8 +209,8 @@ describe('Executing group reactions', () => {
       let seed = 0;
       while (createSeededRng(seed)() < 0.9) seed++;
       configureGameRng({ mode: 'seeded', seed });
-      // Группа snapshot всегда имеет detection; увеличиваем силу для успешного наблюдения.
-      poi.group!.detection = { strength: 100, innerRadius: 131, outerRadius: 1600 };
+      // Группа snapshot всегда имеет scout; увеличиваем силу для успешного наблюдения.
+      poi.group!.scout = { strength: 100, innerRadius: 131, outerRadius: 1600 };
       advanceGroupAwareness(sim, 2, 4 * 60_000, { player: sim });
       prepareGroupMovement(sim);
       expect(currentAlert(poi).lastKnownPosition).toEqual(sim.partyPosition);
@@ -239,8 +239,8 @@ describe('Executing group reactions', () => {
     'expires %s during absence and matches the active path without successful detection',
     (reaction) => {
       const active = snapshot(reaction);
-      // Группа snapshot имеет detection; исключаем броски только активной карты при сравнении.
-      active.pois.group.group!.detection = { strength: 1, innerRadius: 1, outerRadius: 1 };
+      // Группа snapshot имеет scout; исключаем броски только активной карты при сравнении.
+      active.pois.group.group!.scout = { strength: 1, innerRadius: 1, outerRadius: 1 };
       currentAlert(active.pois.group).until = 2 * 60_000;
       const closed = structuredClone(active);
       configureGameRng({ mode: 'seeded', seed: 91 });
@@ -342,7 +342,7 @@ describe('Search limits and threat freshness', () => {
     b.position = { x: 350, y: 800 };
     // Копия мобильного POI сохраняет профиль и awareness.
     const other = b.group!;
-    delete other.detection;
+    delete other.scout;
     other.awareness.observations = {};
     other.awareness.maneuver = { type: 'ordinary' };
     other.baseWalkSpeed = 0;

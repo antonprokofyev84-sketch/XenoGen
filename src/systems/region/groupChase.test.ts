@@ -157,9 +157,9 @@ describe('Visible NPC pursuit', () => {
   it('freezes pursuits before applying flight, independent of insertion order', () => {
     function run(reverse: boolean) {
       const a = hunt(800, 'b');
-      const b = unit(850, { detection: sight });
+      const b = unit(850, { scout: sight });
       const c = hunt(620, 'a');
-      a.group.detection = sight;
+      a.group.scout = sight;
       a.group.awareness.observations.c = seen(620);
       b.group.awareness.observations.a = seen(800, 'neutral', 'neutral');
       b.group.faction = 'independents';
@@ -179,7 +179,7 @@ describe('Visible NPC pursuit', () => {
     'interrupts a voluntary assist but keeps contracted defense (contract=%s)',
     (contract) => {
       const a = unit(800, {
-        detection: sight,
+        scout: sight,
         employerFactionId: contract ? 'traders' : undefined,
       });
       const { awareness } = a.group;
@@ -206,8 +206,8 @@ describe('Visible NPC pursuit', () => {
   );
 
   it('responds only to the actual target and preserves decisions through loss of sight, stopping and resumption', () => {
-    const a = unit(800, { detection: sight });
-    const b = unit(850, { detection: sight });
+    const a = unit(800, { scout: sight });
+    const b = unit(850, { scout: sight });
     const c = hunt(600, 'a');
     for (const poi of [a, b]) poi.group.awareness.observations.c = seen(600);
     const pois = { c, b, a };
@@ -240,7 +240,7 @@ describe('Visible NPC pursuit', () => {
   });
 
   it('sheds only the removed threat and immediately ends flight after the last removal', () => {
-    const a = unit(800, { detection: sight });
+    const a = unit(800, { scout: sight });
     const pois = { a, b: hunt(700, 'a'), c: hunt(900, 'a') };
     const snapshot = testRegionSnapshot(pois, size, 0);
     const { awareness } = a.group;
@@ -257,7 +257,7 @@ describe('Visible NPC pursuit', () => {
   });
 
   it('leaves a stopped pursuer at the exact safe distance on the map and in catch-up', () => {
-    const a = unit(800, { detection: sight });
+    const a = unit(800, { scout: sight });
     const b = hunt(710, 'a');
     const { awareness } = a.group;
     awareness.observations.b = seen(710);
@@ -303,6 +303,42 @@ describe('Player proximity', () => {
     expect(crossing(GROUP_SAFE_DISTANCE - 1, 0, 1, 0)).toBe(0);
   });
 
+  it.each(['lost sight', 'expired memory', 'battle'])(
+    'cancels a planned approach when the same instant brings %s',
+    (event) => {
+      configureGameRng({ mode: 'seeded', seed: 812 });
+      const npc = unit(800);
+      const sim = scene(npc, 800 + GROUP_SAFE_DISTANCE + 20);
+      const { awareness } = npc.group;
+      const record = seen(sim.partyPosition.x);
+      awareness.observations.$player = record;
+      if (event === 'expired memory') record.until = 2 * minute;
+      if (event === 'lost sight') npc.group.scout = { ...sight, strength: 0 };
+      const { minutes, crossings } = nextChaseBoundary(prepareGroupMovement(sim), {
+        position: sim.partyPosition,
+        velocity: { x: -10, y: 0 },
+      });
+      expect(minutes).toBeCloseTo(2);
+      expect(crossings).toEqual([{ id: 'npc', targetId: '$player', entering: true }]);
+      sim.partyPosition.x = 800 + GROUP_SAFE_DISTANCE;
+      sim.currentTime = 2 * minute;
+      if (event === 'battle') {
+        sim.pois.hunter = hunt(800, 'npc');
+        startGroupBattles(
+          sim.pois,
+          sim.activeBattles,
+          [battleContact('hunter', 'npc')],
+          sim.currentTime,
+        );
+      }
+      advanceGroupAwareness(sim, 2, sim.currentTime, { player: sim, crossings });
+      if (event === 'lost sight') expect(record.lostSight).toBe(true);
+      if (event === 'expired memory') expect(awareness.observations.$player).toBeUndefined();
+      expect(record.threat).toBeUndefined();
+      expect(awareness.maneuver.type).toBe('ordinary');
+    },
+  );
+
   it('uses both axes of relative velocity on oblique approaches', () => {
     expect(crossing(100, 100, -1, -2)).toBeCloseTo(20);
     const t = crossing(40, 100, 0.1, -2);
@@ -312,7 +348,7 @@ describe('Player proximity', () => {
   });
 
   it('runs on close detection, stops at the outward crossing and resumes without another draw', () => {
-    const npc = unit(800, { detection: sight, reputation: -100, windows: { avoid: { max: 100 } } });
+    const npc = unit(800, { scout: sight, reputation: -100, windows: { avoid: { max: 100 } } });
     npc.group.awareness.observations.$player = seen(730, 'neutral', 'neutral');
     const sim = scene(npc, 730);
     sim.currentTime = 2 * minute;
@@ -341,7 +377,7 @@ describe('Player proximity', () => {
     const waypoint = { x: 1400, y: 800 };
     const npc = unit(600, {
       longTermGoal: { type: 'wander', waypoint },
-      detection: sight,
+      scout: sight,
       reputation: -100,
       windows: { avoid: { max: 100 } },
     });
@@ -362,7 +398,7 @@ describe('Player proximity', () => {
     configureGameRng({ mode: 'seeded', seed: 4 });
     const npc = unit(800, {
       faction: 'traders',
-      detection: sight,
+      scout: sight,
       reputation: -100,
       longTermGoal: { type: 'route', stops: [], exit: { x: 0, y: 800 } },
     });
@@ -404,9 +440,9 @@ describe('Player proximity', () => {
     const guard = unit(760, {
       faction: 'mercenaryGuards',
       employerFactionId: 'traders',
-      longTermGoal: { type: 'escort', targetPoiId: 'caravan', followDistance: 74 },
+      longTermGoal: { type: 'escort', escortTargetId: 'caravan', followDistance: 74 },
       reputation: -100,
-      detection: sight,
+      scout: sight,
     });
     const sim = scene(guard, 780);
     sim.pois.caravan = unit(600, { faction: 'traders' });
@@ -441,7 +477,7 @@ describe('Player proximity', () => {
     const expected = 10 / groupSpeed(npc);
     expect(stepRegion(sim, 1).minutes).toBeCloseTo(expected);
     expect(awareness.maneuver.type).toBe('flee');
-    const fixed = unit(800, { baseWalkSpeed: 0, detection: sight });
+    const fixed = unit(800, { baseWalkSpeed: 0, scout: sight });
     fixed.group.awareness.observations.$player = seen(780);
     const stationary = scene(fixed, 780);
     advanceGroupAwareness(stationary, 2, 2 * minute, { player: stationary });
@@ -450,7 +486,7 @@ describe('Player proximity', () => {
   });
 
   it.each(['lost', 'truce', 'unseen'])('does not give away a %s player', (kind) => {
-    const npc = unit(800, { detection: { ...sight, strength: 0 } });
+    const npc = unit(800, { scout: { ...sight, strength: 0 } });
     const { awareness } = npc.group;
     const sim = scene(npc, 650);
     sim.travelMode = 'stealth';

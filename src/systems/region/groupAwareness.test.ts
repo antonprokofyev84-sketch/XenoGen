@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GAME_MINUTES_PER_REAL_SECOND } from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
@@ -6,6 +6,7 @@ import { createRegionActors, resolveActorRelation } from '@/systems/region/actor
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { advanceGroupAwareness, nextGroupAwarenessEvent } from '@/systems/region/groupAwareness';
 import { groupDestination } from '@/systems/region/groupMovement';
+import { observeContact } from '@/systems/region/groupObservation';
 import * as reactions from '@/systems/region/groupReaction';
 import { stepRegion } from '@/systems/region/stepRegion';
 import {
@@ -20,14 +21,13 @@ import type { RegionPoi, RegionSimulation } from '@/types/region.types';
 
 const now = new Date('2069-05-10T08:00:00').getTime();
 const player = { x: 100, y: 100 };
-const observation = (overrides: Partial<GroupAlert> = {}): GroupAlert => ({
+const observation = (until = now + 60 * 60_000): GroupAlert => ({
   priorityScore: 0,
-  until: now + 60 * 60_000,
+  until,
   lastSeenAt: now,
   lastKnownComposition: { headcount: 1, fighterPower: 1 },
   lastKnownPosition: { ...player },
   ...reactions.scriptedDecision('aggressive'),
-  ...overrides,
 });
 function target({
   fighterPower = 1,
@@ -60,7 +60,7 @@ function snapshot(): RegionSimulation {
         discoveryState: 'revealed',
         ...createTestGroup({
           baseWalkSpeed: 0,
-          detection: patrolScout,
+          scout: patrolScout,
           reputation: -50,
         }),
       }),
@@ -68,7 +68,7 @@ function snapshot(): RegionSimulation {
   });
 }
 const group = (poi: RegionPoi) => {
-  // Все вызовы используют patrol из snapshot(), имеющий detection и group.
+  // Все вызовы используют patrol из snapshot(), имеющий scout и group.
   return poi.group!;
 };
 function reliableSeed() {
@@ -80,7 +80,7 @@ function reliableSeed() {
   }
 }
 function reliable(sim: RegionSimulation) {
-  group(sim.pois.patrol).detection = { ...patrolScout, strength: 1000 };
+  group(sim.pois.patrol).scout = { ...patrolScout, strength: 1000 };
   configureGameRng({ mode: 'seeded', seed: reliableSeed() });
 }
 function tick(sim: RegionSimulation, minutes: number, position: typeof player | null = player) {
@@ -162,7 +162,7 @@ describe('Window decisions in the shared scouting step', () => {
       createTestGroup({
         faction: 'independents',
         fighterPower: 0.25,
-        detection: patrolScout,
+        scout: patrolScout,
         windows: { avoid: { max: 100 } },
       }),
     );
@@ -192,6 +192,28 @@ describe('Window decisions in the shared scouting step', () => {
     expect(gameRng()).toBe(next());
   });
 
+  it('keeps only an active truce when a scene changes the decision or renews contact', () => {
+    const sim = snapshot();
+    const patrol = group(sim.pois.patrol);
+    const party = createRegionActors(sim.pois, sim)[PLAYER_REGION_ACTOR_ID];
+    const ignoreUntil = now + 15 * 60_000;
+    const previous: GroupAlert = {
+      ...observation(),
+      intent: 'neutral',
+      action: 'neutral',
+      chaseResponse: 'stay',
+      ignoreUntil,
+    };
+    const before = observeContact(patrol, party, 0, ignoreUntil - 1, previous, {
+      reaction: 'aggressive',
+    });
+    expect(before).toMatchObject({ intent: 'neutral', action: 'attack', ignoreUntil });
+    expect(before.chaseResponse).toBeUndefined();
+    expect(observeContact(patrol, party, 0, ignoreUntil, before).ignoreUntil).toBeUndefined();
+    expect(observeContact(patrol, party, 0, ignoreUntil + 1, before).ignoreUntil).toBeUndefined();
+    expect(reactions.rollWindowContact).not.toHaveBeenCalled();
+  });
+
   it('retains the single chase decision across failures and refreshes, then forgets it on expiry', () => {
     const sim = snapshot();
     const patrol = group(sim.pois.patrol);
@@ -200,18 +222,21 @@ describe('Window decisions in the shared scouting step', () => {
     configureGameRng({ mode: 'seeded', seed: 2 });
     tick(sim, 5, { x: 220, y: 100 });
     const first = observations.$player;
-    expect(first).toMatchObject({ intent: 'neutral', action: 'neutral' });
+    expect(first.intent).toBe('neutral');
+    assert(first.action === 'neutral');
     expect(first.chaseResponse).toBeUndefined();
     first.chaseResponse = 'flee';
     first.threat = 'proximity';
     patrol.reputation = 100;
     sim.playerProfile.fighterPower = 4;
-    patrol.detection = { ...patrolScout, strength: 0 };
+    patrol.scout = { ...patrolScout, strength: 0 };
     tick(sim, 1);
     expect(observations.$player).toBe(first);
-    patrol.detection = { ...patrolScout, strength: 1000 };
+    expect(first.lostSight).toBe(true);
+    patrol.scout = { ...patrolScout, strength: 1000 };
     const moved = { x: 120, y: 120 };
     tick(sim, 2, moved);
+    expect(observations.$player.lostSight).toBeUndefined();
     expect(observations.$player).toMatchObject({
       intent: 'neutral',
       action: 'neutral',
@@ -417,7 +442,7 @@ describe('Pairwise observation and independent intervals', () => {
     tick(sim, 5);
     const awareness = group(sim.pois.patrol).awareness;
     const previous = structuredClone(awareness.observations[PLAYER_REGION_ACTOR_ID]);
-    group(sim.pois.patrol).detection = { ...patrolScout, strength: 1 };
+    group(sim.pois.patrol).scout = { ...patrolScout, strength: 1 };
     tick(sim, 1, { x: 120, y: 100 });
     expect(awareness.observations[PLAYER_REGION_ACTOR_ID]).toEqual({
       ...previous,
@@ -465,9 +490,7 @@ describe('Pairwise observation and independent intervals', () => {
     const sim = snapshot();
     reliable(sim);
     const observer = group(sim.pois.patrol);
-    observer.awareness.observations[PLAYER_REGION_ACTOR_ID] = observation({
-      until: now + 2 * 60_000,
-    });
+    observer.awareness.observations[PLAYER_REGION_ACTOR_ID] = observation(now + 2 * 60_000);
     observer.windows = {};
     observer.reputation = 100;
     const reference = createSeededRng(reliableSeed());
@@ -485,7 +508,7 @@ describe('Pairwise observation and independent intervals', () => {
     sim.pois.b = target();
     sim.pois.c = target();
     const awareness = group(sim.pois.patrol).awareness;
-    awareness.observations.a = observation({ until: now + 60_000 });
+    awareness.observations.a = observation(now + 60_000);
     awareness.observations.b = observation();
     awareness.observations.c = observation();
     group(sim.pois.patrol).longTermGoal = { type: 'wander', waypoint: { x: 400, y: 100 } };
@@ -577,10 +600,10 @@ describe('Pairwise observation and independent intervals', () => {
     sim.pois.npc = target();
     tick(sim, 5, null);
     sim.pois.npc.position = { x: 120, y: 100 };
-    group(sim.pois.patrol).detection = { ...patrolScout, strength: 1 };
+    group(sim.pois.patrol).scout = { ...patrolScout, strength: 1 };
     tick(sim, 1, null);
     expect(group(sim.pois.patrol).awareness.observations.npc.lastKnownPosition).toEqual(player);
-    group(sim.pois.patrol).detection = { ...patrolScout, strength: 1000 };
+    group(sim.pois.patrol).scout = { ...patrolScout, strength: 1000 };
     tick(sim, 2, null);
     expect(group(sim.pois.patrol).awareness.observations.npc.lastKnownPosition).toEqual({
       x: 120,
