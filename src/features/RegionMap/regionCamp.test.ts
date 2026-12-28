@@ -4,13 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GAME_MINUTES_PER_REAL_SECOND, PLAYER_REGION_SPEED } from '@/data/region.rules';
 import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
-import { MIN_STAMINA, nextSleepEnd } from '@/systems/characters/stamina';
+import { MIN_STAMINA, nextSleepEnd, restingStaminaRecovery } from '@/systems/characters/stamina';
 import { EMPTY_RESOLVED_COST, resolveCostShortages } from '@/systems/interaction/actionCosts';
 import { regionDistance } from '@/systems/region/movement';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { canEnterPoi } from '@/systems/world/poiEntry';
-import { startRegionGame } from '@/systems/world/testRegionEntry';
+import {
+  markFixturePoiForRemoval,
+  setFixtureRegionTime,
+  startRegionGame,
+} from '@/systems/world/testRegionEntry';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 import { RegionController } from './RegionController';
@@ -21,18 +25,17 @@ const update = (operation: (draft: StoreState) => void) =>
   useGameState.setState(produce(state(), operation));
 const controller = () => new RegionController(createRegionSimulation(state()), synchronizeRegion);
 const stamina = () => state().characters.byId.protagonist.stamina;
-const setTime = (time: string) =>
-  update((draft) => {
-    draft.world.currentTime = new Date(time).getTime();
-    // Все тесты запускают bootstrap стартовой карты перед изменением часов.
-    draft.world.regions['0-0']!.lastSimulatedTime = draft.world.currentTime;
-  });
+function read() {
+  while (state().interactionSlice.currentInteraction?.currentEntry)
+    state().interactionSlice.actions.continueInteraction();
+}
+const setTime = (time: string) => setFixtureRegionTime(new Date(time).getTime());
 
 beforeEach(() => {
   startRegionGame();
   // Проверки восстановления используют мирный регион; перехват лагеря проверяется отдельно.
-  state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
-  state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
+  markFixturePoiForRemoval('fixtureAggressiveGroup');
+  markFixturePoiForRemoval('fixturePatrol');
   for (const faction of ['scavengers', 'traders', 'independents'])
     state().factions.actions.changeReputation(faction, 100);
   update((draft) => {
@@ -85,17 +88,14 @@ describe('Personal stamina on a regional journey', () => {
     outward.moveToPoi('fixtureHub');
     outward.advance(100);
     outward.confirmEntry();
-    while (state().interactionSlice.currentInteraction?.currentEntry)
-      state().interactionSlice.actions.continueInteraction();
+    read();
     const heroAfterOutward = stamina();
     expect(heroAfterOutward).toBe(20);
     state().party.actions.addMember('companion');
     state().world.actions.travelToPoi('fixtureOpenSite');
-    while (state().interactionSlice.currentInteraction?.currentEntry)
-      state().interactionSlice.actions.continueInteraction();
+    read();
     state().world.actions.travelToPoi('fixtureHub');
-    while (state().interactionSlice.currentInteraction?.currentEntry)
-      state().interactionSlice.actions.continueInteraction();
+    read();
     state().world.actions.travelToPoi('0-0');
     const returning = controller();
     returning.moveToPoint({ x: 100, y: 100 });
@@ -126,6 +126,35 @@ describe('Personal stamina on a regional journey', () => {
 });
 
 describe('Camp rest and sleep', () => {
+  it('ignores travel and repeated rest orders until the current rest is stopped', () => {
+    const instance = controller();
+    const start = instance.getSimulation().currentTime;
+    instance.makeCamp();
+    instance.rest(60, 0);
+    instance.moveToPoi('fixtureHub', 50);
+    instance.moveToPoint({ x: 200, y: 100 }, 100);
+    instance.rest(180, 150);
+    instance.sleep(200);
+    expect(instance.hud.getState()).toMatchObject({
+      camp: { type: 'rest', until: start + 60 * 60_000 },
+      target: null,
+    });
+    instance.stopRest(250);
+    expect(instance.getSimulation().members[0].stamina).toBeCloseTo(22.5);
+  });
+
+  it('removes the fatigue warning before the displayed SP change from zero', () => {
+    update((draft) => {
+      draft.characters.byId.protagonist.stamina = 0;
+    });
+    const instance = controller();
+    instance.makeCamp();
+    instance.rest(60);
+    expect(instance.hud.getState().stamina[0]).toMatchObject({ value: 0, tired: true });
+    instance.advance(0.002);
+    expect(instance.hud.getState().stamina[0]).toMatchObject({ value: 0, tired: false });
+  });
+
   it.each(['stopRest', 'packCamp'] as const)(
     'ignores a stale %s command after leaving camp',
     (command) => {
@@ -158,6 +187,44 @@ describe('Camp rest and sleep', () => {
       const cost = { ...EMPTY_RESOLVED_COST, stamina: 2 };
       expect(stamina()).toBeCloseTo(initial + 10, 10);
       expect(resolveCostShortages(state(), cost)).toHaveLength(initial === -8 ? 0 : 1);
+    },
+  );
+
+  it.each([false, true])(
+    'pays the full 2 SP action after a fractional arrival and a slot change (open inventory: %s)',
+    (inventory) => {
+      setTime('2069-05-10T07:00:00');
+      update((draft) => {
+        draft.characters.byId.protagonist.stamina = -8;
+      });
+      state().inventory.actions.modifyMoney('protagonist', 100);
+      let instance = controller();
+      instance.moveToPoint({ x: 788, y: 832 });
+      instance.advance(10);
+      const start = instance.getSimulation().currentTime;
+      expect(start).not.toBe(Math.round(start));
+      instance.makeCamp();
+      instance.rest(60, 0);
+      instance.pause(250);
+      if (inventory) {
+        instance.navigate('characterDetails');
+        state().ui.closeCharacterDetails();
+        instance = controller();
+      }
+      instance.togglePause();
+      instance.advance(1);
+      expect(instance.getSimulation().currentTime).toBe(start + 60 * 60_000);
+      expect(state().world.currentTime).toBe(new Date('2069-05-10T08:00:00').getTime());
+      instance.packCamp();
+      instance.moveToPoi('fixtureHub');
+      instance.advance(100);
+      instance.confirmEntry();
+      read();
+      state().interactionSlice.actions.startNpcConversation('keeper', 'fixtureKeeper');
+      read();
+      expect(stamina()).toBe(2);
+      state().interactionSlice.actions.performAction('fixture:buyDrink');
+      expect(stamina()).toBe(0);
     },
   );
 
@@ -274,6 +341,26 @@ describe('Camp rest and sleep', () => {
     expect(state().world.currentTime).toBe(new Date('2069-05-11T00:00:00').getTime());
     expect(state().poiSlice.pois.fixtureTempSite.details).toMatchObject({ lifetimeDaysLeft: 1 });
     expect(stamina()).toBeCloseTo(30);
+  });
+
+  it('counts sleep from the world millisecond of a fractional start through midnight', () => {
+    setTime('2069-05-10T23:59:00');
+    update((draft) => {
+      draft.characters.byId.protagonist.stamina = -90;
+    });
+    const instance = controller();
+    instance.makeCamp();
+    instance.setSpeed(1, 0);
+    instance.sleep(1.005);
+    const start = instance.getSimulation().currentTime;
+    const until = nextSleepEnd(start);
+    expect(start).not.toBe(Math.round(start));
+    instance.advance(100);
+    expect(instance.getSimulation().currentTime).toBe(until);
+    expect(instance.getSimulation().members[0].stamina).toBeCloseTo(
+      -90 + restingStaminaRecovery((until - Math.round(start)) / 60_000),
+      9,
+    );
   });
 
   it('sleeps through the day boundary until 07:00 and shares the world sleep end and recovery', () => {

@@ -6,8 +6,13 @@ import { CONTEXT_EXIT_FRAMES } from '@/data/initial/interactionExits';
 import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
+import { configureGameRng } from '@/systems/rolls/rng';
 import { t } from '@/systems/text/i18n';
-import { enterFixtureHub } from '@/systems/world/testRegionEntry';
+import {
+  enterFixtureHub,
+  markFixturePoiForRemoval,
+  startRegionGame,
+} from '@/systems/world/testRegionEntry';
 import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
@@ -43,15 +48,14 @@ const closeAfter = (minutes: number) => {
 };
 
 beforeEach(() => {
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
   state().inventory.actions.modifyMoney('protagonist', 100);
   enterFixtureHub();
   read();
 });
 
 afterEach(() => {
+  configureGameRng({ mode: 'random' });
   delete ACTION_DEFINITIONS[actionId];
   delete INTERCEPTOR_DEFINITIONS[entryId];
   POI_TEMPLATES.fixtureHub = hubTemplate;
@@ -297,7 +301,7 @@ describe('Context validity at the root boundary', () => {
   it('restricts a marked internal scene to leaving and keeps it occupied through day cleanup', () => {
     state().interactionSlice.actions.performAction('fixture:openInnerFrame');
     read();
-    state().poiSlice.actions.markPoiForRemoval('fixtureHub');
+    markFixturePoiForRemoval('fixtureHub');
     state().world.actions.changeTime(5);
     expect(interaction()?.activeFrameId).toBe(CONTEXT_EXIT_FRAMES.poiPendingRemoval);
     state().world.actions.changeTime(24 * 60);

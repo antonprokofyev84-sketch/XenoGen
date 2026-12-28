@@ -7,15 +7,14 @@ import { winChance } from '@/systems/region/winChance';
 describe('Choosing a side of an ongoing battle', () => {
   const left = { id: 'a', side: 0, relation: 0 } as const;
   const right = { id: 'b', side: 1, relation: 0 } as const;
-  const both = { id: 'c', side: 'both', relation: 0 } as const;
 
   it('accepts a single ally or enemy at the exact thresholds and confirms only neutral statuses', () => {
     for (const relation of [49, 50]) {
       const ally = { ...left, relation };
       const enemy = { ...right, relation: -relation };
-      const factions = [ally, enemy];
-      const support = battleMotives(factions, { a: 'sympathetic', b: 'neutral' });
-      const strike = battleMotives(factions, { a: 'neutral', b: 'hostile' });
+      const members = [ally, enemy];
+      const support = battleMotives(members, { a: 'sympathetic', b: 'neutral' });
+      const strike = battleMotives(members, { a: 'neutral', b: 'hostile' });
       expect(support).toEqual({
         side: 0,
         reason: 'help',
@@ -26,7 +25,7 @@ describe('Choosing a side of an ongoing battle', () => {
         reason: 'attack',
         confirm: relation === 49 ? enemy : undefined,
       });
-      expect(battleMotives(factions, { a: 'sympathetic', b: 'hostile' })).toEqual({
+      expect(battleMotives(members, { a: 'sympathetic', b: 'hostile' })).toEqual({
         side: 0,
         reason: 'both',
         confirm: undefined,
@@ -35,25 +34,23 @@ describe('Choosing a side of an ongoing battle', () => {
   });
 
   it('needs no confirmation for two agreeing sympathies and never sums their windows', () => {
-    const factions = [left, { ...right, side: 0 as const }, both];
-    const motives = battleMotives(factions, { a: 'sympathetic', b: 'sympathetic', c: 'hostile' });
+    const members = [left, { ...right, side: 0 as const }];
+    const motives = battleMotives(members, { a: 'sympathetic', b: 'sympathetic' });
     expect(motives).toEqual({ side: 0, reason: 'help', confirm: undefined });
   });
 
-  it('refuses neutral, conflicting or undirected motives without switching sides', () => {
+  it('refuses neutral or conflicting motives without switching sides', () => {
     expect(battleMotives([left, right], { a: 'neutral', b: 'neutral' })).toBeUndefined();
     expect(battleMotives([left, right], { a: 'hostile', b: 'hostile' })).toBeUndefined();
     expect(battleMotives([left, right], { a: 'sympathetic', b: 'sympathetic' })).toBeUndefined();
-    expect(battleMotives([both], { c: 'hostile' })).toBeUndefined();
   });
 
   it.each([-50, 50])(
     'applies vetoes for relation %i even with neutral intentions on one or both sides',
     (relation) => {
       const support = { ...left, relation: 100 };
-      const veto = { ...both, relation };
+      const veto = { id: 'c', relation };
       const intents = { a: 'sympathetic', c: 'neutral' } as const;
-      expect(battleMotives([support, veto], intents)).toBeUndefined();
       expect(
         battleMotives([support, { ...veto, side: relation > 0 ? 1 : 0 }], intents),
       ).toBeUndefined();

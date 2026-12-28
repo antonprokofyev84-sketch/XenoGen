@@ -31,7 +31,7 @@ export const ESCORT_TEMPLATES = {
     ...FIXTURE_POI_TEMPLATES.fixturePatrol,
     movement: {
       behavior: 'escort' as const,
-      targetPoiId: 'fixtureCaravan',
+      escortTargetId: 'fixtureCaravan',
       followDistance: tradeRoute ? 74 : 50,
     },
   },

@@ -80,3 +80,26 @@ it('leaves dynamic chances and weights to the executor', () => {
     }),
   ).toEqual([]);
 });
+
+it.each([NaN, Infinity, -Infinity, -1])(
+  'rejects invalid static weight %s next to a formula',
+  (weight) => {
+    const issues = checkAction({
+      label: 'Probe',
+      result: [
+        { weight: () => 1, result: {} },
+        { weight, result: {} },
+      ],
+    });
+    expect(issues).toEqual([
+      { path: 'ACTION_DEFINITIONS.probe.result[1].weight', message: expect.any(String) },
+    ]);
+  },
+);
+
+it('rejects a non-finite total even when all weights are finite', () => {
+  const entry = { weight: Number.MAX_VALUE, result: {} };
+  expect(checkAction({ label: 'Probe', result: [entry, entry] })).toEqual([
+    { path: 'ACTION_DEFINITIONS.probe.result', message: expect.stringContaining('Суммарный вес') },
+  ]);
+});

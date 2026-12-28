@@ -19,7 +19,7 @@ import { testObservation } from '@/systems/region/testGroup';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { TravelManager } from '@/systems/travel/travelManager';
 import { canEnterPoi, resolvePoiEntryBlock } from '@/systems/world/poiEntry';
-import { enterFixtureHub } from '@/systems/world/testRegionEntry';
+import { enterFixtureHub, markFixturePoiForRemoval } from '@/systems/world/testRegionEntry';
 import type { ActionTransition } from '@/types/action.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
@@ -126,18 +126,15 @@ describe('The first regional journey', () => {
     expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe('fixturePatrol:attack');
     expect(state().world.regions['0-0']?.movementTarget).toBeNull();
     for (const id of ['fixtureCaravan', 'fixtureStealthGroup']) {
-      expect(trip.getSimulation().battleTickResults).toContainEqual(
-        expect.objectContaining({ loserIds: [id] }),
-      );
+      expect(trip.getSimulation().defeatedPoiIds).toContain(id);
       expect(state().poiSlice.pois[id]).toBeUndefined();
     }
     const sites = ['dynamic:0-0:1', 'dynamic:0-0:2'];
-    const outcomes = trip.getSimulation().battleTickResults;
-    expect(outcomes).toHaveLength(2);
-    for (const [index, id] of sites.entries()) {
+    expect(trip.getSimulation().defeatedPoiIds).toHaveLength(2);
+    for (const id of sites) {
       expect(state().poiSlice.pois[id]).toMatchObject({
         templateId: 'battlefield',
-        regionPosition: outcomes[index].position,
+        regionPosition: trip.getSimulation().pois[id].position,
         details: { lifetimeDaysLeft: 2 },
       });
     }
@@ -168,8 +165,7 @@ describe('The first regional journey', () => {
 
   it('sleeps through the day tick once and reopens the idle camp at wake-up time', () => {
     // Изолируем смену дня от возможных перехватов во время сна.
-    for (const id of ['fixtureAggressiveGroup', 'fixturePatrol'])
-      state().poiSlice.actions.markPoiForRemoval(id);
+    for (const id of ['fixtureAggressiveGroup', 'fixturePatrol']) markFixturePoiForRemoval(id);
     const camp = controller();
     const wakeUp = new Date('2069-05-11T07:00:00').getTime();
     expect(state().poiSlice.pois.fixtureTempSite.details).toMatchObject({ lifetimeDaysLeft: 2 });
@@ -196,7 +192,7 @@ describe('The first regional journey', () => {
 
   it('ends evasion when a day tick removes the last threat before catch-up', () => {
     for (const id of ['fixtureCaravan', 'fixturePatrol', 'fixtureStealthGroup'])
-      state().poiSlice.actions.markPoiForRemoval(id);
+      markFixturePoiForRemoval(id);
     update((draft) => {
       draft.world.currentTime = new Date('2069-05-10T23:50:00').getTime();
       // Bootstrap creates the starting map and both mobile fixtures.

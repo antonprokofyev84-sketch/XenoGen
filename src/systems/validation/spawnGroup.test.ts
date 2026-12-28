@@ -31,6 +31,7 @@ function scenario(group: GroupTemplateDefinition = pack, dispatch: SpawnGroupEff
   return {
     ...bundle,
     poiTemplates: { ...bundle.poiTemplates, fixtureHub, pack: group },
+    frames: { ...bundle.frames, pack: {} },
   };
 }
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it } from 'vitest';
 
 import { ESCORT_TEMPLATES } from '@/data/initial/fixtures/escort.fixture';
 import { VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
@@ -14,7 +14,7 @@ import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
 import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
 import { fleeBattle, threatPositions } from '@/systems/region/groupManeuver';
 import { createGroupGoal } from '@/systems/region/groupPatrol';
-import { resolveGroupPresentation } from '@/systems/region/groupPresentation';
+import { regionPoiPresentation } from '@/systems/region/groupPresentation';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { planGroupStep } from '@/systems/region/groupStep';
 import { regionDistance } from '@/systems/region/movement';
@@ -45,7 +45,7 @@ function party(x: number, faction = 'independents') {
 
 function guard(x: number, faction = 'independents') {
   const poi = party(x, faction);
-  poi.group.longTermGoal = createGroupGoal({ ...escort, targetPoiId: 'b' });
+  poi.group.longTermGoal = createGroupGoal({ ...escort, escortTargetId: 'b' });
   return poi;
 }
 
@@ -81,7 +81,7 @@ afterEach(() => configureGameRng({ mode: 'random' }));
 describe('Known caravan strength', () => {
   function convoy() {
     const a = party(500, 'raiders');
-    a.group.detection = { strength: 100, innerRadius: 400, outerRadius: 400 };
+    a.group.scout = { strength: 100, innerRadius: 400, outerRadius: 400 };
     // В одиночку рейдер нападает на одного бойца, но не на двух.
     a.group.windows = { attack: { max: 100, from: 35, slope: 10 } };
     const b = party(600, 'traders');
@@ -105,7 +105,7 @@ describe('Known caravan strength', () => {
     if (kind === 'past 80') c.position.x += 0.001;
     if (kind === 'another caravan') {
       sim.pois.other = party(600);
-      c.group.longTermGoal = createGroupGoal({ ...escort, targetPoiId: 'other' });
+      c.group.longTermGoal = createGroupGoal({ ...escort, escortTargetId: 'other' });
     }
     if (kind === 'fleeing') c.group.awareness.maneuver = { type: 'flee', task: 'evade' };
     if (kind === 'another battle') {
@@ -174,7 +174,9 @@ describe('Known caravan strength', () => {
       // При долгом отсутствии бой начинается за две минуты до конца точного расчёта.
       const { tickMinutes } = REGION_BATTLE_RULES;
       sim.currentTime = (REGION_EXACT_CATCH_UP_MINUTES - 2) * 60_000;
-      const end = sim.currentTime + tickMinutes * 60_000;
+      // На границе суток бою всего две минуты. Оба режима ждут следующей отметки.
+      const minutes = 2 + tickMinutes;
+      const end = sim.currentTime + minutes * 60_000;
       pursue(attacker, 'b', b, sim.currentTime);
       pursue(a, 'b', b, sim.currentTime);
       const { awareness } = a.group;
@@ -184,10 +186,10 @@ describe('Known caravan strength', () => {
       planGroupStep(sim).finish(0);
       expect(awareness.maneuver.type).toBe('waitForBattle');
 
-      if (mode === 'map') advanceOnMap(sim, tickMinutes);
+      if (mode === 'map') advanceOnMap(sim, minutes);
       else {
         sim.currentTime = end;
-        catchUpGroups(sim, tickMinutes, undefined, mode === 'long absence' ? 0 : undefined);
+        catchUpGroups(sim, minutes, undefined, mode === 'long absence' ? 0 : undefined);
       }
 
       expect(sim.activeBattles).toHaveLength(0);
@@ -234,7 +236,7 @@ describe('Escort orders', () => {
   it('allows a waiting mercenary to discover its duty beyond 200', () => {
     const { sim, d, a } = raid();
     d.position.x = 805;
-    d.group.detection = { strength: 1000, innerRadius: 300, outerRadius: 300 };
+    d.group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
     pursue(d, 'a', a);
     sim.currentTime = 4.5 * 60_000;
     planGroupStep(sim).finish(0);
@@ -248,7 +250,7 @@ describe('Escort orders', () => {
 
   it('leaves a guard in conversation out of scouting and protection until released', () => {
     const { sim, d } = raid();
-    d.group.detection = { strength: 100, innerRadius: 600, outerRadius: 600 };
+    d.group.scout = { strength: 100, innerRadius: 600, outerRadius: 600 };
     sim.currentTime = 4.5 * 60_000;
     const before = structuredClone(d.group.awareness);
     advanceClosed(sim, 0.5, 'd');
@@ -269,7 +271,7 @@ describe('Escort orders', () => {
     enemy.group.faction = 'raiders';
     for (const { group } of [c, d]) {
       group.fighterPower = 2;
-      group.detection = { strength: 1000, innerRadius: 300, outerRadius: 300 };
+      group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
     }
     const sim = testRegionSnapshot({ b, c, d, enemy }, size, 6 * 60_000);
     advanceGroupAwareness(sim, 5, 5 * 60_000);
@@ -283,6 +285,32 @@ describe('Escort orders', () => {
     advanceClosed(sim, 10);
     expect(sim.activeBattles[0]).toMatchObject({ initiatorId: 'c', pair: ['c', 'enemy'] });
     expect(b.group.awareness.maneuver.type).toBe('ordinary');
+  });
+
+  it('resumes the same chase beyond the signal radius on reaching the last sighting', () => {
+    const b = party(600);
+    const c = guard(790);
+    c.group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
+    const { awareness } = c.group;
+    awareness.observations.$player = {
+      ...testObservation(c.position, { intent: 'hostile', action: 'attack' }),
+      lostSight: true,
+    };
+    awareness.maneuver = { type: 'pursue', targetId: '$player', task: 'moveToLastKnown' };
+    const sim = snapshot({ b, c });
+    sim.partyPosition = { x: 875, y: 800 };
+    advanceOnMap(sim, 0.1);
+    expect(awareness.observations.$player.lastKnownPosition).toEqual(sim.partyPosition);
+    expect(awareness.observations.$player.lostSight).toBeUndefined();
+    expect(awareness.maneuver).toEqual({
+      type: 'pursue',
+      targetId: '$player',
+      task: 'moveToLastKnown',
+    });
+    expect(c.position.x).toBeCloseTo(790 + 0.1 * speed * NPC_PACE_SPEED.run);
+    const expected = createSeededRng(13);
+    expected(); // Только проверка видимости без переброса реакции и случайной точки поиска.
+    expect(gameRng()).toBe(expected());
   });
 
   it('joins at the support boundary and recalls a pursuing mercenary at the signal boundary', () => {
@@ -301,7 +329,7 @@ describe('Escort orders', () => {
     advanceClosed(sim, 1);
     expect(d.position.x).toBeCloseTo(800 - speed * NPC_PACE_SPEED.run);
     expect(d.group.stamina).toBeCloseTo(99);
-    expect(battle.nextTickAt).toBe(5 * 60_000);
+    expect(battle.startedAt).toBe(0);
   });
 
   it('adds a late guard on the defending side even when it sorts first', () => {
@@ -312,7 +340,7 @@ describe('Escort orders', () => {
     const sim = testRegionSnapshot({ z, b, c }, size, 0);
     advanceClosed(sim, 3);
     expect(sim.activeBattles[0].sides[0].map(({ poiId }) => poiId)).toEqual(['b', 'c']);
-    expect(sim.activeBattles[0].nextTickAt).toBe(300_000);
+    expect(sim.activeBattles[0].startedAt).toBe(0);
   });
 
   it.each([0, 1])('reaches the support boundary %i ms after the first volley', (delay) => {
@@ -323,7 +351,8 @@ describe('Escort orders', () => {
     pursue(a, 'b', b);
     const sim = testRegionSnapshot({ a, b, c }, size, 0);
     advanceClosed(sim, 5);
-    expect(sim.groupBattles[0].winnerIds).toEqual(delay === 0 ? ['b'] : ['a']);
+    expect(sim.activeBattles).toEqual([]);
+    expect(['a', 'b'].filter((id) => sim.pois[id])).toEqual(delay === 0 ? ['b'] : ['a']);
   });
 
   it('keeps the pursuit outside the signal until returning into range', () => {
@@ -363,7 +392,7 @@ describe('Escort orders', () => {
     sim.pois.waiting = waiting;
     pursue(waiting, 'b', sim.pois.b);
     advanceClosed(sim, 5);
-    expect(sim.groupBattles[0].loserIds).toEqual(['b']);
+    expect(sim.defeatedPoiIds).toEqual(['b']);
     expect(waiting.group.awareness.maneuver.type).toBe('ordinary');
     expect(sim.pois.b).toBeUndefined();
     expect(sim.activeBattles[0].sides[1].map(({ poiId }) => poiId)).toEqual(['c']);
@@ -402,10 +431,25 @@ describe('Escort orders', () => {
     expect(d.group.longTermGoal).not.toHaveProperty('returning');
   });
 
+  it('keeps the alarm without ordering an immobile caravan to flee', () => {
+    const a = party(600);
+    const b = party(675);
+    b.group.baseWalkSpeed = 0;
+    const c = guard(600);
+    const d = guard(625);
+    pursue(a, 'c', c);
+    const sim = testRegionSnapshot({ a, b, c, d }, size, 0);
+    advanceClosed(sim, 0.1);
+    expect(b.group.awareness.battleAlarms?.a.position).toEqual(sim.activeBattles[0].position);
+    expect(b.group.awareness.maneuver).toEqual({ type: 'ordinary' });
+    expect(d.group.longTermGoal).not.toHaveProperty('returning');
+    expect(b.position.x).toBe(675);
+  });
+
   it('keeps the first encounter when a guard calls for help and the raider is seen again', () => {
     configureGameRng({ mode: 'seeded', seed: 22 });
     const caravan = party(690, 'traders');
-    caravan.group.detection = { strength: 100, innerRadius: 400, outerRadius: 500 };
+    caravan.group.scout = { strength: 100, innerRadius: 400, outerRadius: 500 };
     const raider = party(600, 'raiders');
     raider.group.headcount = 10;
     raider.group.fighterPower = 2;
@@ -414,6 +458,7 @@ describe('Escort orders', () => {
     pursue(raider, 'guard', escort);
     advanceGroupAwareness(sim, 5, sim.currentTime);
     const { awareness } = caravan.group;
+    assert(awareness.observations.raider.action === 'neutral');
     awareness.observations.raider.chaseResponse = 'stay';
     const first = structuredClone(awareness.observations.raider);
     expect(first).toMatchObject({
@@ -469,7 +514,7 @@ describe('Escort orders', () => {
     expect(threatPositions(awareness, sim.currentTime)).toEqual([b.position]);
     expect(awareness.maneuver).toMatchObject({ type: 'flee', task: 'evade' });
     expect(awareness.observations).toEqual({});
-    caravan.group.detection = { strength: 100, innerRadius: 400, outerRadius: 500 };
+    caravan.group.scout = { strength: 100, innerRadius: 400, outerRadius: 500 };
     advanceClosed(sim, 2);
     expect(awareness.battleAlarms).toBeUndefined();
     expect(awareness.observations.a.intent).toBe('hostile');
@@ -500,7 +545,7 @@ describe('Escort orders', () => {
     expect(battle.sides[0].map(({ poiId }) => poiId)).toEqual(['b', 'd']);
     advanceClosed(sim, 0.1);
     expect(battle.sides[0].map(({ poiId }) => poiId)).toEqual(['b', 'd', 'c']);
-    expect(battle.nextTickAt).toBe(6 * 60_000);
+    expect(battle.startedAt).toBe(60_000);
   });
 
   it('does not warn a caravan outside the signal and lets the survivor catch up', () => {
@@ -523,6 +568,108 @@ describe('Escort orders', () => {
 });
 
 describe('Escort travel', () => {
+  const day = REGION_EXACT_CATCH_UP_MINUTES * 60_000;
+
+  function caravanAtStop() {
+    const b = party(600);
+    b.group.longTermGoal = {
+      type: 'route',
+      stops: [{ poiId: 'site', position: { ...b.position }, minutesLeft: 10 }],
+      exit: { x: 1500, y: 800 },
+    };
+    const site: RegionPoi = {
+      templateId: 'fixtureHub',
+      position: { x: 668, y: 800 },
+      discoveryState: 'revealed',
+      discoveryDifficulty: 0,
+      lifetimeDaysLeft: null,
+    };
+    return { b, site };
+  }
+
+  it.each([5, 100])(
+    'uses the position reached before the employer dies and leaves once (%i minutes past the day)',
+    (minutes) => {
+      configureGameRng({ mode: 'seeded', seed: 3 });
+      const a = party(600, 'raiders');
+      const b = party(600);
+      const c = mercenaries(840);
+      const d = guard(840);
+      d.group.longTermGoal = { type: 'escort', escortTargetId: 'c', followDistance: 0 };
+      const sim = testRegionSnapshot({ a, b, c, d }, size, day + minutes * 60_000);
+      startGroupBattles(sim.pois, sim.activeBattles, [battleContact('a', 'b')], day);
+      // В начале ближе восточный выход. До первого залпа охрана успевает перейти
+      // на сторону южных ворот, но не успевает выбрать случайную точку обхода.
+      catchUpGroups(sim, minutes, undefined, 0);
+      expect(sim.pois.b).toBeUndefined();
+      expect(sim.activeBattles).toEqual([]);
+      expect(c.group.employerFactionId).toBe('independents');
+      expect(c.group.longTermGoal).toEqual({ type: 'route', stops: [], exit: VALLEY_SOUTH_GATE });
+      if (minutes === 5) {
+        expect(c.position.x).toBeCloseTo(840 - 5 * speed);
+        expect(sim.departedPoiIds).toEqual([]);
+      } else {
+        expect(sim.pois.c).toBeUndefined();
+        expect(sim.pois.d).toBeUndefined();
+        expect(sim.departedPoiIds).toEqual(['c', 'd']);
+      }
+    },
+  );
+
+  it('resumes patrol only after reaching a free caravan during the approximate remainder', () => {
+    const b = party(600);
+    const c = guard(700);
+    c.group.longTermGoal = {
+      type: 'escort',
+      escortTargetId: 'b',
+      followDistance: 50,
+      returning: true,
+    };
+    const sim = testRegionSnapshot({ b, c }, size, day + 6 * 60_000);
+    catchUpGroups(sim, 6, undefined, 0);
+    expect(regionDistance(c.position, b.position)).toBeLessThanOrEqual(50);
+    expect(c.group.longTermGoal).not.toHaveProperty('returning');
+  });
+
+  it.each([-1, 0, 60_000])(
+    'finishes a return at follow distance during a long stop (offset %i ms)',
+    (offset) => {
+      const { b, site } = caravanAtStop();
+      const c = guard(600 + escort.followDistance + 2 * speed * NPC_PACE_SPEED.run);
+      c.group.longTermGoal = {
+        type: 'escort',
+        escortTargetId: 'b',
+        followDistance: escort.followDistance,
+        returning: true,
+      };
+      const elapsed = 2 * 60_000 + offset;
+      const sim = testRegionSnapshot({ b, c, site }, size, day + elapsed);
+      catchUpGroups(sim, elapsed / 60_000, undefined, 0);
+      if (offset < 0) expect(c.group.longTermGoal.returning).toBe(true);
+      else expect(c.group.longTermGoal).not.toHaveProperty('returning');
+      expect(c.group.stamina).toBeCloseTo(offset > 0 ? 98.5 : 98);
+    },
+  );
+
+  it.each([0, 1e-10, escort.followDistance])(
+    'follows a caravan out of a stop after a day when initially at the post (radius %d)',
+    (followDistance) => {
+      const { b, site } = caravanAtStop();
+      const c = guard(600);
+      c.group.baseWalkSpeed = 32;
+      c.group.longTermGoal = { type: 'escort', escortTargetId: 'b', followDistance };
+      if (followDistance === escort.followDistance) {
+        fleeBattle(b.group, 'raider', { x: 540, y: 800 }, day);
+        c.group.longTermGoal.returning = true;
+      }
+      const sim = testRegionSnapshot({ b, c, site, raider: party(540) }, size, day + 50 * 60_000);
+      catchUpGroups(sim, 50, undefined, 0);
+      expect(b.position.x).toBeCloseTo(600 + 40 * speed);
+      expect(c.group.longTermGoal).not.toHaveProperty('returning');
+      expect(regionDistance(c.position, b.position)).toBeLessThanOrEqual(followDistance * 2 + 1);
+    },
+  );
+
   it('finishes a fixed leg before choosing a point around the new position of a moving group', () => {
     const b = party(600);
     b.group.longTermGoal = { type: 'wander', waypoint: { x: 1500, y: 800 } };
@@ -574,7 +721,7 @@ describe('Escort travel', () => {
     const c = guard(650);
     const d = guard(550);
     for (const poi of [b, c, d]) {
-      poi.group.detection = { strength: 1000, innerRadius: 300, outerRadius: 300 };
+      poi.group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
       poi.group.windows = poi === b ? { avoid: { max: 100 } } : { attack: { max: 100 } };
     }
     advanceClosed(testRegionSnapshot({ b, c, d }, size, 0), 15);
@@ -587,7 +734,7 @@ describe('Escort travel', () => {
     b.group.longTermGoal = { type: 'wander', waypoint: { x: 0, y: 800 } };
     const c = guard(899);
     c.group.windows = { attack: { max: 100 } };
-    c.group.detection = { strength: 1000, innerRadius: 300, outerRadius: 300 };
+    c.group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
     const bait = party(1100);
     pursue(c, 'bait', bait);
     const sim = testRegionSnapshot({ b, c, bait }, size, 0);
@@ -596,7 +743,8 @@ describe('Escort travel', () => {
     step.finish(step.minutes);
     sim.currentTime = step.minutes * 60_000;
     expect(c.position.x - b.position.x).toBeCloseTo(300);
-    expect(resolveGroupPresentation('revealed', c.group)?.activity).toBe('Returning to formation');
+    const { medallions } = regionPoiPresentation(sim.pois, sim.activeBattles);
+    expect(medallions.find(({ id }) => id === 'c')?.hint).toBe('Returning to formation');
     advanceClosed(sim, 3);
     expect(c.group.awareness.observations.bait.lastSeenAt).toBeGreaterThan(0);
     expect(c.group.awareness.maneuver.type).toBe('ordinary');

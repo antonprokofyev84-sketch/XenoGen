@@ -15,7 +15,7 @@ import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { testObservation } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
-import { startRegionGame } from '@/systems/world/testRegionEntry';
+import { markFixturePoiForRemoval, startRegionGame } from '@/systems/world/testRegionEntry';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
@@ -172,7 +172,7 @@ describe('Awareness persistence and world transactions', () => {
       targetId: 'fixtureCowardlyGroup',
     });
     expect(poi().group?.longTermGoal).not.toHaveProperty('waypoint');
-    state().poiSlice.actions.markPoiForRemoval('fixtureCowardlyGroup');
+    markFixturePoiForRemoval('fixtureCowardlyGroup');
     expect(poi().group?.awareness.maneuver).toEqual({ type: 'ordinary' });
     expect(poi().group?.longTermGoal).not.toHaveProperty('waypoint');
     const next = controller();
@@ -293,7 +293,7 @@ describe('Awareness persistence and world transactions', () => {
         ]),
       );
     });
-    state().poiSlice.actions.markPoiForRemoval('fixtureCowardlyGroup');
+    markFixturePoiForRemoval('fixtureCowardlyGroup');
     const poi = state().poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode;
     expect(poi.group?.awareness.observations.fixtureCowardlyGroup).toBeUndefined();
     expect(poi.group?.awareness.observations.fixtureCaravan.action).toBe('attack');

@@ -99,7 +99,7 @@ function simulate(enemies: number, windows: ReactionWindows) {
         // Патруль мог вступить и погибнуть на том же залпе.
         if (
           battle.sides[1].some((p) => p.poiId === 'patrol') ||
-          battle.departed.some((p) => p.poiId === 'patrol')
+          sim.defeatedPoiIds.includes('patrol')
         ) {
           counts.joined++;
           if (beforeFirstVolley) counts.joinedByFirstVolley++;

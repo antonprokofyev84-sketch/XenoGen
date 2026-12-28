@@ -16,6 +16,8 @@ import { groupSpeed } from '@/systems/region/groupMovement';
 import * as reactions from '@/systems/region/groupReaction';
 import { resolvePlayerRegionProfile } from '@/systems/region/playerProfile';
 import { createRegionSimulation } from '@/systems/region/snapshot';
+import { expectMobilePoi } from '@/systems/region/testGroup';
+import { winChance } from '@/systems/region/winChance';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
 import { resolveLocationPresentation } from '@/systems/world/locationPresentation';
@@ -69,13 +71,13 @@ describe('Instance regional levels and derived characteristics', () => {
     });
     const stored = () => state().poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode;
     const sim = createRegionSimulation(state());
-    const poi = sim.pois.fixtureAggressiveGroup;
-    // Новая игра размещает отряд из трёх бойцов.
-    const group = poi.group!;
+    const poi = expectMobilePoi(sim, 'fixtureAggressiveGroup');
+    const copy = expectMobilePoi(sim, 'copy');
+    const group = poi.group;
     expect(group.headcount).toBe(3);
-    expect(sim.pois.copy.group?.headcount).toBe(3);
+    expect(copy.group.headcount).toBe(3);
     expect(group).not.toHaveProperty('maxHeadcount');
-    expect(sim.pois.copy.group).not.toHaveProperty('maxHeadcount');
+    expect(copy.group).not.toHaveProperty('maxHeadcount');
     expect(poi.regionLevelOverrides).toEqual(stored().regionLevelOverrides);
     expect(poi.regionLevelOverrides).not.toBe(stored().regionLevelOverrides);
     expect(group).not.toHaveProperty('regionLevels');
@@ -89,7 +91,7 @@ describe('Instance regional levels and derived characteristics', () => {
     expect(groupPower(actors.fixtureAggressiveGroup)).toBe(fighterPower);
     expect(groupPower(actors.copy)).toBe(3 * fighterPower);
     expect(groupSpeed(poi)).toBeCloseTo(32 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE);
-    expect(groupSpeed(sim.pois.copy)).toBeCloseTo(31 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE);
+    expect(groupSpeed(copy)).toBeCloseTo(31 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE);
 
     sim.partyPosition = { ...sim.pois.fixtureHub.position };
     state().world.actions.synchronizeRegion(sim, { type: 'enterPoi', poiId: 'fixtureHub' });
@@ -113,7 +115,9 @@ describe('Instance regional levels and derived characteristics', () => {
       population: { headcount: 3, maxHeadcount: 5 },
     });
     expect(groupPower(createRegionActors(reopened.pois).fixtureAggressiveGroup)).toBe(fighterPower);
-    expect(groupSpeed(reopened.pois.fixtureAggressiveGroup)).toBeCloseTo(groupSpeed(poi));
+    expect(groupSpeed(expectMobilePoi(reopened, 'fixtureAggressiveGroup'))).toBeCloseTo(
+      groupSpeed(poi),
+    );
     expect(template.population).toEqual({ headcount: 3 });
   });
 
@@ -234,13 +238,22 @@ describe('Instance regional levels and derived characteristics', () => {
 });
 
 describe('Player test settings', () => {
-  it.each([0, -1, NaN, Infinity])(
+  it.each([0, -1, NaN, Infinity, 1e-200, 1e-100, 1e100, 1e200])(
     'rejects invalid power %s at the public command',
     (playerPower) => {
       expect(state().party.actions.setRegionTestSettings({ playerPower })).toBe(false);
       expect(state().party.regionTestSettings).toEqual({ playerPower: 1 });
     },
   );
+  it.each([1e-80, 0.125, 1e77])('allows a usable forecast at party power %s', (playerPower) => {
+    expect(state().party.actions.setRegionTestSettings({ playerPower })).toBe(true);
+    const party = resolvePlayerRegionProfile(state());
+    const group = { headcount: 3, fighterPower: 16 };
+    for (const chance of [winChance([group], [party]), winChance([party], [group])]) {
+      expect(chance).toBeGreaterThanOrEqual(0);
+      expect(chance).toBeLessThanOrEqual(100);
+    }
+  });
   it.each([-1, 10, 0.5, NaN])(
     'rejects invalid prosperity %s at the public command',
     (playerProsperity) => {

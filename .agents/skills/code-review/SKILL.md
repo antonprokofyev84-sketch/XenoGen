@@ -2,7 +2,7 @@
 name: code-review
 description: Review an implementation, fix or refactor for correctness, state ownership, readability, security and performance. Use for code and architecture reviews, including regression checks. For a new design before coding, use feature-design.
 metadata:
-  version: 1.2.0
+  version: 1.3.0
 ---
 
 # Code Review and Quality
@@ -16,6 +16,12 @@ Multi-dimensional code review with quality gates. Every change gets reviewed bef
 For a review request, report findings without changing the implementation. If fixes are also requested, stay within scope and verify each fix. Identify unrelated working-tree changes first.
 
 Use a standard review for a feature, fix, refactor or pre-merge check. For an architectural review or a critical change, follow state and execution paths across modules, including unchanged consumers. Apply the same standard of evidence in both modes. Keep sound local code and accepted trade-offs.
+
+For an architectural review, start with the [architecture workflow](references/architecture.md).
+Inventory fields before reading implementation details. Follow decisions across systems, test a
+simpler model against the same scenarios and account for unreviewed areas. For a large review,
+use one coordinator and independent scenario reviews when delegation is authorized. Otherwise
+run the same passes sequentially. A diff alone cannot establish subsystem coverage.
 
 ## The Five-Axis Review
 
@@ -159,9 +165,11 @@ Read the relevant contract, actual types and subsequent user decisions. Reuse an
 - What is the expected behavior change?
 ```
 
-### Step 2: Review the Tests First
+### Step 2: Check the contract against the tests
 
-Tests reveal intent and coverage:
+For an architecture review, record the field inventory and the simplest plausible model
+before looking at the tests. Tests reveal what the implementation protects. Check the
+source of a rule before treating it as an accepted limitation.
 
 ```
 - Do tests exist for the change?

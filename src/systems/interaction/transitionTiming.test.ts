@@ -14,7 +14,7 @@ import { configureGameRng, createSeededRng, gameRng, randomInt } from '@/systems
 import { TravelManager } from '@/systems/travel/travelManager';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
 import { resolvePoiEntryBlock } from '@/systems/world/poiEntry';
-import { enterFixtureHub } from '@/systems/world/testRegionEntry';
+import { enterFixtureHub, markFixturePoiForRemoval } from '@/systems/world/testRegionEntry';
 import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
 import { getNextTimeOfDayStart } from '@/utils/timeOfDay';
@@ -402,9 +402,9 @@ describe('Transition duration and mandatory continuation', () => {
     state().world.actions.travelToPoi('fixtureOpenSite');
     read();
     // Изолируем броски сцены и загрязнения от отправки стай и боёв NPC.
-    state().poiSlice.actions.markPoiForRemoval('fixtureDogDen');
+    markFixturePoiForRemoval('fixtureDogDen');
     for (const poi of Object.values(state().poiSlice.pois)) {
-      if (isNonCellNode(poi) && poi.group) state().poiSlice.actions.markPoiForRemoval(poi.id);
+      if (isNonCellNode(poi) && poi.group) markFixturePoiForRemoval(poi.id);
     }
     const before = state();
     const morning = getNextTimeOfDayStart(before.world.currentTime, 'morning');

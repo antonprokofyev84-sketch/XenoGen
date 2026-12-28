@@ -22,7 +22,7 @@ import { createRegionSimulation } from '@/systems/region/snapshot';
 import { stepRegion } from '@/systems/region/stepRegion';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
-import { startRegionGame } from '@/systems/world/testRegionEntry';
+import { markFixturePoiForRemoval, startRegionGame } from '@/systems/world/testRegionEntry';
 import type { GroupReaction } from '@/types/groupReaction.types';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
@@ -90,7 +90,7 @@ beforeEach(() => {
   startRegionGame();
   state().inventory.actions.modifyMoney('protagonist', 100);
   for (const other of ['fixtureCaravan', 'fixturePatrol', 'fixtureCowardlyGroup'])
-    state().poiSlice.actions.markPoiForRemoval(other);
+    markFixturePoiForRemoval(other);
   update((draft) => {
     const group = draft.poiSlice.pois[id] as NonCellPoiNode;
     group.regionPosition = { x: 600, y: 800 };
@@ -118,6 +118,10 @@ describe('Player interception and shared entry', () => {
       const boundary = new Date('2069-05-10T12:00:00').getTime();
       update((draft) => {
         draft.world.currentTime = boundary - 6000;
+        if (kind === 'camp') {
+          // В стартовом регионе осталось шесть секунд до конца часового отдыха.
+          draft.world.regions['0-0']!.camp = { type: 'rest', until: boundary };
+        }
         const hunter = draft.poiSlice.pois[id] as NonCellPoiNode;
         // Изолируем завершение пути или отдыха от автопаузы разведки в полдень.
         hunter.details.discoveryDifficulty = 100;
@@ -140,10 +144,7 @@ describe('Player interception and shared entry', () => {
       remember('aggressive');
       const instance = controller();
       if (kind === 'city') instance.moveToPoi('fixtureHub');
-      else {
-        instance.makeCamp();
-        instance.rest(0.1);
-      }
+      else instance.togglePause();
       instance.advance(0.1);
       expect(poi().details.discoveryState).toBe('hidden');
       expect(state().world.currentTime).toBe(boundary);
@@ -431,7 +432,7 @@ describe('Player interception and shared entry', () => {
     expect(sim.pois[id].discoveryState).toBe('hidden');
     expect(result.pauseReason).toBeNull();
     expect(sim.activeBattles).toMatchObject([{ sides: [[{ poiId: id }], [{ poiId: 'strong' }]] }]);
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
   });
 });
 

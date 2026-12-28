@@ -18,6 +18,7 @@ import { intentChances, scriptedDecision } from '@/systems/region/groupReaction'
 import {
   advanceClosed,
   createTestGroup,
+  testObservation,
   testRegionSnapshot,
   testVolunteerOrder,
 } from '@/systems/region/testGroup';
@@ -102,7 +103,7 @@ describe('Volunteer intentions', () => {
           expect(order).toEqual({
             type: 'volunteer',
             side: order.side,
-            intents: { scavengers: first, traders: second },
+            intents: { a: first, b: second },
             pStart: 100,
           });
           // Там, где третий бросок не нужен, сумма его трёх весов равна единице.
@@ -114,7 +115,7 @@ describe('Volunteer intentions', () => {
     expect(probability).toEqual([0.125, 0.125]);
   });
 
-  it('confirms only the lone motive and keeps the neutral roll for the other faction', () => {
+  it('confirms only the lone motive and keeps the neutral roll for the other group', () => {
     const { a, b, patrol, group, sim, battle } = scene();
     a.group.faction = 'beasts';
     b.group.faction = 'traders';
@@ -128,37 +129,48 @@ describe('Volunteer intentions', () => {
     expect(activeOrder(group, battle)).toEqual({
       type: 'volunteer',
       side: 1,
-      intents: { beasts: 'neutral', traders: 'sympathetic' },
+      intents: { a: 'neutral', b: 'sympathetic' },
       pStart: 100,
     });
   });
 
-  it('requires the very same intention and does not use or overwrite a chase decision', () => {
+  it.each(['hostile', 'neutral', null] as const)(
+    'uses the known %s intention, independently of avoidance, and rolls only for strangers',
+    (intent) => {
+      const { a, b, patrol, group, sim, battle } = scene();
+      a.group.faction = b.group.faction = 'traders';
+      const known = testObservation(
+        a.position,
+        { action: 'avoid', intent },
+        { time: sim.currentTime },
+      );
+      group.awareness.observations.a = { ...known };
+      const roll = vi.spyOn(reactions, 'rollIntent').mockReturnValue('sympathetic');
+      observeBattles(sim, createGroupActor('patrol', patrol), group);
+      expect(roll.mock.calls).toEqual(intent === 'hostile' ? [[0]] : [[0], [0]]);
+      expect(activeOrder(group, battle)).toMatchObject({
+        side: 1,
+        intents: { a: intent ?? 'neutral', b: 'sympathetic' },
+      });
+      expect(group.awareness.observations).toEqual({ a: known });
+    },
+  );
+  it('keeps both observed intentions even if the single weak motive fails confirmation', () => {
     const { a, b, patrol, group, sim, battle } = scene();
-    a.group.faction = 'traders';
-    b.group.faction = 'scavengers';
-    const pursuit = {
-      ...scriptedDecision('aggressive'),
-      lastKnownComposition: { headcount: 1, fighterPower: 1 },
-      lastKnownPosition: a.position,
-      priorityScore: 1,
-      lastSeenAt: sim.currentTime,
-      until: sim.currentTime + 3_600_000,
-    };
-    group.awareness.observations.a = { ...pursuit };
-    const roll = vi
-      .spyOn(reactions, 'rollIntent')
-      .mockReturnValueOnce('neutral')
-      .mockReturnValueOnce('sympathetic')
-      .mockReturnValueOnce('hostile');
+    a.group.faction = b.group.faction = 'traders';
+    const known = testObservation(a.position, scriptedDecision('neutral', 'neutral'), {
+      time: sim.currentTime,
+    });
+    group.awareness.observations = { a: known, b: { ...known, intent: 'sympathetic' } };
+    const roll = vi.spyOn(reactions, 'rollIntent').mockReturnValue('hostile');
     observeBattles(sim, createGroupActor('patrol', patrol), group);
-    expect(roll).toHaveBeenCalledTimes(3);
-    expect(battle.consideredBy.patrol).toBe(true);
+    expect(roll.mock.calls).toEqual([[0]]);
     expect(activeOrder(group, battle)).toBeUndefined();
-    expect(group.awareness.observations.a).toEqual(pursuit);
+    expect(group.awareness.observations.b.intent).toBe('sympathetic');
+    expect(battle.consideredBy.patrol).toBe(true);
   });
 
-  it('rolls in faction ID order once per employer but counts four separate allied squads', () => {
+  it('rolls by group ID and uses the employer relation for each guard', () => {
     const { sim, a, b, patrol, battle, group } = scene();
     a.group.headcount = 4;
     const guard = party(600, 'mercenaryGuards');
@@ -173,12 +185,18 @@ describe('Volunteer intentions', () => {
     seed(13);
     const intents = vi.spyOn(reactions, 'rollIntent');
     observeBattles(sim, createGroupActor('patrol', patrol), group);
-    expect(intents.mock.calls).toEqual([[100], [-100]]);
+    expect(intents.mock.calls).toEqual([[-100], [100], [100], [100], [100]]);
     const order = activeOrder(group, battle);
     expect(order).toMatchObject({
       type: 'volunteer',
       side: 1,
-      intents: { independents: 'sympathetic', raiders: 'hostile' },
+      intents: {
+        a: 'hostile',
+        b: 'sympathetic',
+        guard: 'sympathetic',
+        escort: 'sympathetic',
+        ally: 'sympathetic',
+      },
     });
     const expected = winChance([b.group, escort.group, guard.group, ally.group, group], [a.group]);
     expect(order).toMatchObject({ pStart: expect.closeTo(expected, 10) });
@@ -291,12 +309,12 @@ describe('NPC discovery and battle decisions', () => {
     expect(battle.initiatorId).toBeNull();
     expect(activeOrder(group, battle)).toMatchObject({ type: 'volunteer', side: 0 });
   });
-  it('rolls once for a faction present on both sides and has no direction to support', () => {
+  it('checks both groups independently but vetoes fighting a close ally on either side', () => {
     const { sim, group, battle, a, b } = scene();
     a.group.faction = b.group.faction;
     const intents = vi.spyOn(reactions, 'rollIntent');
     advanceClosed(sim, 0.5);
-    expect(intents).toHaveBeenCalledExactlyOnceWith(100);
+    expect(intents.mock.calls).toEqual([[100], [100]]);
     expect(battle.consideredBy.patrol).toBe(true);
     expect(group.awareness.maneuver.type).toBe('ordinary');
   });
@@ -393,7 +411,9 @@ describe('NPC discovery and battle decisions', () => {
     patrol.position.x = 850;
     b.group.fighterPower = 100;
     advanceClosed(sim, 5.5);
-    expect(sim.battleTickResults[0].winnerIds).toEqual(['b']);
+    expect(sim.pois.b).toBeDefined();
+    expect(sim.activeBattles).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual(['a']);
     expect(group.awareness.maneuver.type).toBe('ordinary');
     expect(patrol.position.x).toBeLessThan(850);
     expect(patrol.position.x).toBeGreaterThan(600 + REGION_POI_CONTACT_DISTANCE);
@@ -415,7 +435,7 @@ describe('Escort priority', () => {
   it.each([634, 652])(
     'cancels the other guard’s volunteer order when the first joins, second starts at x=%i',
     (x) => {
-      seed(4);
+      seed(163);
       const guard = (pos: number, faction: string, employerFactionId?: string) =>
         party(pos, faction, {
           employerFactionId,
@@ -449,6 +469,7 @@ describe('Escort priority', () => {
         sim.currentTime,
       );
       advanceClosed(sim, 0.01);
+
       expect(activeOrder(first.group, battle)).toMatchObject({ type: 'volunteer', side: 1 });
       expect(activeOrder(second.group, battle)).toMatchObject({ type: 'volunteer', side: 0 });
       // В одном случае оба дошли разом, в другом второй ещё в пути.

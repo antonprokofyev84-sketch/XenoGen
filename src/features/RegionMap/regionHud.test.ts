@@ -3,13 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { GameIcon } from '@/components/GameHud/GameIcon';
 import { VALLEY_EAST_GATE, VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
 import { GroupArt, MotionArrows, PlaceArt } from '@/features/RegionMap/MarkerArt';
 import { ArrivalPanel, CampPanel } from '@/features/RegionMap/RegionActionPanels';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { RegionMap } from '@/features/RegionMap/RegionMap';
 import * as projection from '@/features/RegionMap/mapTransform';
-import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
+import { applyPlayerTestSettings, synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import { StrategicMap } from '@/features/StrategicMap/StrategicMap';
 import { useGameState } from '@/state/useGameState';
 import type { StoreState } from '@/state/useGameState';
@@ -20,7 +21,11 @@ import { regionPoiPresentation } from '@/systems/region/groupPresentation';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import * as snapshots from '@/systems/region/snapshot';
 import { configureGameRng } from '@/systems/rolls/rng';
-import { setFixtureRegionTime, startRegionGame } from '@/systems/world/testRegionEntry';
+import {
+  markFixturePoiForRemoval,
+  setFixtureRegionTime,
+  startRegionGame,
+} from '@/systems/world/testRegionEntry';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import { POI_CATEGORIES } from '@/types/poiContent.types';
 import type { PoiDiscoveryState } from '@/types/region.types';
@@ -39,6 +44,35 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   configureGameRng({ mode: 'random' });
+});
+
+it('shows the cell prosperity as the automatic choice while the override is active', () => {
+  const map = () => renderToStaticMarkup(createElement(RegionMap));
+  const automatic = 'placeholder="Automatic: 3"';
+  expect(map()).toContain(automatic);
+  expect(applyPlayerTestSettings({ playerProsperity: 9 }).prosperity).toBe(9);
+  expect(map()).toContain(automatic);
+  expect(applyPlayerTestSettings({ playerProsperity: null }).prosperity).toBe(3);
+});
+
+it.each([-0.02, 0, 0.02, 0.05])('uses actual %s SP for the portrait warning', (stamina) => {
+  useGameState.getState().characters.actions.resetHpToMax('protagonist');
+  for (const hurt of [false, true]) {
+    useGameState.setState((draft) => {
+      const member = draft.characters.byId.protagonist;
+      member.stamina = stamina;
+      if (hurt) member.hp = 1;
+    });
+    const html = renderToStaticMarkup(createElement(RegionMap));
+    const tired = stamina <= 0;
+    expect(html).toContain(`data-tired="${tired}"`);
+    if (tired || hurt) {
+      const icon = renderToStaticMarkup(
+        createElement(GameIcon, { name: tired ? 'stamina' : 'health' }),
+      );
+      expect(html).toContain(`<span class="regionWarning">${icon}</span>`);
+    } else expect(html).not.toContain('class="regionWarning"');
+  }
 });
 
 it('shows camp choices only until the player starts resting', () => {
@@ -194,13 +228,13 @@ it('projects every identified participant without revealing hidden groups or off
     expect(html).not.toContain('fixturePatrol');
   }
 
-  state.poiSlice.actions.markPoiForRemoval('fixturePatrol');
+  markFixturePoiForRemoval('fixturePatrol');
   // Снимок пропускает помеченную группу сразу. Мир удаляет её при смене дня.
   const pending = snapshots.createRegionSimulation(useGameState.getState());
   expect(pending.activeBattles).toMatchObject([
     {
       sides: [first, [second[0]]],
-      departed: [{ poiId: 'fixturePatrol', lost: 0 }],
+      departed: [{ lost: 0 }],
       startedAt: sim.activeBattles[0].startedAt,
     },
   ]);

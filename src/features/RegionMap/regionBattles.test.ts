@@ -44,19 +44,23 @@ import { groupSpeed } from '@/systems/region/groupMovement';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { planGroupStep } from '@/systems/region/groupStep';
 import { createRegionSimulation } from '@/systems/region/snapshot';
-import { testVolunteerOrder } from '@/systems/region/testGroup';
+import { expectMobilePoi, testVolunteerOrder } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
-import { enterFixtureHub, setFixtureRegionTime } from '@/systems/world/testRegionEntry';
+import {
+  enterFixtureHub,
+  markFixturePoiForRemoval,
+  setFixtureRegionTime,
+} from '@/systems/world/testRegionEntry';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
 
 function battleState(instance: RegionController) {
-  const { currentTime, activeBattles, battleTickResults, pois } = instance.getSimulation();
+  const { currentTime, activeBattles, defeatedPoiIds, pois } = instance.getSimulation();
   return structuredClone({
     currentTime,
     activeBattles,
-    battleTickResults,
+    defeatedPoiIds,
     counts: [pois[hunter]?.group?.headcount, pois[victim]?.group?.headcount],
   });
 }
@@ -87,7 +91,7 @@ describe('NPC battle world transactions', () => {
         targetId: victim,
       });
       expect(reopened.activeBattles[0].consideredBy[id]).toBe(true);
-      state().poiSlice.actions.markPoiForRemoval(removed);
+      markFixturePoiForRemoval(removed);
       const pending = createRegionSimulation(state());
       expect(pending.activeBattles).toHaveLength(0);
       const next = createSeededRng(5);
@@ -114,7 +118,7 @@ describe('NPC battle world transactions', () => {
 
   it('resumes an assist after a sync and cancels it on pending and physical removal', () => {
     // В этой сцене первый динамический ID может получить только место боя.
-    state().poiSlice.actions.markPoiForRemoval('fixtureDogDen');
+    markFixturePoiForRemoval('fixtureDogDen');
     setFixtureRegionTime(new Date('2069-05-10T23:56:00').getTime());
     const escort = 'fixturePatrol';
     update((draft) => {
@@ -128,9 +132,8 @@ describe('NPC battle world transactions', () => {
       sim.currentTime,
     );
     const battle = sim.activeBattles[0];
-    const patrol = sim.pois[escort];
-    // fixturePatrol — мобильная группа независимых с окном помощи.
-    const group = patrol.group!;
+    const patrol = expectMobilePoi(sim, escort);
+    const group = patrol.group;
     const pStart = interventionChance(
       group.windows,
       { side: 1, reason: 'both' },
@@ -138,7 +141,11 @@ describe('NPC battle world transactions', () => {
       group,
     );
     expect(pStart).toBeGreaterThan(0);
-    const order = { ...testVolunteerOrder(1), pStart };
+    const order = {
+      ...testVolunteerOrder(1),
+      pStart,
+      intents: { [hunter]: 'hostile', [victim]: 'sympathetic' } as const,
+    };
     orderBattleAssist(sim, escort, battle, order);
     patrol.position = {
       x: battle.position.x + REGION_POI_CONTACT_DISTANCE + groupSpeed(patrol) * 3,
@@ -171,7 +178,7 @@ describe('NPC battle world transactions', () => {
     expect(joined.pois[escort].group?.stamina).toBeCloseTo(patrol.group!.stamina - 2);
 
     // В мире осталась фиксация первой минуты, когда охрана ещё в пути.
-    state().poiSlice.actions.markPoiForRemoval(victim);
+    markFixturePoiForRemoval(victim);
     const pending = createRegionSimulation(state());
     expect(pending.activeBattles).toEqual([]);
     expect(pending.pois[escort].group?.awareness.maneuver).toEqual({ type: 'ordinary' });
@@ -196,11 +203,11 @@ describe('NPC battle world transactions', () => {
       type: 'volunteer',
       side: 1,
       pStart: 5,
-      intents: { raiders: 'neutral', independents: 'sympathetic', traders: 'neutral' },
+      intents: { [hunter]: 'neutral', [victim]: 'sympathetic', fixtureCaravan: 'neutral' },
     });
     state().world.actions.synchronizeRegion(sim);
     configureGameRng({ mode: 'seeded', seed: 22 });
-    state().poiSlice.actions.markPoiForRemoval(victim);
+    markFixturePoiForRemoval(victim);
     const pending = createRegionSimulation(state());
     expect(pending.activeBattles[0].sides[1].map((p) => p.poiId)).toEqual(['fixtureCaravan']);
     expect(pending.activeBattles[0].consideredBy[id]).toBe(true);
@@ -232,9 +239,11 @@ describe('NPC battle world transactions', () => {
     // У патруля из двух бойцов одна потеря к моменту выхода из боя.
     patrol.group!.headcount = 1;
     state().world.actions.synchronizeRegion(sim);
-    state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
+    markFixturePoiForRemoval('fixturePatrol');
 
-    const losses = [{ poiId: 'fixturePatrol', lost: 1, regionLevels: patrol.regionLevelOverrides }];
+    // Созданный тестом мобильный патруль имеет полный набор исходных уровней.
+    const { techLevel, prosperity, threat } = patrol.regionLevelOverrides!;
+    const losses = [{ lost: 1, techLevel, prosperity, threat }];
     expect(createRegionSimulation(state()).activeBattles[0].departed).toEqual(losses);
     state().world.actions.changeTime(1);
     expect(state().world.regions['0-0']?.activeBattles[0].departed).toEqual(losses);
@@ -242,8 +251,7 @@ describe('NPC battle world transactions', () => {
   it('removes the caravan once, then finishes the escort battle during a visit to town', () => {
     const caravan = 'fixtureCaravan';
     const escort = 'fixturePatrol';
-    for (const id of [victim, 'fixtureCowardlyGroup'])
-      state().poiSlice.actions.markPoiForRemoval(id);
+    for (const id of [victim, 'fixtureCowardlyGroup']) markFixturePoiForRemoval(id);
     update((draft) => {
       for (const [id, headcount] of Object.entries({ [hunter]: 5, [caravan]: 1, [escort]: 2 })) {
         const poi = draft.poiSlice.pois[id] as BattlePoi;
@@ -266,9 +274,9 @@ describe('NPC battle world transactions', () => {
     const instance = new RegionController(sim, synchronizeRegion);
     instance.togglePause();
     instance.advance(5 / GAME_MINUTES_PER_REAL_SECOND);
-    expect(sim.battleTickResults).toMatchObject([
-      { winnerIds: null, loserIds: [caravan], time: start + 5 * 60000 },
-    ]);
+    expect(sim.defeatedPoiIds).toEqual([caravan]);
+    expect(sim.currentTime).toBe(start + 5 * 60000);
+    expect(sim.activeBattles).toHaveLength(1);
     expect(sim.pois[caravan]).toBeUndefined();
     expect(sim.pois[escort].group?.headcount).toBe(1);
     expect(state().poiSlice.pois[caravan]).toBeDefined();
@@ -276,12 +284,12 @@ describe('NPC battle world transactions', () => {
     expect(state().poiSlice.pois[caravan]).toBeUndefined();
     expect(state().poiSlice.pois['0-0'].childPoiIds).not.toContain(caravan);
     const reopened = createRegionSimulation(state());
-    expect(reopened.battleTickResults).toEqual([]);
+    expect(reopened.defeatedPoiIds).toEqual([]);
     expect(reopened.activeBattles).toMatchObject([
       {
         sides: [[{ poiId: hunter }], [{ poiId: escort, initialHeadcount: 2 }]],
         queues: [expect.any(Array), [{ poiId: escort, damageTaken: 0 }]],
-        departed: [{ poiId: caravan, lost: 1, regionLevels: { prosperity: 9 } }],
+        departed: [{ lost: 1, prosperity: 9 }],
         startedAt: start,
       },
     ]);
@@ -297,7 +305,7 @@ describe('NPC battle world transactions', () => {
     // Один караванщик с богатством 9, два охранника и один нападавший с богатством 0.
     expect(battlefield().regionLevelOverrides?.prosperity).toBe(2);
     expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(2);
-    expect(createRegionSimulation(state()).battleTickResults).toEqual([]);
+    expect(createRegionSimulation(state()).defeatedPoiIds).toEqual([]);
   });
 
   it('shows smoke before scouting and keeps a single known side when reaching the fight and reopening the map', () => {
@@ -386,9 +394,12 @@ describe('NPC battle world transactions', () => {
     expect(expected[0].activeBattles[0]).toMatchObject({ startedAt: start, queues: null });
     expect(expected[1].activeBattles[0].queues?.[0][0].damageTaken).toBe(1);
     expect(expected[3].counts).toEqual([5, 6]);
-    expect(expected.at(-1)?.battleTickResults).toMatchObject([
-      { winnerIds: [hunter], loserIds: [victim], time: start + 23 * 60000 },
-    ]);
+    expect(expected.at(-2)?.defeatedPoiIds).toEqual([]);
+    expect(expected.at(-1)).toMatchObject({
+      currentTime: start + 23 * 60000,
+      defeatedPoiIds: [victim],
+      activeBattles: [],
+    });
 
     configureGameRng({ mode: 'seeded', seed: 8292 });
     let instance = controller();
@@ -410,7 +421,7 @@ describe('NPC battle world transactions', () => {
       if (screen === 'characterDetails') state().ui.closeCharacterDetails();
       else state().ui.closeStrategicMap();
       instance = controller();
-      expect(battleState(instance)).toEqual({ ...expected[i], battleTickResults: [] });
+      expect(battleState(instance)).toEqual({ ...expected[i], defeatedPoiIds: [] });
     }
     expect(state().poiSlice.pois[victim]).toBeUndefined();
     expect(gameRng()).toBe(next);
@@ -494,14 +505,16 @@ describe('NPC battle world transactions', () => {
       state().world.actions.travelToPoi('0-0');
       expect(state().ui.currentScreen).toBe('regionMap');
       expect(state().world.regions['0-0']?.lastSimulatedTime).toBe(end);
-      expect(battleState(controller())).toEqual({ ...expected, battleTickResults: [] });
+      expect(battleState(controller())).toEqual({ ...expected, defeatedPoiIds: [] });
       if (entryMinute === 2) {
         expect(expected.activeBattles[0].startedAt).toBe(start);
         expect(expected.counts).toEqual([5, 6]);
       } else {
-        expect(expected.battleTickResults).toMatchObject([
-          { winnerIds: [hunter], loserIds: [victim], time: end },
-        ]);
+        expect(expected).toMatchObject({
+          currentTime: end,
+          defeatedPoiIds: [victim],
+          activeBattles: [],
+        });
         expect(expected.counts).toEqual([5, undefined]);
         expect(state().poiSlice.pois[victim]).toBeUndefined();
       }
@@ -547,15 +560,11 @@ describe('NPC battle world transactions', () => {
     expect(active.position).toEqual({ x: 700 - REGION_POI_CONTACT_DISTANCE / 2, y: 800 });
     expect(instance.getSimulation().pois[victim].discoveryState).toBe('hidden');
     instance.advance(30 / GAME_MINUTES_PER_REAL_SECOND);
-    const [battle] = instance.getSimulation().battleTickResults;
-    expect(battle).toMatchObject({
-      winnerIds: [hunter],
-      loserIds: [victim],
-      position: active.position,
-    });
+    expect(instance.getSimulation().defeatedPoiIds).toEqual([victim]);
+    expect(instance.getSimulation().activeBattles).toEqual([]);
     const winner = instance.getSimulation().pois[hunter];
     expect(winner.group?.awareness.maneuver.type).toBe('ordinary');
-    expect(winner.position).not.toEqual(battle.position);
+    expect(winner.position).not.toEqual(active.position);
     expect(instance.getSimulation().pois[victim]).toBeUndefined();
     expect(instance.hud.getState().paused).toBe(false);
     instance.navigate('strategicMap');
@@ -576,7 +585,7 @@ describe('NPC battle world transactions', () => {
     expect(state().ui.currentScreen).toBe('strategicMap');
     state().ui.closeStrategicMap();
     const reopened = controller().getSimulation();
-    expect(reopened.battleTickResults).toHaveLength(0);
+    expect(reopened.defeatedPoiIds).toHaveLength(0);
     expect(reopened.pois[victim]).toBeUndefined();
   });
   it('commits both losses and a single battlefield when nobody survives the volley', () => {
@@ -591,9 +600,7 @@ describe('NPC battle world transactions', () => {
     instance.advance(5 / GAME_MINUTES_PER_REAL_SECOND);
     const sim = instance.getSimulation();
     expect(sim.activeBattles).toEqual([]);
-    expect(sim.battleTickResults).toMatchObject([
-      { winnerIds: [], loserIds: [hunter, victim], time: sim.currentTime },
-    ]);
+    expect(sim.defeatedPoiIds).toEqual([hunter, victim]);
     state().world.actions.synchronizeRegion(sim);
     for (const id of [hunter, victim]) expect(state().poiSlice.pois[id]).toBeUndefined();
     // Повторная передача того же снимка в ту же отметку не создаёт ещё одно место битвы.
@@ -606,7 +613,7 @@ describe('NPC battle world transactions', () => {
       expect(state().poiSlice.pois['0-0'].childPoiIds).not.toContain(id);
     }
     expect(reopened.activeBattles).toEqual([]);
-    expect(reopened.battleTickResults).toEqual([]);
+    expect(reopened.defeatedPoiIds).toEqual([]);
     expect(reopened.pois[battlefieldId].templateId).toBe('battlefield');
     expect(reopened.nextDynamicPoiSequence).toBe(2);
     const expected = createSeededRng(27);
@@ -618,12 +625,7 @@ describe('NPC battle world transactions', () => {
     const winnerIds = [hunter, 'fixtureCaravan'];
     const loserIds = [victim, 'fixturePatrol'];
     for (const id of loserIds) delete sim.pois[id];
-    sim.battleTickResults.push({
-      winnerIds,
-      loserIds,
-      time: sim.currentTime,
-      position: { x: 600, y: 800 },
-    });
+    sim.defeatedPoiIds.push(...loserIds);
     const observed: StoreState[] = [];
     const unsubscribe = useGameState.subscribe((value) => observed.push(value));
     state().world.actions.synchronizeRegion(sim);
@@ -632,7 +634,7 @@ describe('NPC battle world transactions', () => {
     expect(observed).toHaveLength(1);
     for (const id of loserIds) expect(state().poiSlice.pois[id]).toBeUndefined();
     for (const id of winnerIds) expect(state().poiSlice.pois[id]).toBeDefined();
-    expect(createRegionSimulation(state()).battleTickResults).toEqual([]);
+    expect(createRegionSimulation(state()).defeatedPoiIds).toEqual([]);
   });
   it('pauses and clears a player route when its target joins a battle', () => {
     update((draft) => {
@@ -660,7 +662,7 @@ describe('NPC battle world transactions', () => {
     expect(reopened.activeBattles[0].initiatorId).toBe(hunter);
     expect(reopened.activeBattles[0].sides).not.toBe(active[0].sides);
     expect(reopened.activeBattles[0].sides[0][0]).not.toBe(active[0].sides[0][0]);
-    expect(reopened.battleTickResults).toEqual([]);
+    expect(reopened.defeatedPoiIds).toEqual([]);
   });
   it('shows the existing marker instead of both revealed parties until the battle ends', () => {
     update((draft) => {
@@ -679,7 +681,7 @@ describe('NPC battle world transactions', () => {
     expect(instance.hud.getState().battles).toHaveLength(1);
     instance.advance(10);
     expect(instance.hud.getState().battles).toEqual([]);
-    expect(instance.getSimulation().battleTickResults).toHaveLength(1);
+    expect(instance.getSimulation().defeatedPoiIds).toHaveLength(1);
     expect(state().poiSlice.pois[victim]).toBeDefined();
   });
   it.each([60, 3 * 24 * 60])(
@@ -779,7 +781,7 @@ describe('NPC battle world transactions', () => {
     expect(battleState(controller())).toEqual({
       currentTime: start + 12 * 60000,
       activeBattles: [],
-      battleTickResults: [],
+      defeatedPoiIds: [],
       counts: [6, undefined],
     });
   });
@@ -800,7 +802,7 @@ describe('NPC battle world transactions', () => {
     expect(state().poiSlice.pois[victim]).toBeUndefined();
     const sim = instance.getSimulation();
     expect(sim.activeBattles).toEqual([]);
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
     expect(sim.pois[hunter].group?.headcount).toBe(3);
     const position = sim.pois[hunter].position;
     instance.advance(1 / GAME_MINUTES_PER_REAL_SECOND);

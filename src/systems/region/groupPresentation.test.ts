@@ -53,6 +53,9 @@ describe('Group medallion information', () => {
     awareness.maneuver = { type: 'flee', task: 'evade' };
     expect(marker(poi).hint).toBe('Frightened · Fleeing');
     delete awareness.observations.$player.threat;
+    awareness.maneuver = { type: 'ordinary' };
+    expect(marker(poi).hint).toBe('Avoiding you · Patrolling');
+    awareness.observations.$player.ignoreUntil = 5 * 60_000;
     awareness.maneuver = { type: 'waitForBattle', targetId: 'hunter' };
     expect(marker(poi)).toMatchObject({
       hint: 'Alerted · Waiting for the battle to end',

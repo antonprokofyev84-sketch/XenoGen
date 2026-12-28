@@ -6,7 +6,7 @@ import { interactionSelectors, useGameState } from '@/state/useGameState';
 import { resolveCharacterSilhouette } from '@/systems/characters/characterImageFallback';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { validateInitialData } from '@/systems/validation/validateInitialData';
-import { enterFixtureHub } from '@/systems/world/testRegionEntry';
+import { enterFixtureHub, markFixturePoiForRemoval } from '@/systems/world/testRegionEntry';
 import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 
@@ -414,7 +414,7 @@ describe('Immediate Action costs and deferred transitions', () => {
     read();
     state().world.actions.travelToPoi('fixtureTempSite');
     read();
-    state().poiSlice.actions.markPoiForRemoval('fixtureTempSite');
+    markFixturePoiForRemoval('fixtureTempSite');
     advanceToNextDay();
     expect(state().party.currentPartyPosition).toBe('fixtureTempSite');
     expect(state().poiSlice.pois.fixtureTempSite).toBeDefined();

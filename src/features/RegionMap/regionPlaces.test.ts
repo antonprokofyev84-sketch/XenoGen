@@ -8,7 +8,12 @@ import { createRegionPlace } from '@/systems/region/createRegionPlace';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { resolveLocationPresentation } from '@/systems/world/locationPresentation';
-import { enterFixtureHub, setFixtureRegionTime } from '@/systems/world/testRegionEntry';
+import {
+  changeFixtureRegionParameter,
+  enterFixtureHub,
+  setFixtureRegionTime,
+  startRegionGame,
+} from '@/systems/world/testRegionEntry';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 import { getNextTimeOfDayStart } from '@/utils/timeOfDay';
 
@@ -29,10 +34,7 @@ const leave = (actionId: string) => {
 };
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
 });
 
 afterEach(() => configureGameRng({ mode: 'random' }));
@@ -111,8 +113,8 @@ it('discovers and enters one of two new places before the first slot sync', ({
     ...original,
     techLevel: 4,
   });
-  state().poiSlice.actions.modifyCellRegionParameter('0-0', 'contamination', 100);
-  state().poiSlice.actions.modifyCellRegionParameter('0-0', 'techLevel', 100);
+  changeFixtureRegionParameter('0-0', 'contamination', 100);
+  changeFixtureRegionParameter('0-0', 'techLevel', 100);
   expect(hud()).toMatchObject({ techLevel: 8, prosperity: 0 });
   expect(hud()?.contamination).not.toBe(original?.contamination);
   expect(buildActionContext(state()).regionLevels).toEqual(hud());

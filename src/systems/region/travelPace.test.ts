@@ -173,14 +173,14 @@ describe('NPC stamina and pace boundaries', () => {
     while (remaining > 1e-9) remaining -= stepRegion(sim, Math.min(0.1, remaining)).minutes;
     const next = gameRng();
     expect(sim.activeBattles).toHaveLength(1);
-    expect(sim.activeBattles[0].nextTickAt).toBe(7.25 * 60000);
+    expect(sim.activeBattles[0].startedAt).toBe(2.25 * 60000);
     configureGameRng({ mode: 'seeded', seed: 19 });
     const active: RegionSimulation['activeBattles'] = [];
     const absent = testRegionSnapshot(closed, size, 180000, active);
     catchUpGroups(absent, 3);
-    const battles = absent.groupBattles;
+    const battles = absent.defeatedPoiIds;
     expect(active).toEqual(sim.activeBattles);
-    expect(battles).toEqual(sim.groupBattles);
+    expect(battles).toEqual(sim.defeatedPoiIds);
     expect(closed.a.group?.stamina).toBeCloseTo(sim.pois.a.group?.stamina ?? 0);
     expect(gameRng()).toBe(next);
   });

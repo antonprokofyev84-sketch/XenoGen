@@ -16,7 +16,7 @@ import { stepRegion } from '@/systems/region/stepRegion';
 import { testObservation } from '@/systems/region/testGroup';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { assertValidInitialData } from '@/systems/validation/validateInitialData';
-import { setFixtureRegionTime } from '@/systems/world/testRegionEntry';
+import { markFixturePoiForRemoval, setFixtureRegionTime } from '@/systems/world/testRegionEntry';
 import type { RegionSimulation } from '@/types/region.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
@@ -102,7 +102,7 @@ describe('Dog den in the trade route valley', () => {
     expect(interaction()?.activeFrameId).toBe('wildDogs:observe');
     act('wildDogs:ambush');
     expect(interaction()?.groupDefenderIds).toEqual([pack]);
-    expect(interaction()?.garrison).toBeUndefined();
+    expect(interaction()?.garrisonHeadcount).toBeUndefined();
   });
 
   it('keeps the nightly gain without creating a pack when the dispatch roll fails', () => {
@@ -131,6 +131,23 @@ describe('Dog den in the trade route valley', () => {
     expect(interaction()?.groupDefenderIds).toEqual([pack]);
   });
 
+  it('shows a garrison of zero separately from an encounter without a garrison', () => {
+    const sim = createRegionSimulation(state());
+    visit(sim, den);
+    useGameState.setState(
+      produce(state(), (draft) => {
+        const place = draft.poiSlice.pois[den] as NonCellPoiNode;
+        if (!place.population) throw new Error('Expected den population');
+        place.population.headcount = 0;
+      }),
+    );
+    act('fixtureDogDen:fight');
+    expect(interaction()).toMatchObject({
+      garrisonHeadcount: 0,
+      currentEntry: { blocks: ['Test battle · Identified defenders', 'Garrison · 0 fighters'] },
+    });
+  });
+
   it('keeps a hidden guard at 80 separate from the garrison and checks distance again at 81', () => {
     const sim = crossMidnight();
     const { x, y } = sim.pois[den].position;
@@ -140,7 +157,7 @@ describe('Dog den in the trade route valley', () => {
     act('fixtureDogDen:fight');
     expect(interaction()).toMatchObject({
       activeFrameId: 'fixtureDogDen:battle',
-      garrison: { poiId: den, headcount: 7 },
+      garrisonHeadcount: 7,
       groupDefenderIds: [pack],
       currentEntry: { blocks: ['Test battle · Identified defenders', 'Garrison · 7 fighters'] },
     });
@@ -195,7 +212,7 @@ describe('Dog den in the trade route valley', () => {
     expect(interaction()?.groupDefenderIds).toEqual([]);
     read();
     act('fixture:groupEndTestBattle');
-    state().poiSlice.actions.markPoiForRemoval(den);
+    markFixturePoiForRemoval(den);
     expect((state().poiSlice.pois[pack] as NonCellPoiNode).group?.shelterId).toBeUndefined();
     visit(createRegionSimulation(state()), bridge);
     useGameState.setState(
@@ -203,7 +220,7 @@ describe('Dog den in the trade route valley', () => {
         startGroupBattle(draft, draft.poiSlice.pois[bridge] as NonCellPoiNode);
       }),
     );
-    expect(interaction()?.garrison).toBeUndefined();
+    expect(interaction()?.garrisonHeadcount).toBeUndefined();
     expect(interaction()?.groupDefenderIds).toEqual([pack]);
   });
 
@@ -222,7 +239,7 @@ describe('Dog den in the trade route valley', () => {
 
   it('releases the surviving patrol when its den disappears', () => {
     crossMidnight();
-    state().poiSlice.actions.markPoiForRemoval(den);
+    markFixturePoiForRemoval(den);
     const sim = createRegionSimulation(state());
     expect(sim.pois[den]).toBeUndefined();
     expect(sim.pois[pack].group?.longTermGoal.type).toBe('wander');

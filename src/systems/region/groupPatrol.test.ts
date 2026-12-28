@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ESCORT_TEMPLATES } from '@/data/initial/fixtures/escort.fixture';
-import { MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE } from '@/data/region.rules';
+import {
+  MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE,
+  MIN_GROUP_WALK_SPEED,
+  NPC_PACE_SPEED,
+  REGION_STEP_GAME_MINUTES,
+} from '@/data/region.rules';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { setGroupManeuver } from '@/systems/region/groupManeuver';
 import {
@@ -9,7 +14,11 @@ import {
   moveRegionGroups,
   prepareGroupMovement,
 } from '@/systems/region/groupMovement';
-import { approximatePatrolPosition, createGroupGoal } from '@/systems/region/groupPatrol';
+import {
+  approximatePatrolPosition,
+  createGroupGoal,
+  patrolArea,
+} from '@/systems/region/groupPatrol';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { regionDistance } from '@/systems/region/movement';
 import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
@@ -19,12 +28,19 @@ import type { RegionGroupGoal, RegionPoi } from '@/types/region.types';
 
 const size = { width: 1600, height: 1600 };
 const center = { x: 100, y: 100 };
-const patrolGoal = (radius = 100): RegionGroupGoal => ({
-  type: 'patrol',
-  anchor: { type: 'point', position: center },
-  radius,
-});
-function group(goal = patrolGoal()): RegionPoi & { group: RegionGroupSimulation } {
+const postRadius =
+  (MIN_GROUP_WALK_SPEED *
+    MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE *
+    NPC_PACE_SPEED.slow *
+    REGION_STEP_GAME_MINUTES) /
+  2;
+const patrolGoal = (radius = 100) =>
+  ({
+    type: 'patrol',
+    anchor: { type: 'point', position: center },
+    radius,
+  }) as const;
+function group(goal: RegionGroupGoal = patrolGoal()): RegionPoi & { group: RegionGroupSimulation } {
   return {
     position: { ...center },
     discoveryState: 'revealed',
@@ -65,7 +81,7 @@ describe('Patrol movement', () => {
       const escort = follow(
         createGroupGoal({
           ...ESCORT_TEMPLATES.fixturePatrol.movement,
-          targetPoiId: 'leader',
+          escortTargetId: 'leader',
           followDistance: radius,
         }),
       );
@@ -140,21 +156,42 @@ describe('Patrol movement', () => {
     expect(gameRng()).toBe(next);
   });
 
-  it('waits at a zero-radius post without RNG or zero-duration events, and walks back after displacement', () => {
-    const poi = group(patrolGoal(0));
+  it.each([0, 1e-10, postRadius])(
+    'waits at a post without RNG or zero-duration events, and walks back after displacement (radius %d)',
+    (radius) => {
+      const goal = patrolGoal(radius);
+      expect(patrolArea(goal, {}).radius).toBe(0);
+      const poi = group(goal);
+      configureGameRng({ mode: 'seeded', seed: 71 });
+      const sim = testRegionSnapshot({ poi }, size, 0);
+      for (let i = 0; i < 10; i++) expect(prepareGroupMovement(sim).minutes).toBe(Infinity);
+      expect(groupDestination(poi, sim.activeBattles)).toBeUndefined();
+      poi.position = { x: 500, y: 100 };
+      const movement = prepareGroupMovement(sim);
+      moveRegionGroups(movement, 1);
+      expect(poi.position.x).toBeCloseTo(500 - 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE);
+      sim.currentTime = 60 * 60_000;
+      catchUpGroups(sim, 60);
+      expect(poi.position).toEqual(center);
+      expect(prepareGroupMovement(sim).minutes).toBe(Infinity);
+      poi.position = { x: 500, y: 100 };
+      sim.currentTime = 1500 * 60_000;
+      catchUpGroups(sim, 60, undefined, 0);
+      expect(poi.position).toEqual(center);
+      expect(gameRng()).toBe(createSeededRng(71)());
+    },
+  );
+
+  it('keeps patrolling a circle wider than the shortest step', () => {
     configureGameRng({ mode: 'seeded', seed: 71 });
-    const sim = testRegionSnapshot({ poi }, size, 0);
-    for (let i = 0; i < 10; i++) expect(prepareGroupMovement(sim).minutes).toBe(Infinity);
-    expect(groupDestination(poi, sim.activeBattles)).toBeUndefined();
-    poi.position = { x: 500, y: 100 };
-    const movement = prepareGroupMovement(sim);
-    moveRegionGroups(movement, 1);
-    expect(poi.position.x).toBeCloseTo(500 - 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE);
-    sim.currentTime = 60 * 60_000;
-    catchUpGroups(sim, 60);
-    expect(poi.position).toEqual(center);
-    expect(prepareGroupMovement(sim).minutes).toBe(Infinity);
-    expect(gameRng()).toBe(createSeededRng(71)());
+    const radius = postRadius + 1e-8;
+    const poi = group(patrolGoal(radius));
+    const movement = prepareGroupMovement(testRegionSnapshot({ poi }, size, 0));
+    expect(movement.minutes).toBeGreaterThan(0);
+    expect(Number.isFinite(movement.minutes)).toBe(true);
+    moveRegionGroups(movement, movement.minutes);
+    expect(regionDistance(poi.position, center)).toBeGreaterThan(0);
+    expect(regionDistance(poi.position, center)).toBeLessThanOrEqual(radius);
   });
 
   it.each(['pursue', 'flee'] as const)(
@@ -222,7 +259,7 @@ describe('Patrol during a long absence', () => {
     (minutes) => {
       const poi = group();
       poi.position = { x: 900, y: 100 };
-      poi.group.detection = { strength: 1000, innerRadius: 1130, outerRadius: 3000 };
+      poi.group.scout = { strength: 1000, innerRadius: 1130, outerRadius: 3000 };
       const held = group({ type: 'stationary' });
       held.position = { ...poi.position };
       poi.group.awareness.observations.held = {

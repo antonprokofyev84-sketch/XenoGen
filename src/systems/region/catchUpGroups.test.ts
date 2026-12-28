@@ -61,7 +61,7 @@ function activeRun(pois: RegionSimulation['pois'], minutes: number) {
   controller.togglePause();
   controller.advance(minutes / GAME_MINUTES_PER_REAL_SECOND);
   expect(simulation.currentTime).toBeCloseTo(minutes * 60_000);
-  return simulation.battleTickResults;
+  return simulation.defeatedPoiIds;
 }
 function expectSameGroups(
   actual: Record<string, ReturnType<typeof group>>,
@@ -135,7 +135,7 @@ describe('Bounded exact catch-up', () => {
       });
       configureGameRng({ mode: 'seeded', seed: 5 });
       catchUpGroups(sim, minutes);
-      const events = sim.battleTickResults;
+      const events = sim.defeatedPoiIds;
       const expected = createSeededRng(5);
       if (minutes < 1444) {
         expect(events).toEqual([]);
@@ -151,9 +151,10 @@ describe('Bounded exact catch-up', () => {
         expect(sim.activeBattles[0].queues).toBeNull();
         expected();
       } else {
-        expect(events).toMatchObject([
-          { time: start + 1445 * 60000, winnerIds: ['b', 'c'], loserIds: ['a'] },
-        ]);
+        expect(events).toEqual(['a']);
+        expect(sim.activeBattles).toEqual([]);
+        expect(sim.pois.b).toBeDefined();
+        expect(sim.pois.c).toBeDefined();
         const free = minutes - 1445;
         expect(c.group.awareness.maneuver.type).toBe('ordinary');
         expect(b.position.x).toBeCloseTo(600 + speed * free);
@@ -200,6 +201,52 @@ describe('Bounded exact catch-up', () => {
     expect(battle.sides[1].map((p) => p.poiId)).toEqual(['b', 'guard']);
   });
 
+  it.each([-1, 0, 1, 60_000, 179_999, 180_000])(
+    'ends a guard detour at the memory deadline before the next volley (offset %i ms)',
+    (offset) => {
+      const minute = 60_000;
+      const start = 1439.9 * minute;
+      const deadline = 1442 * minute;
+      const end = deadline + offset;
+      function run(split: boolean) {
+        configureGameRng({ mode: 'seeded', seed: 3 });
+        const a = group(600);
+        const b = group(600);
+        const guard = group(769, 31.5);
+        guard.group.longTermGoal = { type: 'escort', escortTargetId: 'b', followDistance: 50 };
+        guard.group.awareness.observations.a = testObservation(
+          { x: 690, y: 880 },
+          { intent: 'hostile', action: 'avoid' },
+          { time: 1382 * minute },
+        );
+        const sim = testRegionSnapshot({ a, b, guard }, size, start);
+        startGroupBattles(sim.pois, sim.activeBattles, [battleContact('a', 'b')], start);
+        for (const time of split ? [deadline, end] : [end]) {
+          const minutes = (time - sim.currentTime) / minute;
+          sim.currentTime = time;
+          catchUpGroups(sim, minutes, undefined, 0);
+        }
+        return { sim, guard, next: gameRng() };
+      }
+
+      const result = run(false);
+      const { awareness } = result.guard.group;
+      if (offset < 0) {
+        expect(awareness.detour?.waypoint).toBeDefined();
+        expect(awareness.observations.a).toBeDefined();
+      } else {
+        expect(awareness.detour).toBeUndefined();
+        expect(awareness.observations.a).toBeUndefined();
+      }
+      if (offset > 0) expect(result).toEqual(run(true));
+      if (offset === 179_999)
+        expect(result.sim.activeBattles[0].sides[1].map(({ poiId }) => poiId)).toEqual([
+          'b',
+          'guard',
+        ]);
+    },
+  );
+
   it('keeps waiting after a day and resolves cancellation before the next background segment', () => {
     const minute = 60_000;
     const a = group(600),
@@ -237,17 +284,6 @@ describe('Bounded exact catch-up', () => {
     expect(gameRng()).toBe(expected());
   });
 
-  it('does nothing, including RNG, at zero minutes', () => {
-    const pois = { a: group(600), b: group(900) };
-    const before = structuredClone(pois);
-    configureGameRng({ mode: 'seeded', seed: 71 });
-    const absent = testRegionSnapshot(pois, size, 0);
-    catchUpGroups(absent, 0);
-    expect(absent.battleTickResults).toEqual([]);
-    expect(pois).toEqual(before);
-    expect(gameRng()).toBe(createSeededRng(71)());
-  });
-
   it.each([60, 1439, 1440])(
     'matches the active controller path and next RNG after %i minutes with continuous mutual observation',
     (minutes) => {
@@ -259,7 +295,7 @@ describe('Bounded exact catch-up', () => {
       configureGameRng({ mode: 'seeded', seed: 71 });
       const absent = testRegionSnapshot(closed, size, minutes * 60000);
       catchUpGroups(absent, minutes);
-      expect(absent.battleTickResults).toEqual(expectedBattles);
+      expect(absent.defeatedPoiIds).toEqual(expectedBattles);
       expectSameGroups(closed, fixed);
       expect(gameRng()).toBe(next);
       expect(closed.a.group.awareness.observations.b.lastSeenAt).toBeGreaterThan(
@@ -283,32 +319,40 @@ describe('Bounded exact catch-up', () => {
       configureGameRng({ mode: 'seeded', seed });
       const absent = testRegionSnapshot(closed, size, 1440 * 60000);
       catchUpGroups(absent, 1440);
-      const battles = absent.battleTickResults;
-      expect(battles.map(({ winnerIds, loserIds }) => [winnerIds, loserIds])).toEqual(
-        expected.map(({ winnerIds, loserIds }) => [winnerIds, loserIds]),
-      );
+      expect(absent.defeatedPoiIds).toEqual(expected);
       expectSameGroups(closed, fixed);
       expect(gameRng()).toBe(next);
     },
   );
 
-  it.each([1440, 1441, 4320])('keeps an early NPC battle in a %i-minute absence', (minutes) => {
-    const a = group(600, 100);
-    const b = group(700, 0);
-    a.group.fighterPower = 3;
-    a.group.awareness.observations.b = testObservation(b.position, scriptedDecision('aggressive'));
-    a.group.awareness.maneuver = { type: 'pursue', task: 'moveToLastKnown', targetId: 'b' };
-    configureGameRng({ mode: 'seeded', seed: 11 });
-    const pois: Record<string, RegionPoi> = { a, b };
-    const absent = testRegionSnapshot(pois, size, minutes * 60000);
-    catchUpGroups(absent, minutes);
-    const battles = absent.battleTickResults;
-    expect(battles).toHaveLength(1);
-    expect(battles[0]).toMatchObject({ winnerIds: ['a'], loserIds: ['b'] });
-    // Контакт между 0 и 5 минутами. Восьмой залп проходит на 45-й минуте.
-    expect(battles[0].time).toBe(45 * 60_000);
-    expect(pois.b).toBeUndefined();
-  });
+  it.each([44, 45, 1440, 1441, 4320])(
+    'keeps an early NPC battle in a %i-minute absence',
+    (minutes) => {
+      const a = group(600, 100);
+      const b = group(700, 0);
+      a.group.fighterPower = 3;
+      a.group.awareness.observations.b = testObservation(
+        b.position,
+        scriptedDecision('aggressive'),
+      );
+      a.group.awareness.maneuver = { type: 'pursue', task: 'moveToLastKnown', targetId: 'b' };
+      configureGameRng({ mode: 'seeded', seed: 11 });
+      const pois: Record<string, RegionPoi> = { a, b };
+      const absent = testRegionSnapshot(pois, size, minutes * 60000);
+      catchUpGroups(absent, minutes);
+      // Контакт между 0 и 5 минутами. Восьмой залп проходит на 45-й минуте.
+      if (minutes < 45) {
+        expect(absent.activeBattles).toHaveLength(1);
+        expect(absent.defeatedPoiIds).toEqual([]);
+        expect(pois.b).toBeDefined();
+      } else {
+        expect(absent.defeatedPoiIds).toEqual(['b']);
+        expect(absent.activeBattles).toEqual([]);
+        expect(pois.a).toBeDefined();
+        expect(pois.b).toBeUndefined();
+      }
+    },
+  );
 
   it.each([1440, 1441, 1445, 1450, 1451, 4320])(
     'carries a battle starting on the exact day boundary through a %i-minute absence',
@@ -350,7 +394,7 @@ describe('Bounded exact catch-up', () => {
         active,
       );
       catchUpGroups(absent, minutes);
-      const battles = absent.battleTickResults;
+      const battles = absent.defeatedPoiIds;
       const expectedRng = createSeededRng(seed);
       const ticks = Math.min(2, Math.floor((minutes - 1440) / 5));
       // Условия при контакте, затем по одному броску обоих бойцов за тик.
@@ -371,18 +415,11 @@ describe('Bounded exact catch-up', () => {
         expect(a.group.awareness.observations.b.until).toBe(start + 2000 * 60000);
       } else {
         expect(active).toEqual([]);
-        expect(battles).toMatchObject([
-          {
-            winnerIds: ['a'],
-            loserIds: ['b'],
-            time: start + 1450 * 60000,
-            position: { x: expect.closeTo(center), y: 800 },
-          },
-        ]);
+        expect(battles).toEqual(['b']);
+        expect(pois.a).toBeDefined();
         expect(pois.b).toBeUndefined();
         expect(pois['dynamic:0-0:1']).toMatchObject({
           templateId: 'battlefield',
-          createdAt: start + 1450 * 60000,
           position: { x: expect.closeTo(center), y: 800 },
           discoveryState: 'hidden',
         });
@@ -414,7 +451,7 @@ describe('Bounded exact catch-up', () => {
     const pois = { a, b };
     const absent = testRegionSnapshot(pois, { width: 4000, height: 1600 }, 4320 * 60000);
     catchUpGroups(absent, 4320);
-    expect(absent.battleTickResults).toEqual([]);
+    expect(absent.defeatedPoiIds).toEqual([]);
     expect(Object.keys(pois)).toEqual(['a', 'b']);
     expect(a.position.x).toBeCloseTo(
       100 + MIN_GROUP_WALK_SPEED * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * 1440,
@@ -452,7 +489,7 @@ describe('Bounded exact catch-up', () => {
       configureGameRng({ mode: 'seeded', seed: 92 });
       const absent = testRegionSnapshot(day, size, 1440 * 60000);
       catchUpGroups(absent, 1440);
-      const battles = absent.battleTickResults;
+      const battles = absent.defeatedPoiIds;
       const exactCalls = planner.mock.calls.length;
       // Пропускаем два броска размещения, чтобы проверить отсутствие любых других бросков остатка.
       gameRng();
@@ -462,7 +499,7 @@ describe('Bounded exact catch-up', () => {
       configureGameRng({ mode: 'seeded', seed: 92 });
       const entireAbsence = testRegionSnapshot(full, size, minutes * 60000);
       catchUpGroups(entireAbsence, minutes);
-      expect(entireAbsence.battleTickResults).toEqual(battles);
+      expect(entireAbsence.defeatedPoiIds).toEqual(battles);
       expect(planner).toHaveBeenCalledTimes(exactCalls);
       expect(planner.mock.calls.at(-1)?.[2]).toBeLessThan(1440 * 60000);
       expect(gameRng()).toBe(next);

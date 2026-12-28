@@ -11,7 +11,7 @@ import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
-import { startRegionGame } from '@/systems/world/testRegionEntry';
+import { markFixturePoiForRemoval, startRegionGame } from '@/systems/world/testRegionEntry';
 import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
 
 const state = () => useGameState.getState();
@@ -78,7 +78,7 @@ describe('Mobile encounters and world synchronization', () => {
   it('holds the speaking caravan while another group advances through an hour of conversation, then resumes its old waypoint', () => {
     // Isolate travel from other groups whose observation can change the speaker's task.
     for (const id of ['fixtureAggressiveGroup', 'fixtureCowardlyGroup', 'fixturePatrol'])
-      state().poiSlice.actions.markPoiForRemoval(id);
+      markFixturePoiForRemoval(id);
     update((draft) => {
       const poi = draft.poiSlice.pois.fixtureCaravan as NonCellPoiNode;
       // Bootstrap создал регион; ставим выбранную группу в контакт на паузе.
@@ -162,8 +162,8 @@ describe('Mobile encounters and world synchronization', () => {
   });
 
   it('moves groups and accounts for time once when a camp rest crosses a time slot', () => {
-    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
-    state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
+    markFixturePoiForRemoval('fixtureAggressiveGroup');
+    markFixturePoiForRemoval('fixturePatrol');
     update((draft) => {
       draft.world.currentTime = new Date('2069-05-10T11:59:00').getTime();
     });

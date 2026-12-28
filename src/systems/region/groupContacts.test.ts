@@ -59,7 +59,8 @@ describe('NPC contact and active battles', () => {
     advance(sim, 0.1);
     expect(sim.activeBattles).toHaveLength(1);
     advance(sim, 5);
-    expect(sim.battleTickResults).toMatchObject([{ winnerIds: ['a'] }]);
+    expect(sim.defeatedPoiIds).toEqual(['b']);
+    expect(sim.pois.a).toBeDefined();
     sim.pois.c = group(sim.pois.a.position.x, 1, 0);
     sim.pois.c.discoveryDifficulty = 0;
     advance(sim, 4.9);
@@ -100,22 +101,17 @@ describe('NPC contact and active battles', () => {
     expect(stepRegion(sim, 0.1).minutes).toBe(0);
     expect(sim.activeBattles).toHaveLength(1);
     expect(sim.pois.b).toBeDefined();
+    expect(sim.activeBattles[0].position).toEqual({ x: 600, y: 800 });
     expect(stepRegion(sim, 4.9).minutes).toBeCloseTo(4.9);
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
     expect(stepRegion(sim, 1).minutes).toBeCloseTo(0.1);
     expect(sim.activeBattles).toEqual([]);
-    expect(sim.battleTickResults).toEqual([
-      {
-        winnerIds: ['a'],
-        loserIds: ['b'],
-        time: 300000,
-        position: { x: 600, y: 800 },
-      },
-    ]);
+    expect(sim.defeatedPoiIds).toEqual(['b']);
+    expect(sim.currentTime).toBe(300000);
     expect(sim.pois.b).toBeUndefined();
     expect(sim.pois.a.discoveryState).toBe('hidden');
     advance(sim, 1);
-    expect(sim.battleTickResults).toHaveLength(1);
+    expect(sim.defeatedPoiIds).toHaveLength(1);
   });
   it.each([
     ['a', 'b'],
@@ -151,7 +147,7 @@ describe('NPC contact and active battles', () => {
       },
     ]);
     expect(sim.pois.a.position).toEqual(sim.pois.b.position);
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
     expect(gameRng()).toBe(reference());
   });
   it.each([1, 4] as const)('detects a crossing at speed ×%i without stopping the map', (speed) => {
@@ -185,7 +181,7 @@ describe('NPC contact and active battles', () => {
     advance(sim, 1);
     expect(Object.keys(sim.pois)).toEqual(['a', 'b']);
     expect(sim.activeBattles).toEqual([]);
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
   });
   it.each([
     { survivors: 3, winnerIds: ['a'] },
@@ -201,7 +197,8 @@ describe('NPC contact and active battles', () => {
       observe(sim.pois, 'a', 'b');
       first.headcount = survivors;
       advance(sim, 20);
-      expect(sim.battleTickResults).toMatchObject([{ winnerIds }]);
+      expect(['a', 'b'].filter((id) => sim.pois[id])).toEqual(winnerIds);
+      expect(sim.activeBattles).toEqual([]);
     },
   );
   it('orders simultaneous pursuits by both IDs regardless of who initiated them', () => {
@@ -305,16 +302,13 @@ describe('NPC contact and active battles', () => {
       ['c', 'd'],
     ]);
     advance(sim, 5);
-    expect(sim.battleTickResults).toMatchObject([
-      { time: 300000, winnerIds: ['a'], loserIds: ['b'] },
-      { time: 300000, winnerIds: ['d'], loserIds: ['c'] },
-    ]);
+    expect(sim.currentTime).toBe(300_000);
+    expect(sim.defeatedPoiIds).toEqual(['b', 'c']);
     expect(sim.activeBattles).toEqual([]);
     expect(Object.keys(sim.pois).sort()).toEqual(['a', 'd', 'dynamic:0-0:1']);
     expect(sim.pois['dynamic:0-0:1']).toMatchObject({
       templateId: 'battlefield',
       position: { x: 605, y: 800 },
-      createdAt: 300000,
     });
   });
   it('resumes patrol with survivors and starts a second battle from the new strength', () => {
@@ -337,7 +331,8 @@ describe('NPC contact and active battles', () => {
     sim.pois.c.discoveryDifficulty = 0;
     observe(sim.pois, 'a', 'b');
     advance(sim, 5);
-    expect(sim.battleTickResults).toMatchObject([{ winnerIds: ['b'], loserIds: ['a'] }]);
+    expect(sim.defeatedPoiIds).toEqual(['a']);
+    expect(sim.pois.b).toBeDefined();
     expect(patrol.headcount).toBe(4);
     expect(patrol.awareness.maneuver).toEqual({ type: 'ordinary' });
     expect(patrol.awareness.observations.c).toBeUndefined();
@@ -354,7 +349,7 @@ describe('NPC contact and active battles', () => {
         sides: [[{ poiId: 'b', initialHeadcount: 4 }], [{ poiId: 'c', initialHeadcount: 1 }]],
       },
     ]);
-    expect(sim.battleTickResults).toHaveLength(1);
+    expect(sim.defeatedPoiIds).toHaveLength(1);
   });
   it('loses the player-selected target before offering entry at a simultaneous contact', () => {
     configureGameRng({ mode: 'seeded', seed: 42 });
@@ -377,7 +372,7 @@ describe('NPC contact and active battles', () => {
       target: null,
     });
     expect(sim.activeBattles).toHaveLength(1);
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
     controller.moveToPoi('b');
     expect(controller.hud.getState()).toMatchObject({
       paused: true,
@@ -441,10 +436,10 @@ describe('Waiting for a contested target', () => {
     observe(sim.pois, 'y', 'd');
     advance(sim, 5);
 
-    expect(sim.battleTickResults).toMatchObject([
-      { time: 300_000, winnerIds: ['a'], loserIds: ['b'] },
-      { time: 300_000, winnerIds: ['d'], loserIds: ['c'] },
-    ]);
+    expect(sim.currentTime).toBe(300_000);
+    expect(sim.defeatedPoiIds).toEqual(['b', 'c']);
+    expect(sim.pois.a).toBeDefined();
+    expect(sim.pois.d).toBeDefined();
     for (const [id, targetId] of [
       ['x', 'a'],
       ['y', 'd'],
@@ -515,7 +510,7 @@ describe('NPC interactions during absence', () => {
     const active: RegionSimulation['activeBattles'] = [];
     const absent = testRegionSnapshot(pois, size, 10 * 60000, active);
     catchUpGroups(absent, 10);
-    expect(absent.battleTickResults).toEqual([]);
+    expect(absent.defeatedPoiIds).toEqual([]);
     const travel = 80 - REGION_POI_CONTACT_DISTANCE;
     expect(active[0].startedAt).toBe(Math.round((5 + travel / (defaultGroupSpeed * 1.5)) * 60000));
     expect(pois.b).toBeDefined();
@@ -532,9 +527,8 @@ describe('NPC interactions during absence', () => {
     pois.b.group!.scout = { strength: 1000, innerRadius: 640, outerRadius: 640 };
     const absent = testRegionSnapshot(pois, size, minutes * 60000);
     catchUpGroups(absent, minutes);
-    const battles = absent.battleTickResults;
-    expect(battles).toHaveLength(1);
-    expect(battles[0].winnerIds).toEqual(['a']);
+    expect(absent.defeatedPoiIds).toEqual(['b']);
+    expect(absent.activeBattles).toEqual([]);
     expect(pois.b).toBeUndefined();
     expect(pois.a.position.x).toBeGreaterThanOrEqual(0);
     expect(pois.a.position.x).toBeLessThanOrEqual(1600);
@@ -542,7 +536,7 @@ describe('NPC interactions during absence', () => {
     configureGameRng({ mode: 'seeded', seed: 44 });
     const paused = testRegionSnapshot(pois, size, minutes * 60000);
     catchUpGroups(paused, 0);
-    expect(paused.battleTickResults).toEqual([]);
+    expect(paused.defeatedPoiIds).toEqual([]);
     expect(pois).toEqual(saved);
     expect(gameRng()).toBe(createSeededRng(44)());
   });
@@ -553,7 +547,7 @@ describe('NPC interactions during absence', () => {
     const before = { ...pois.b.position };
     const absent = testRegionSnapshot(pois, size, 60 * 60000);
     catchUpGroups(absent, 60, 'b');
-    expect(absent.battleTickResults).toEqual([]);
+    expect(absent.defeatedPoiIds).toEqual([]);
     expect(pois.b.position).toEqual(before);
     expect(pois.a).toBeDefined();
   });
@@ -569,7 +563,7 @@ describe('NPC interactions during absence', () => {
     closed.currentTime = 10 * 60000;
     catchUpGroups(closed, 10);
     expect(closed.activeBattles).toEqual(active.activeBattles);
-    expect(closed.battleTickResults).toEqual(active.battleTickResults);
+    expect(closed.defeatedPoiIds).toEqual(active.defeatedPoiIds);
     expect(closed.pois).toEqual(active.pois);
     expect(gameRng()).toBe(next);
   });
@@ -608,11 +602,11 @@ describe('Pursuit of a moving NPC', () => {
     advance(sim, duration);
     expect(sim.activeBattles).toHaveLength(1);
     expect(sim.activeBattles[0].startedAt).toBe(Math.round(minutes * 60000));
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
     configureGameRng({ mode: 'seeded', seed: 812 });
     closed.currentTime = duration * 60000;
     catchUpGroups(closed, duration);
-    expect(closed.battleTickResults).toEqual(sim.battleTickResults);
+    expect(closed.defeatedPoiIds).toEqual(sim.defeatedPoiIds);
     expect(closed.activeBattles).toEqual(sim.activeBattles);
   });
 
@@ -620,7 +614,7 @@ describe('Pursuit of a moving NPC', () => {
     const { sim, hunter } = chase(32, 32);
     advance(sim, 14);
     expect(sim.activeBattles).toEqual([]);
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
     expect(hunter.awareness.maneuver).toMatchObject({ task: 'moveToLastKnown', targetId: 'b' });
     expect(sim.pois.b.position.x - sim.pois.a.position.x).toBeCloseTo(96);
   });
@@ -661,7 +655,7 @@ describe('Pursuit of a moving NPC', () => {
       waypoint: point,
     };
     expect(stepRegion(sim, 0.1).minutes).toBeCloseTo(0.1);
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
     observe(sim.pois, 'c', 'a');
     expect(stepRegion(sim, 0.1).minutes).toBe(0);
     expect(sim.activeBattles).toMatchObject([{ sides: [[{ poiId: 'a' }], [{ poiId: 'c' }]] }]);
@@ -671,7 +665,7 @@ describe('Pursuit of a moving NPC', () => {
     sim.pois.b.group!.baseWalkSpeed = 0;
     advance(sim, 2);
     expect(sim.activeBattles).toHaveLength(1);
-    expect(sim.battleTickResults).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
     expect(hunter.awareness.observations.b.lastSeenAt).toBe(0);
     expect(hunter.awareness.maneuver).toEqual({ type: 'ordinary' });
   });

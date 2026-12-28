@@ -15,6 +15,7 @@ import { regionDistance } from '@/systems/region/movement';
 import { stepRegion } from '@/systems/region/stepRegion';
 import {
   createTestGroup,
+  expectMobilePoi,
   testObservation,
   testRegionSimulation,
   testRegionSnapshot,
@@ -22,7 +23,7 @@ import {
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { GroupAlert, GroupFleeManeuver, GroupReaction } from '@/types/groupReaction.types';
-import type { RegionPoi, RegionPoint, RegionSimulation } from '@/types/region.types';
+import type { MobileRegionPoi, RegionPoint, RegionSimulation } from '@/types/region.types';
 
 const size = { width: 1600, height: 1600 };
 const threat = { x: 800, y: 800 };
@@ -67,9 +68,9 @@ function snapshot(reaction: GroupReaction): RegionSimulation {
     },
   });
 }
-function currentAlert(poi: RegionPoi): GroupAlert {
+function currentAlert(poi: MobileRegionPoi): GroupAlert {
   // Все вызовы используют группу из snapshot до окончания её настороженности.
-  return poi.group!.awareness.observations[PLAYER_REGION_ACTOR_ID]!;
+  return poi.group.awareness.observations[PLAYER_REGION_ACTOR_ID]!;
 }
 function withinMap(point: RegionPoint) {
   expect(point.x).toBeGreaterThanOrEqual(0);
@@ -158,12 +159,12 @@ describe('Executing group reactions', () => {
   it('pursues an absent player, then searches locally without losing its alert or restarting the search', () => {
     configureGameRng({ mode: 'seeded', seed: 81 });
     const sim = snapshot('aggressive');
-    const poi = sim.pois.group;
+    const poi = expectMobilePoi(sim, 'group');
     const duration = prepareGroupMovement(sim).minutes;
     expect(groupDestination(poi, sim.activeBattles)).toEqual(threat);
-    expect(poi.group?.awareness.maneuver).not.toHaveProperty('waypoint');
+    expect(poi.group.awareness.maneuver).not.toHaveProperty('waypoint');
     catchUpGroups(testRegionSnapshot(sim.pois, size, duration * 60_000), duration);
-    expect(poi.group?.awareness.maneuver).toMatchObject({
+    expect(poi.group.awareness.maneuver).toMatchObject({
       type: 'pursue',
       task: 'searchArea',
       targetId: PLAYER_REGION_ACTOR_ID,
@@ -184,20 +185,20 @@ describe('Executing group reactions', () => {
   it('keeps a neutral group on its ordinary route even when touching the player', () => {
     const sim = snapshot('neutral');
     sim.partyPosition = { ...sim.pois.group.position };
-    // snapshot initializes an ordinary mobile group for this neutral observation.
-    sim.pois.group.group!.longTermGoal = { type: 'wander', waypoint: { x: 1200, y: 800 } };
+    const poi = expectMobilePoi(sim, 'group');
+    poi.group.longTermGoal = { type: 'wander', waypoint: { x: 1200, y: 800 } };
     expect(stepRegion(sim, 1).pauseReason).toBeNull();
     expect(sim.pois.group.position.x).toBeCloseTo(
       600 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE,
     );
-    expect(groupDestination(sim.pois.group, sim.activeBattles)).toEqual({ x: 1200, y: 800 });
+    expect(groupDestination(poi, sim.activeBattles)).toEqual({ x: 1200, y: 800 });
   });
 
   it.each(['aggressive', 'cowardly'] as const)(
     'does not track an unseen bypass with reaction %s; a new observation changes direction',
     (reaction) => {
       const sim = snapshot(reaction);
-      const poi = sim.pois.group;
+      const poi = expectMobilePoi(sim, 'group');
       prepareGroupMovement(sim);
       const original = { ...groupDestination(poi, sim.activeBattles) };
       sim.partyPosition = { x: 400, y: 800 };
@@ -210,7 +211,7 @@ describe('Executing group reactions', () => {
       while (createSeededRng(seed)() < 0.9) seed++;
       configureGameRng({ mode: 'seeded', seed });
       // Группа snapshot всегда имеет scout; увеличиваем силу для успешного наблюдения.
-      poi.group!.scout = { strength: 100, innerRadius: 131, outerRadius: 1600 };
+      poi.group.scout = { strength: 100, innerRadius: 131, outerRadius: 1600 };
       advanceGroupAwareness(sim, 2, 4 * 60_000, { player: sim });
       prepareGroupMovement(sim);
       expect(currentAlert(poi).lastKnownPosition).toEqual(sim.partyPosition);
@@ -223,7 +224,7 @@ describe('Executing group reactions', () => {
 
   it('selects a fresh flee waypoint after reaching the previous one', () => {
     const sim = snapshot('cowardly');
-    const poi = sim.pois.group;
+    const poi = expectMobilePoi(sim, 'group');
     const movement = prepareGroupMovement(sim);
     const first = groupDestination(poi, sim.activeBattles);
     moveRegionGroups(movement, movement.minutes);
@@ -239,9 +240,9 @@ describe('Executing group reactions', () => {
     'expires %s during absence and matches the active path without successful detection',
     (reaction) => {
       const active = snapshot(reaction);
-      // Группа snapshot имеет scout; исключаем броски только активной карты при сравнении.
-      active.pois.group.group!.scout = { strength: 1, innerRadius: 1, outerRadius: 1 };
-      currentAlert(active.pois.group).until = 2 * 60_000;
+      const moving = expectMobilePoi(active, 'group');
+      moving.group.scout = { strength: 1, innerRadius: 1, outerRadius: 1 };
+      currentAlert(moving).until = 2 * 60_000;
       const closed = structuredClone(active);
       configureGameRng({ mode: 'seeded', seed: 91 });
       let remaining = 20;
@@ -249,14 +250,11 @@ describe('Executing group reactions', () => {
       const next = gameRng();
       configureGameRng({ mode: 'seeded', seed: 91 });
       catchUpGroups(testRegionSnapshot(closed.pois, size, 20 * 60_000), 20);
-      expect(
-        closed.pois.group.group?.awareness.observations[PLAYER_REGION_ACTOR_ID],
-      ).toBeUndefined();
-      expect(regionDistance(closed.pois.group.position, active.pois.group.position)).toBeLessThan(
-        1e-7,
-      );
-      expect(groupDestination(closed.pois.group, closed.activeBattles)).toEqual(
-        groupDestination(active.pois.group, active.activeBattles),
+      const background = expectMobilePoi(closed, 'group');
+      expect(background.group.awareness.observations[PLAYER_REGION_ACTOR_ID]).toBeUndefined();
+      expect(regionDistance(background.position, moving.position)).toBeLessThan(1e-7);
+      expect(groupDestination(background, closed.activeBattles)).toEqual(
+        groupDestination(moving, active.activeBattles),
       );
       expect(gameRng()).toBe(next);
     },
@@ -279,9 +277,8 @@ describe('Search limits and threat freshness', () => {
   it('searches inside the corner without seeing the absent player and stops on the original deadline', () => {
     configureGameRng({ mode: 'seeded', seed: 812 });
     const sim = snapshot('aggressive');
-    const poi = sim.pois.group;
-    // snapshot создаёт одну группу с наблюдением игрока.
-    const group = poi.group!;
+    const poi = expectMobilePoi(sim, 'group');
+    const group = poi.group;
     const { awareness } = group;
     group.baseWalkSpeed = 96 / MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE;
     poi.position = { x: 144, y: 0 };
@@ -318,8 +315,8 @@ describe('Search limits and threat freshness', () => {
 
   it('intercepts a player crossing a search leg without a new observation', () => {
     const sim = snapshot('aggressive');
-    // snapshot создаёт группу, преследующую игрока.
-    const { awareness } = sim.pois.group.group!;
+    const poi = expectMobilePoi(sim, 'group');
+    const { awareness } = poi.group;
     awareness.maneuver = {
       type: 'pursue',
       task: 'searchArea',
@@ -329,14 +326,14 @@ describe('Search limits and threat freshness', () => {
     };
     sim.partyPosition = { x: 630, y: 800 };
     expect(stepRegion(sim, 1).interception).toMatchObject({ poiIds: ['group'], scoutDue: false });
-    expect(currentAlert(sim.pois.group).lastSeenAt).toBe(0);
+    expect(currentAlert(poi).lastSeenAt).toBe(0);
   });
 
   it('removes each stale threat separately, withdraws on course and ignores stale aggression', () => {
     const sim = snapshot('cowardly');
-    const poi = sim.pois.group;
+    const poi = expectMobilePoi(sim, 'group');
     // snapshot задаёт один мобильный POI, второй служит неподвижной угрозой.
-    const { awareness } = poi.group!;
+    const { awareness } = poi.group;
     const b = structuredClone(poi);
     sim.pois.b = b;
     b.position = { x: 350, y: 800 };
@@ -378,9 +375,8 @@ describe('Search limits and threat freshness', () => {
 
   it('does not reschedule a fractional threat deadline after a world clock sync', () => {
     const sim = snapshot('cowardly');
-    const poi = sim.pois.group;
-    // snapshot создаёт группу с задачей уклонения.
-    const { awareness } = poi.group!;
+    const poi = expectMobilePoi(sim, 'group');
+    const { awareness } = poi.group;
     const record = testObservation(threat, scriptedDecision('cowardly'), { time: 0.032 });
     awareness.observations[PLAYER_REGION_ACTOR_ID] = record;
     expect(record.lastSeenAt).toBe(0);
@@ -393,9 +389,8 @@ describe('Search limits and threat freshness', () => {
 
   it('stops withdrawal at its waypoint or interrupts it on fresh danger', () => {
     const sim = snapshot('cowardly');
-    const poi = sim.pois.group;
-    // snapshot создаёт группу с задачей уклонения от игрока.
-    const group = poi.group!;
+    const poi = expectMobilePoi(sim, 'group');
+    const group = poi.group;
     const { awareness } = group;
     group.longTermGoal = { type: 'stationary' };
     awareness.maneuver = { type: 'flee', task: 'evade', waypoint: { x: 556, y: 800 } };

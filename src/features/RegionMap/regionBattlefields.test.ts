@@ -23,7 +23,11 @@ import { resolveInteractionOptions } from '@/systems/interaction/resolveOptions'
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng } from '@/systems/rolls/rng';
 import { resolveLocationPresentation } from '@/systems/world/locationPresentation';
-import { enterFixtureHub, setFixturePopulationTemplate } from '@/systems/world/testRegionEntry';
+import {
+  changeFixtureRegionParameter,
+  enterFixtureHub,
+  setFixturePopulationTemplate,
+} from '@/systems/world/testRegionEntry';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 /**
@@ -54,8 +58,8 @@ describe('Battlefield creation, visits and lifetime', () => {
   it('opens the battlefield before a slot change, commits the outcome once and leaves normally', () => {
     prepareBattlefield();
     // У региона три двойки, у обеих сторон три четвёрки.
-    state().poiSlice.actions.modifyCellRegionParameter('0-0', 'threat', 100);
-    state().poiSlice.actions.modifyCellRegionParameter('0-0', 'prosperity', -100);
+    changeFixtureRegionParameter('0-0', 'threat', 100);
+    changeFixtureRegionParameter('0-0', 'prosperity', -100);
     update((draft) => {
       (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
       // Партия видит обе группы и стоит чуть дальше дистанции контакта.
@@ -106,7 +110,7 @@ describe('Battlefield creation, visits and lifetime', () => {
       threat: 2,
       contamination: 0,
     });
-    state().poiSlice.actions.modifyCellRegionParameter('0-0', 'contamination', 100);
+    changeFixtureRegionParameter('0-0', 'contamination', 100);
     expect(buildActionContext(state()).regionLevels).toEqual({ ...regionLevels, contamination: 1 });
     read();
     const options = resolveInteractionOptions(state());
@@ -119,7 +123,7 @@ describe('Battlefield creation, visits and lifetime', () => {
     state().world.actions.travelToPoi('0-0');
     expect(state().ui.currentScreen).toBe('regionMap');
     const reopened = controller();
-    expect(reopened.getSimulation().battleTickResults).toEqual([]);
+    expect(reopened.getSimulation().defeatedPoiIds).toEqual([]);
     expect(reopened.getSimulation().pois[battlefieldId].lifetimeDaysLeft).toBe(2);
     reopened.navigate('strategicMap');
     state().ui.closeStrategicMap();

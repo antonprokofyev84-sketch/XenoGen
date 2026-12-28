@@ -42,13 +42,14 @@ function run(initial: RegionSimulation, fps: number | 'variable', speed: 1 | 2 |
     const timeSpeed = minutes === 40 ? 60 : speed * GAME_MINUTES_PER_REAL_SECOND;
     timestamp += ((minutes - previousMinutes) * 1000) / timeSpeed;
     previousMinutes = minutes;
-    controller.pause(until(timestamp));
+    if (minutes === 40) controller.stopRest(until(timestamp));
+    else controller.pause(until(timestamp));
     expect(controller.getSimulation().currentTime).toBeCloseTo(start + minutes * 60_000, 2);
     checkpoints.push(structuredClone(controller.getSimulation()));
     if (minutes === 13.37) controller.moveToPoint({ x: 1500, y: 100 }, timestamp);
     else if (minutes === 25) {
       controller.makeCamp(timestamp);
-      controller.rest(15, timestamp);
+      controller.rest(60, timestamp);
     } else if (minutes !== 40) controller.togglePause(timestamp);
   }
   controller.stop();
@@ -72,31 +73,31 @@ afterEach(() => {
 
 describe('Regional integration across frame rates and time speeds', () => {
   it.each([
-    { count: 10, peaceful: false, seed: 4, completed: 1, ongoing: 0, places: 0 },
-    { count: 15, peaceful: false, seed: 44, completed: 0, ongoing: 2, places: 0 },
-    { count: 10, peaceful: true, seed: 812, completed: 0, ongoing: 0, places: 0 },
-    { count: 15, peaceful: true, seed: 812, completed: 0, ongoing: 0, places: 0 },
-    { count: 15, peaceful: false, seed: 108, completed: 1, ongoing: 1, places: 1 },
-    { count: 15, peaceful: false, seed: 314, completed: 2, ongoing: 0, places: 2 },
+    { count: 10, peaceful: false, seed: 4, defeated: 1, ongoing: 0, places: 0 },
+    { count: 15, peaceful: false, seed: 10, defeated: 0, ongoing: 2, places: 0 },
+    { count: 10, peaceful: true, seed: 812, defeated: 0, ongoing: 0, places: 0 },
+    { count: 15, peaceful: true, seed: 812, defeated: 0, ongoing: 0, places: 0 },
+    { count: 15, peaceful: false, seed: 13, defeated: 2, ongoing: 1, places: 1 },
+    { count: 15, peaceful: false, seed: 11, defeated: 2, ongoing: 0, places: 2 },
   ])(
     'keeps observations, battles, stamina, deadlines and RNG with $count mobile POIs, peaceful=$peaceful, seed=$seed',
-    ({ count, peaceful, seed, completed, ongoing, places }) => {
+    ({ count, peaceful, seed, defeated, ongoing, places }) => {
       const initial = populatedRegion(count, peaceful);
       const expected = run(initial, 60, 1, seed);
-      const { activeBattles, battleTickResults, pois } = expected.checkpoints[3];
+      const { activeBattles, defeatedPoiIds, pois } = expected.checkpoints[3];
       const survivors = Object.values(pois).filter((poi) => poi.group).length;
-      expect(survivors).toBe(count - completed);
-      expect(battleTickResults).toHaveLength(completed);
+      expect(survivors).toBe(count - defeated);
+      expect(defeatedPoiIds).toHaveLength(defeated);
       expect(activeBattles).toHaveLength(ongoing);
-      if (seed === 44) {
-        expect(activeBattles[0].consideredBy).toEqual({ 'group-08': true, 'group-12': true });
-        expect(activeBattles[1].consideredBy).toEqual({ 'group-01': true, 'group-07': true });
+      if (seed === 10) {
+        expect(activeBattles[0].consideredBy).toEqual({ 'group-06': true });
+        expect(activeBattles[1].consideredBy).toEqual({});
         // К 40-й минуте доброволец уже вступил. Представление боя хранит сторону, приказ завершён.
-        expect(activeBattles[1].sides[1].map(({ poiId }) => poiId)).toEqual([
+        expect(activeBattles[0].sides[1].map(({ poiId }) => poiId)).toEqual([
+          'group-01',
           'group-06',
-          'group-07',
         ]);
-        expect(pois['group-07'].group?.awareness.maneuver).toEqual({ type: 'ordinary' });
+        expect(pois['group-06'].group?.awareness.maneuver).toEqual({ type: 'ordinary' });
       }
       expect(Object.values(pois).filter((poi) => poi.templateId === 'battlefield')).toHaveLength(
         places,
@@ -125,7 +126,7 @@ describe('Regional integration across frame rates and time speeds', () => {
           count,
           peaceful,
           survivors,
-          completed,
+          defeated,
           ongoing,
           places,
           next: expected.nextRng,

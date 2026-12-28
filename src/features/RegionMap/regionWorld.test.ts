@@ -2,9 +2,11 @@ import { produce } from 'immer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { QUEST_DEFINITIONS } from '@/data/initial/quests';
+import { PLAYER_REGION_SPEED, REGION_POI_CONTACT_DISTANCE } from '@/data/region.rules';
 import { useGameState } from '@/state/useGameState';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, gameRng } from '@/systems/rolls/rng';
+import { startRegionGame } from '@/systems/world/testRegionEntry';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 import { RegionController } from './RegionController';
@@ -21,14 +23,22 @@ function remoteCamp() {
 }
 
 beforeEach(() => {
-  configureGameRng({ mode: 'seeded', seed: 812 });
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
   state().ui.goToScreen('regionMap');
 });
 
 afterEach(() => configureGameRng({ mode: 'random' }));
+
+it('offers and confirms entry exactly at the contact boundary', () => {
+  const sim = createRegionSimulation(state());
+  const { x, y } = sim.pois.fixtureHub.position;
+  sim.partyPosition = { x: x + REGION_POI_CONTACT_DISTANCE, y };
+  const instance = new RegionController(sim, synchronizeRegion);
+  instance.moveToPoi('fixtureHub');
+  expect(instance.hud.getState().arrivedPoiId).toBe('fixtureHub');
+  instance.confirmEntry();
+  expect(state().party.currentPartyPosition).toBe('fixtureHub');
+});
 
 it('keeps route changes, arrival and interrupted rest local until opening the overview', () => {
   const instance = controller();
@@ -69,7 +79,7 @@ it('keeps combat and rest local until noon and commits all losses with the slot 
   instance.rest(60);
   for (let i = 0; i < 60; i++) instance.advance(1 / 60);
   expect(instance.hud.getState()).toMatchObject({ paused: true, camp: { type: 'idle' } });
-  const losses = instance.getSimulation().battleTickResults.flatMap((battle) => battle.loserIds);
+  const losses = instance.getSimulation().defeatedPoiIds;
   expect(losses.length).toBeGreaterThan(0);
   for (const id of losses) {
     expect(instance.getSimulation().pois[id]).toBeUndefined();
@@ -85,7 +95,7 @@ it('keeps combat and rest local until noon and commits all losses with the slot 
   expect(state().world.currentTime).toBe(before.world.currentTime + 240 * 60_000);
   expect(state().poiSlice.pois.fixtureHub).toBe(before.poiSlice.pois.fixtureHub);
   for (const id of losses) expect(state().poiSlice.pois[id]).toBeUndefined();
-  expect(instance.getSimulation().battleTickResults).toEqual([]);
+  expect(instance.getSimulation().defeatedPoiIds).toEqual([]);
   expect(state().world.regions['0-0']?.camp).toEqual({ type: 'idle' });
 });
 
@@ -174,22 +184,35 @@ it('keeps frames out of the main store and commits movement, time and inventory 
   expect(reopened.getSimulation().partyPosition).toEqual(instance.getSimulation().partyPosition);
 });
 
-it('refreshes children after the day tick and pauses when the selected POI expires', () => {
-  const midnight = new Date('2069-05-11T00:00:00').getTime();
-  useGameState.setState(
-    produce(state(), (draft) => {
-      draft.world.currentTime = midnight - 1000;
-      const hub = draft.poiSlice.pois.fixtureHub as NonCellPoiNode;
-      hub.details.lifetimeDaysLeft = 1;
-    }),
-  );
-  const instance = controller();
-  instance.moveToPoi('fixtureHub');
-  instance.advance(0.2);
-  expect(instance.hud.getState()).toMatchObject({ paused: true, targetLost: true, target: null });
-  expect(state().world.currentTime).toBe(midnight);
-  expect(instance.getSimulation().currentTime).toBe(midnight);
-  expect(state().poiSlice.pois.fixtureHub).toBeUndefined();
-  expect(instance.getSimulation().pois.fixtureHub).toBeUndefined();
-  expect(state().world.regions['0-0']?.movementTarget).toBeNull();
-});
+it.each(['on the way', 'at contact'])(
+  'pauses when the selected POI expires %s at midnight',
+  (when) => {
+    const midnight = new Date('2069-05-11T00:00:00').getTime();
+    useGameState.setState(
+      produce(state(), (draft) => {
+        draft.world.currentTime = midnight - 1000;
+        const hub = draft.poiSlice.pois.fixtureHub as NonCellPoiNode;
+        hub.details.lifetimeDaysLeft = 1;
+      }),
+    );
+    const sim = createRegionSimulation(state());
+    if (when === 'at contact') {
+      const { x, y } = sim.pois.fixtureHub.position;
+      sim.partyPosition = { x: x - REGION_POI_CONTACT_DISTANCE - PLAYER_REGION_SPEED / 60, y };
+    }
+    const instance = new RegionController(sim, synchronizeRegion);
+    instance.moveToPoi('fixtureHub');
+    instance.advance(0.2);
+    expect(instance.hud.getState()).toMatchObject({
+      paused: true,
+      targetLost: true,
+      target: null,
+      arrivedPoiId: null,
+    });
+    expect(state().world.currentTime).toBe(midnight);
+    expect(instance.getSimulation().currentTime).toBe(midnight);
+    expect(state().poiSlice.pois.fixtureHub).toBeUndefined();
+    expect(instance.getSimulation().pois.fixtureHub).toBeUndefined();
+    expect(state().world.regions['0-0']?.movementTarget).toBeNull();
+  },
+);

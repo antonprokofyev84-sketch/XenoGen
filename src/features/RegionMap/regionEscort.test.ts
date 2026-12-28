@@ -16,9 +16,10 @@ import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { stepRegion } from '@/systems/region/stepRegion';
 import { testObservation } from '@/systems/region/testGroup';
-import { configureGameRng } from '@/systems/rolls/rng';
+import { configureGameRng, gameRng } from '@/systems/rolls/rng';
 import { assertValidInitialData } from '@/systems/validation/validateInitialData';
 import { createInitialWorld } from '@/systems/world/initialWorldFactory';
+import { markFixturePoiForRemoval } from '@/systems/world/testRegionEntry';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 vi.hoisted(() => vi.stubEnv('MODE', 'escort'));
@@ -46,6 +47,24 @@ function visit(sim: ReturnType<typeof createRegionSimulation>, id = 'fixtureCara
 }
 
 describe('Player attacks on an escorted group', () => {
+  it.each([54, 55])(
+    'finishes the ambush after %i minutes, even if a defender died elsewhere',
+    (minutes) => {
+      visit(startingRegion(2));
+      act('fixtureCaravan:ambush');
+      read();
+      expect(interaction()?.groupDefenderIds).toContain('fixtureHiredGuard');
+      state().world.actions.changeTime(minutes);
+      act('fixture:groupEndTestBattle');
+      expect(state().ui.currentScreen).toBe('regionMap');
+      const next = createRegionSimulation(state());
+      expect(Boolean(next.pois.fixtureHiredGuard)).toBe(minutes === 54);
+      expect(next.pois.fixtureCaravan.group?.awareness.observations.$player.ignoreUntil).toBe(
+        next.currentTime + 15 * 60_000,
+      );
+    },
+  );
+
   it('keeps the short ambush independent of the den and its patrols', () => {
     expect(state().poiSlice.pois.fixtureDogDen).toBeUndefined();
   });
@@ -150,7 +169,7 @@ describe('Player attacks on an escorted group', () => {
   });
 
   it('lets guards catch up during a conversation and omits the unidentified guard from the log', () => {
-    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
+    markFixturePoiForRemoval('fixtureAggressiveGroup');
     const sim = createRegionSimulation(state());
     sim.pois.fixtureHiredGuard.position.x += 300;
     sim.pois.fixtureHiredGuard.discoveryState = 'hidden';
@@ -186,7 +205,7 @@ describe('Player attacks on an escorted group', () => {
   });
 
   it('excludes a guard marked for removal before the daily sweep', () => {
-    state().poiSlice.actions.markPoiForRemoval('fixtureHiredGuard');
+    markFixturePoiForRemoval('fixtureHiredGuard');
     visit(createRegionSimulation(state()));
     act('fixtureCaravan:ambush');
     expect(interaction()?.groupDefenderIds).toEqual(['fixtureCaravan', 'fixturePatrol']);
@@ -269,7 +288,7 @@ describe('Escort fixture in the world', () => {
   });
 
   it('holds a talking guard for an hour and resumes escorting from the same position', () => {
-    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
+    markFixturePoiForRemoval('fixtureAggressiveGroup');
     const sim = createRegionSimulation(state());
     const poi = sim.pois.fixtureHiredGuard;
     sim.partyPosition = { ...poi.position };
@@ -309,12 +328,36 @@ describe('Escort fixture in the world', () => {
     const memory = reopened.pois.fixtureCaravan.group?.awareness;
     expect(memory?.battleAlarms?.fixtureAggressiveGroup.position).toEqual(source.position);
     expect(memory?.observations.fixtureAggressiveGroup).toBeUndefined();
-    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
+    markFixturePoiForRemoval('fixtureAggressiveGroup');
     const resumed = createRegionSimulation(state());
     expect(resumed.pois.fixtureCaravan.group?.awareness).toMatchObject({
       maneuver: { type: 'ordinary' },
     });
     expect(resumed.pois.fixtureCaravan.group?.awareness.battleAlarms).toBeUndefined();
+  });
+
+  it('publishes the raid immediately when a click falls just after contact within a step', () => {
+    const selectRaider = (timestamp: number) => {
+      const controller = new RegionController(startingRegion(2), synchronizeRegion);
+      controller.setSpeed(1, 0);
+      controller.moveToPoi('fixtureAggressiveGroup', timestamp);
+      return controller;
+    };
+    // В засаде с seed 2 контакт приходится между 2565 и 2566 мс реального времени.
+    const before = selectRaider(2565);
+    expect(before.hud.getState().target).toEqual({ type: 'poi', poiId: 'fixtureAggressiveGroup' });
+    before.advance(0.04);
+    expect(before.hud.getState()).toMatchObject({ paused: true, targetLost: true });
+    const nextRoll = gameRng();
+
+    const after = selectRaider(2566);
+    expect(after.getSimulation().activeBattles).toHaveLength(1);
+    const live = after.hud.getState();
+    expect(live).toMatchObject({ paused: false, target: null, targetLost: false });
+    expect(live.battles).toHaveLength(1);
+    expect(live.battleSmoke).toHaveLength(1);
+    expect(live.medallions.map(({ id }) => id)).not.toContain('fixtureAggressiveGroup');
+    expect(gameRng()).toBe(nextRoll);
   });
 
   it('starts a raid from the initial positions without scripted orders', () => {
@@ -334,8 +377,8 @@ describe('Escort fixture in the world', () => {
   });
 
   it('sends the mercenaries out of the region and releases the local patrol after removal', () => {
-    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
-    state().poiSlice.actions.markPoiForRemoval('fixtureCaravan');
+    markFixturePoiForRemoval('fixtureAggressiveGroup');
+    markFixturePoiForRemoval('fixtureCaravan');
     expect(guard().group?.longTermGoal).toEqual({
       type: 'route',
       stops: [],

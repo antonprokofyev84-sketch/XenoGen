@@ -2,12 +2,26 @@
 name: refactoring
 description: Simplify existing code while preserving observable behavior. Use for restructuring, removing duplicated state, or consolidating transitions. Compare before and after, including seeded gameplay scenarios. Keep changes to game rules separate.
 metadata:
-  version: 1.2.0
+  version: 1.3.0
 ---
 
 # Refactoring
 
 Start from [the project rules](../../../AGENTS.md) and the agreed observable contract. Preserve decisions, timing guarantees and allowed variation. Treat an explicitly requested behavior change as a separate fix with its own regression test.
+
+## Check the model before preserving it
+
+- Separate user decisions, documented rules, actual outcomes and implementation choices.
+  A passing test may preserve an assumption. If the simplest model changes the rule,
+  identify that difference and keep it outside a behavior-preserving refactor.
+- Trace existing decisions across systems with the [architecture workflow](../code-review/references/architecture.md).
+  Check which actor made the choice, for which target, when it expires and what permits
+  another roll. Check for duplicate decisions even when the types and names differ.
+- Try removing a field together with its supporting transitions. State what the player
+  would lose, and which states, writes or synchronization paths the alternative eliminates.
+  Compare the same ordinary scene, interruption and coincident events at typical game scale.
+- For a large refactor, work one scenario at a time. Preserve a list of the fields and
+  boundaries reviewed. Recheck the combined outcome after integrating each part.
 
 ## Preserve the behavior that matters
 

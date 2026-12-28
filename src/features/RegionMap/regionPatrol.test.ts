@@ -10,7 +10,11 @@ import { regionPoiPresentation } from '@/systems/region/groupPresentation';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
-import { setFixtureRegionTime, startRegionGame } from '@/systems/world/testRegionEntry';
+import {
+  markFixturePoiForRemoval,
+  setFixtureRegionTime,
+  startRegionGame,
+} from '@/systems/world/testRegionEntry';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
 const state = () => useGameState.getState();
@@ -89,7 +93,7 @@ describe('Patrol world persistence', () => {
       const before = patrol();
       const changed = vi.fn();
       const unsubscribe = useGameState.subscribe(changed);
-      state().poiSlice.actions.markPoiForRemoval('fixtureRegionWorkshop');
+      markFixturePoiForRemoval('fixtureRegionWorkshop');
       unsubscribe();
       expect(changed).toHaveBeenCalledTimes(1);
       expect(patrol().group?.longTermGoal).toEqual({ type: 'wander' });

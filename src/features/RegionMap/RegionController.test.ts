@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GAME_MINUTES_PER_REAL_SECOND,
   PLAYER_REGION_SPEED,
+  REGION_GROUND_CANCEL_DISTANCE,
   REGION_POI_CONTACT_DISTANCE,
 } from '@/data/region.rules';
 import { regionDistance } from '@/systems/region/movement';
@@ -233,7 +234,7 @@ describe('Region movement and fixed steps', () => {
     instance.advance(1);
     expect(instance.getSimulation().partyPosition.x).toBeCloseTo(current.x);
     const stopped = { ...instance.getSimulation().partyPosition };
-    instance.moveToPoint({ x: stopped.x + 1, y: stopped.y });
+    instance.moveToPoint({ x: stopped.x + REGION_GROUND_CANCEL_DISTANCE, y: stopped.y });
     expect(instance.hud.getState()).toMatchObject({ paused: true, target: null });
     const time = instance.getSimulation().currentTime;
     instance.setSpeed(4);
@@ -270,11 +271,32 @@ describe('Region movement and fixed steps', () => {
     expect(instance.hud.getState()).toMatchObject({ paused: true, target: null });
     instance.moveToPoint({ x: -40, y: 3000 });
     expect(instance.hud.getState().target).toEqual({ type: 'point', position: { x: 0, y: 1600 } });
+    const active = instance.hud.getState();
+    instance.moveToPoi('missing');
+    expect(instance.hud.getState()).toBe(active);
     const hidden = simulation();
     hidden.pois.hub.discoveryState = 'hidden';
     const invisible = controller(hidden).instance;
     invisible.moveToPoi('hub');
     expect(invisible.hud.getState()).toMatchObject({ paused: true, target: null });
+  });
+
+  it('keeps an arrival in the unfinished step ahead of a new route command', () => {
+    const initial = simulation();
+    const time = initial.currentTime;
+    initial.pois.hub.position = {
+      x: initial.partyPosition.x + REGION_POI_CONTACT_DISTANCE + PLAYER_REGION_SPEED * 0.05,
+      y: initial.partyPosition.y,
+    };
+    const { instance } = controller(initial);
+    instance.moveToPoi('hub', 0);
+    instance.moveToPoint({ x: 500, y: 500 }, 30);
+    expect(instance.hud.getState()).toMatchObject({
+      paused: true,
+      arrivedPoiId: 'hub',
+      target: null,
+    });
+    expect(instance.getSimulation().currentTime).toBe(time + 3000);
   });
 
   it('starts moving just outside contact range and stops at the exact vertical boundary', () => {
@@ -288,24 +310,29 @@ describe('Region movement and fixed steps', () => {
     expect(instance.hud.getState()).toMatchObject({ paused: true, arrivedPoiId: 'hub' });
   });
 
-  it('processes a POI on the contact boundary immediately while paused at unchanged game time', () => {
-    const initial = simulation();
-    initial.partyPosition = { x: 1000 - REGION_POI_CONTACT_DISTANCE, y: 1000 };
-    const { instance, synchronize } = controller(initial);
-    const time = initial.currentTime;
-    instance.moveToPoi('hub');
-    expect(instance.hud.getState()).toMatchObject({
-      paused: true,
-      target: null,
-      arrivedPoiId: 'hub',
-    });
-    expect(instance.getSimulation().currentTime).toBe(time);
-    expect(instance.getSimulation().partyPosition).toEqual({
-      x: 1000 - REGION_POI_CONTACT_DISTANCE,
-      y: 1000,
-    });
-    expect(synchronize).not.toHaveBeenCalled();
-  });
+  it.each([
+    { offset: 0, contact: true },
+    { offset: 1e-7, contact: true },
+    { offset: 1.1e-7, contact: false },
+  ])(
+    'checks the contact boundary at offset $offset without advancing time',
+    ({ offset, contact }) => {
+      const initial = simulation();
+      initial.partyPosition = { x: 0, y: 1000 };
+      initial.pois.hub.position = { x: REGION_POI_CONTACT_DISTANCE + offset, y: 1000 };
+      const { instance, synchronize } = controller(initial);
+      const time = initial.currentTime;
+      instance.moveToPoi('hub');
+      expect(instance.hud.getState()).toMatchObject({
+        paused: contact,
+        target: contact ? null : { type: 'poi', poiId: 'hub' },
+        arrivedPoiId: contact ? 'hub' : null,
+      });
+      expect(instance.getSimulation().currentTime).toBe(time);
+      expect(instance.getSimulation().partyPosition).toEqual({ x: 0, y: 1000 });
+      expect(synchronize).not.toHaveBeenCalled();
+    },
+  );
 
   it('splits a fixed step at a time slot boundary and continues after synchronization', () => {
     const initial = simulation();

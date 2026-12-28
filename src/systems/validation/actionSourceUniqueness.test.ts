@@ -110,6 +110,30 @@ describe('Action source uniqueness', () => {
     ).toEqual([]);
   });
 
+  it('allows a repeated event across stages of one quest and rejects a concurrent binding', () => {
+    const bundle = createInitialDataBundle();
+    const quest = bundle.quests.fixtureQuest;
+    const { investigate, report } = quest.stages;
+    const repeated = { ...report, interceptorIdsByTarget: investigate.interceptorIdsByTarget };
+    const quests = {
+      ...bundle.quests,
+      fixtureQuest: { ...quest, stages: { ...quest.stages, report: repeated } },
+    };
+    expect(validateInitialData({ ...bundle, quests })).toEqual([]);
+
+    const otherQuest = {
+      name: 'Another quest',
+      description: 'A simultaneous binding',
+      stages: { initialStage: { interceptorIdsByTarget: investigate.interceptorIdsByTarget } },
+    };
+    expect(validateInitialData({ ...bundle, quests: { ...quests, otherQuest } })).toEqual([
+      {
+        path: 'POI-контекст "fixtureHub"',
+        message: expect.stringContaining('Interceptor "fixture:hubEvent"'),
+      },
+    ]);
+  });
+
   it('allows root Actions to be reused by internal Frames', () => {
     const bundle = createInitialDataBundle();
     expect(

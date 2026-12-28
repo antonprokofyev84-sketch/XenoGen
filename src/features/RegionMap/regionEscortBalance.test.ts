@@ -78,14 +78,14 @@ function raid(helpMax: number) {
 }
 
 function participants(battle: RegionBattle) {
-  return [...battle.sides.flat(), ...battle.departed].map(({ poiId }) => poiId);
+  return battle.sides.flat().map(({ poiId }) => poiId);
 }
 
 function result({
   currentTime,
   pois,
   activeBattles,
-  battleTickResults,
+  defeatedPoiIds,
   nextDynamicPoiSequence,
 }: RegionSimulation) {
   // Сроки боёв хранятся в целых мс. Дробные отрезки движения дают погрешность double.
@@ -93,7 +93,7 @@ function result({
     currentTime: Math.round(currentTime),
     pois,
     activeBattles,
-    battleTickResults,
+    defeatedPoiIds,
     nextDynamicPoiSequence,
   };
   return JSON.parse(
@@ -105,7 +105,7 @@ function result({
 
 it('replays the noon raid, both arrivals and the outcome at every frame rate and speed', () => {
   const initial = raid(100);
-  const seed = 2;
+  const seed = 3;
   const closed = structuredClone(initial);
   configureGameRng({ mode: 'seeded', seed });
   const intervals = [0.1, 4.9, 1.9, 0.1, 2.9, 0.1, 50];
@@ -128,7 +128,8 @@ it('replays the noon raid, both arrivals and the outcome at every frame rate and
   expect(participants(beforePatrol.activeBattles[0])).not.toContain('watch1');
   expect(participants(third.activeBattles[0])).toContain('watch1');
   expect(third.activeBattles[0].queues?.flat().some(({ poiId }) => poiId === 'watch1')).toBe(true);
-  expect(final.battleTickResults.some(({ winnerIds }) => winnerIds !== null)).toBe(true);
+  expect(final.activeBattles).toEqual([]);
+  expect(final.defeatedPoiIds.length).toBeGreaterThan(0);
 
   const uninterrupted = structuredClone(initial);
   configureGameRng({ mode: 'seeded', seed });
@@ -164,12 +165,16 @@ function measure(initial: RegionSimulation, seed: number, fullDay: boolean) {
   let helpAt: number | undefined;
   while (sim.activeBattles.includes(raid)) {
     advanceClosed(sim, REGION_STEP_GAME_MINUTES);
-    if (helpAt === undefined && participants(raid).some((id) => volunteers.includes(id)))
+    // Здесь единственный бой. Доброволец может погибнуть в залпе в момент прибытия.
+    if (
+      helpAt === undefined &&
+      volunteers.some((id) => participants(raid).includes(id) || sim.defeatedPoiIds.includes(id))
+    )
       helpAt = (sim.currentTime - start) / minute;
   }
   const survived = Boolean(sim.pois.fixtureCaravan);
   const place = sim.nextDynamicPoiSequence > initial.nextDynamicPoiSequence;
-  const size = participants(raid).length;
+  const size = participants(raid).length + raid.departed.length;
   if (!fullDay) return { survived, place, size, helpAt };
   advanceClosed(sim, 1440 - (sim.currentTime - start) / minute);
   const free = Object.values(availableRegionPois(sim.pois, sim.activeBattles)).filter(

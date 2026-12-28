@@ -193,7 +193,7 @@ it('measures how often the party sees the diamond and reaches the smoke before t
 });
 
 if (benchmark) {
-  it.each([5, 10, 15])(
+  it.each([5, 7, 10, 15])(
     'tracks %i NPC groups over one exact day without the player',
     { timeout: 180000 },
     (count) => {
@@ -207,24 +207,26 @@ if (benchmark) {
         const snapshot = structuredClone(initial);
         const start = snapshot.currentTime;
         const midnight = getNextTimeOfDayStart(start, 'late_night');
-        snapshot.currentTime += 1440 * 60000;
         configureGameRng({ mode: 'seeded', seed });
-        catchUpGroups(snapshot, 1440);
-        const eliminatedBy = (until: number) =>
-          snapshot.battleTickResults.reduce(
-            (total, { time, loserIds }) => (time <= until ? total + loserIds.length : total),
-            0,
-          );
-        for (const [i, hour] of hours.entries())
-          totals[i] += count - eliminatedBy(start + hour * 3600000);
-        const remaining = Object.values(snapshot.pois).filter((poi) => poi.group).length;
-        expect(remaining + eliminatedBy(snapshot.currentTime)).toBe(count);
-        for (const poi of Object.values(snapshot.pois)) {
-          if (poi.templateId !== 'battlefield') continue;
-          places++;
-          // Все battlefield в этой выборке создаются при завершении боя с известным createdAt.
-          if (poi.createdAt! <= midnight) beforeMidnight++;
+        // Снимаем статистику на границах, в том числе перед обработкой полуночи.
+        const times = hours.map((hour) => start + hour * 3600000);
+        const checkpoints = new Set([...times, midnight]);
+        for (const until of [...checkpoints].sort((a, b) => a - b)) {
+          const minutes = (until - snapshot.currentTime) / 60_000;
+          snapshot.currentTime = until;
+          catchUpGroups(snapshot, minutes, undefined, start);
+          const index = times.indexOf(until);
+          if (index >= 0) totals[index] += count - snapshot.defeatedPoiIds.length;
+          if (until === midnight)
+            beforeMidnight += Object.values(snapshot.pois).filter(
+              (poi) => poi.templateId === 'battlefield',
+            ).length;
         }
+        const remaining = Object.values(snapshot.pois).filter((poi) => poi.group).length;
+        expect(remaining + snapshot.defeatedPoiIds.length).toBe(count);
+        places += Object.values(snapshot.pois).filter(
+          (poi) => poi.templateId === 'battlefield',
+        ).length;
       }
       console.info({
         tick,

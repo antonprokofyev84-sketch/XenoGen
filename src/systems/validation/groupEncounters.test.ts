@@ -9,6 +9,24 @@ describe('Group encounter initial data', () => {
   it('accepts all encounter Frames, Interceptors and Actions', () => {
     expect(validateInitialData(createInitialDataBundle())).toEqual([]);
   });
+  it('checks the separate forceExit scene without mixing its Actions into the slot root', () => {
+    const bundle = createInitialDataBundle();
+    const slot = 'fixtureHub/keeper';
+    const issues = validateInitialData({
+      ...bundle,
+      frames: {
+        ...bundle.frames,
+        [slot]: { actionIds: ['fixture:dailyRumor', 'fixture:provokeVisitor'] },
+        [slot + ':forceExit']: { actionIds: ['fixture:dailyRumor', 'fixture:groupSpeak'] },
+      },
+    });
+    expect(issues).toEqual([
+      {
+        path: 'ACTION_DEFINITIONS.fixture:groupSpeak',
+        message: expect.stringContaining('мобильной группы'),
+      },
+    ]);
+  });
   it('rejects a map attack and its follow-up inside a nested POI', () => {
     const bundle = createInitialDataBundle();
     const issues = validateInitialData({

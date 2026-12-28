@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ESCORT_TEMPLATES } from '@/data/initial/fixtures/escort.fixture';
 import { battleKey, createParticipant } from '@/systems/region/battleParticipants';
-import { reviewVolunteers } from '@/systems/region/battleVolunteers';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { availableRegionPois, resolveBattleTicks } from '@/systems/region/groupBattle';
 import {
@@ -16,6 +15,7 @@ import * as reactions from '@/systems/region/groupReaction';
 import { planGroupStep } from '@/systems/region/groupStep';
 import {
   createTestGroup,
+  testObservation,
   testRegionSnapshot,
   testVolunteerOrder,
 } from '@/systems/region/testGroup';
@@ -54,6 +54,33 @@ function scene(attackers = 1, defenders = 1) {
 
 describe('Readiness on arrival', () => {
   it.each([true, false])(
+    'reserves guards first and prevents allies joining opposite sides (duty %s)',
+    (duty) => {
+      const { sim, battle, a, b } = scene();
+      a.group.faction = 'traders';
+      b.group.faction = 'scavengers';
+      for (const id of ['d', 'c']) sim.pois[id] = squad('independents');
+      orderBattleAssist(sim, 'c', battle, testVolunteerOrder(0));
+      orderBattleAssist(
+        sim,
+        'd',
+        battle,
+        duty ? { type: 'escort', side: 1 } : testVolunteerOrder(1),
+      );
+      const arrivals = ['d', 'c'].map((poiId) => ({ poiId, battleId: battleKey(battle) }));
+      joinReinforcements(
+        sim,
+        availableRegionPois(sim.pois, sim.activeBattles),
+        arrivals,
+        sim.currentTime,
+      );
+      expect(battle.sides.map((side) => side.map((p) => p.poiId))).toEqual(
+        duty ? [['a'], ['b', 'd']] : [['a', 'c'], ['b']],
+      );
+      expect(sim.pois[duty ? 'c' : 'd'].group?.awareness.maneuver.type).toBe('ordinary');
+    },
+  );
+  it.each([true, false])(
     'reserves one voluntary place per caravan only on acceptance, first ready = %s',
     (ready) => {
       const { sim, battle } = scene();
@@ -70,7 +97,12 @@ describe('Readiness on arrival', () => {
         orderBattleAssist(sim, poiId, battle, testVolunteerOrder(1));
         return { poiId, battleId: battleKey(battle) };
       });
-      joinReinforcements(sim, availableRegionPois(sim.pois, sim.activeBattles), arrivals);
+      joinReinforcements(
+        sim,
+        availableRegionPois(sim.pois, sim.activeBattles),
+        arrivals,
+        sim.currentTime,
+      );
       expect(battle.sides[1].map((p) => p.poiId)).toEqual(['b', ready ? 'c' : 'd']);
       expect(battle.consideredBy[ready ? 'd' : 'c']).toBe(true);
     },
@@ -152,6 +184,7 @@ describe('Readiness on arrival', () => {
         sim,
         availableRegionPois(sim.pois, sim.activeBattles),
         reverse ? arrivals.reverse() : arrivals,
+        sim.currentTime,
       );
       return { battle, next: rng.gameRng() };
     }
@@ -162,6 +195,41 @@ describe('Readiness on arrival', () => {
 });
 
 describe('Changes while a volunteer is on the way', () => {
+  it.each([59_999, 60_000])(
+    'uses memory valid at reinforcement arrival (%i ms), even in a long background step',
+    (arrivedAt) => {
+      const { sim, battle } = scene();
+      const patrol = squad('independents', 1, 1100);
+      const arrival = squad('traders');
+      Object.assign(sim.pois, { patrol, arrival });
+      patrol.group.awareness.observations.arrival = testObservation(
+        arrival.position,
+        { action: 'avoid', intent: 'hostile' },
+        { duration: 1 },
+      );
+      orderBattleAssist(sim, 'patrol', battle, testVolunteerOrder(1));
+      orderBattleAssist(sim, 'arrival', battle, { type: 'escort', side: 1 });
+      const roll = vi.spyOn(reactions, 'rollIntent').mockReturnValue('neutral');
+      sim.currentTime = 10 * 60_000;
+      joinReinforcements(
+        sim,
+        availableRegionPois(sim.pois, sim.activeBattles),
+        [{ poiId: 'arrival', battleId: battleKey(battle) }],
+        arrivedAt,
+      );
+      if (arrivedAt === 60_000) {
+        expect(roll.mock.calls).toEqual([[0]]);
+        expect(patrol.group.awareness.maneuver).toMatchObject({
+          type: 'assist',
+          order: { intents: { arrival: 'neutral' } },
+        });
+      } else {
+        expect(roll).not.toHaveBeenCalled();
+        expect(patrol.group.awareness.maneuver.type).toBe('ordinary');
+      }
+    },
+  );
+
   it('continues despite a loss of readiness and only refuses at the contact radius in the background', () => {
     const { sim, battle } = scene(20, 10);
     const first = squad('independents', 10);
@@ -185,26 +253,8 @@ describe('Changes while a volunteer is on the way', () => {
     expect(battle.sides[1].map((p) => p.poiId)).toEqual(['b', 'first']);
   });
 
-  it('never switches sides or revives a cancelled order when known factions trade places', () => {
-    const { sim, battle } = scene();
-    const patrol = squad('independents', 1, 1100);
-    sim.pois.patrol = patrol;
-    orderBattleAssist(sim, 'patrol', battle, testVolunteerOrder(1));
-    patrol.group.awareness.detour = { destination: battle.position, waypoint: { x: 750, y: 680 } };
-    const roll = vi.spyOn(reactions, 'rollIntent');
-    const [left, right] = battle.sides;
-    [left[0], right[0]] = [right[0], left[0]];
-    reviewVolunteers(sim.pois, battle, 'arrival');
-    expect(battle.consideredBy.patrol).toBe(true);
-    expect(patrol.group.awareness).toEqual({ observations: {}, maneuver: { type: 'ordinary' } });
-    [left[0], right[0]] = [right[0], left[0]];
-    reviewVolunteers(sim.pois, battle, 'arrival');
-    expect(roll).not.toHaveBeenCalled();
-    expect(patrol.group.awareness.maneuver.type).toBe('ordinary');
-    expect(battle.consideredBy.patrol).toBe(true);
-  });
   it.each(['neutral', 'hostile'] as const)(
-    'rolls every new faction once before acting on a %s intention',
+    'rolls for every new group once before acting on a %s intention',
     (intent) => {
       const { sim, battle } = scene();
       const patrol = squad('independents', 1, 1100);
@@ -213,6 +263,7 @@ describe('Changes while a volunteer is on the way', () => {
       orderBattleAssist(sim, 'patrol', battle, order);
       const rolls = vi
         .spyOn(reactions, 'rollIntent')
+        .mockReturnValueOnce('neutral')
         .mockReturnValueOnce(intent)
         .mockReturnValueOnce('neutral');
       const chance = vi.spyOn(rng, 'rollChance');
@@ -224,18 +275,19 @@ describe('Changes while a volunteer is on the way', () => {
         sim.pois[id] = squad(faction);
         orderBattleAssist(sim, id, battle, {
           ...testVolunteerOrder(1),
-          intents: { raiders: 'hostile', independents: 'neutral' },
+          intents: { a: 'hostile', b: 'neutral' },
         });
       }
       planGroupStep(sim).finish(0);
       expect(battle.sides[1].map((p) => p.poiId)).toEqual(['b', 'c', 'd', 'e']);
-      expect(rolls.mock.calls).toEqual([[0], [0]]);
+      expect(rolls.mock.calls).toEqual([[0], [0], [0]]);
       expect(chance).not.toHaveBeenCalled();
       expect(order.intents).toEqual({
-        raiders: 'hostile',
-        independents: 'sympathetic',
-        scavengers: intent,
-        traders: 'neutral',
+        a: 'hostile',
+        b: 'sympathetic',
+        c: 'neutral',
+        d: intent,
+        e: 'neutral',
       });
       expect(order.pStart).toBe(72.125);
       if (intent === 'hostile') {
@@ -265,33 +317,44 @@ describe('Changes while a volunteer is on the way', () => {
       orderBattleAssist(sim, 'patrol', battle, {
         ...testVolunteerOrder(1),
         intents: {
-          beasts: 'neutral',
-          independents: 'sympathetic',
-          traders: hasMotive ? 'sympathetic' : 'neutral',
+          a: 'neutral',
+          b: 'sympathetic',
+          d: hasMotive ? 'sympathetic' : 'neutral',
         },
       });
       const roll = vi.spyOn(reactions, 'rollIntent');
+      patrol.group.awareness.detour = {
+        destination: battle.position,
+        waypoint: { x: 750, y: 680 },
+      };
       sim.currentTime = 5 * 60_000;
-      const outcomes = resolveBattleTicks(sim, sim.currentTime);
-      expect(outcomes).toMatchObject([{ loserIds: ['b'], winnerIds: null }]);
+      resolveBattleTicks(sim, sim.currentTime);
+      expect(sim.defeatedPoiIds).toEqual(['b']);
+      expect(sim.activeBattles).toHaveLength(1);
       expect(roll).not.toHaveBeenCalled();
       if (!hasMotive) {
         expect(battle.consideredBy.patrol).toBe(true);
         expect(patrol.group.awareness.maneuver).toEqual({ type: 'ordinary' });
+        expect(patrol.group.awareness.detour).toBeUndefined();
         return;
       }
       expect(patrol.group.awareness.maneuver.type).toBe('assist');
+      const { maneuver } = patrol.group.awareness;
+      if (maneuver.type !== 'assist' || maneuver.order.type !== 'volunteer')
+        throw new Error('Expected the patrol to stay on its way');
+      expect(maneuver.order.intents).toEqual({ a: 'neutral', d: 'sympathetic' });
+      roll.mockReturnValue('neutral');
       sim.pois.e = squad('independents');
       orderBattleAssist(sim, 'e', battle, {
         ...testVolunteerOrder(1),
-        intents: { beasts: 'hostile', traders: 'neutral' },
+        intents: { a: 'hostile', d: 'neutral' },
       });
       planGroupStep(sim).finish(0);
       expect(battle.sides[1].map((p) => p.poiId)).toEqual(['d', 'e']);
-      expect(roll).not.toHaveBeenCalled();
+      expect(roll.mock.calls).toEqual([[0]]);
       expect(patrol.group.awareness.maneuver).toMatchObject({
         type: 'assist',
-        order: { side: 1, pStart: 100, intents: { independents: 'sympathetic' } },
+        order: { side: 1, pStart: 100, intents: { a: 'neutral', d: 'sympathetic', e: 'neutral' } },
       });
     },
   );

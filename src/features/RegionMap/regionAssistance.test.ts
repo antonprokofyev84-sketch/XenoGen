@@ -7,6 +7,7 @@ import { battleContact, startGroupBattles } from '@/systems/region/groupContacts
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { stepRegion } from '@/systems/region/stepRegion';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
+import { markFixturePoiForRemoval } from '@/systems/world/testRegionEntry';
 
 afterEach(() => configureGameRng({ mode: 'random' }));
 
@@ -47,7 +48,7 @@ describe('Faction assistance in a synchronized region', () => {
       expect(order).toEqual({
         type: 'volunteer',
         side: 0,
-        intents: { raiders: 'sympathetic', traders: 'hostile' },
+        intents: { fixtureAggressiveGroup: 'sympathetic', fixtureCaravan: 'hostile' },
         pStart: 90,
       });
     useGameState.getState().world.actions.synchronizeRegion(sim);
@@ -69,7 +70,7 @@ describe('Faction assistance in a synchronized region', () => {
     stepRegion(reopened, 0.1);
     expect(gameRng()).toBe(createSeededRng(1)());
     expect(memory.maneuver).toEqual(maneuver);
-    useGameState.getState().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
+    markFixturePoiForRemoval('fixtureAggressiveGroup');
     const cancelled = createRegionSimulation(useGameState.getState());
     expect(cancelled.activeBattles).toEqual([]);
     expect(cancelled.pois.fixturePatrol.group?.awareness.maneuver.type).toBe('ordinary');

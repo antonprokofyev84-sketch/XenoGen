@@ -18,7 +18,7 @@ import type {
   GroupFleeManeuver,
   GroupReaction,
 } from '@/types/groupReaction.types';
-import type { RegionPoi, RegionPoint } from '@/types/region.types';
+import type { MobileRegionPoi, RegionPoi, RegionPoint } from '@/types/region.types';
 
 const size = { width: 1600, height: 1600 };
 const center = { x: 800, y: 800 };
@@ -34,7 +34,7 @@ const memory = (observations: GroupAwareness['observations']): GroupAwareness =>
   observations,
   maneuver: { type: 'ordinary' },
 });
-const hunter = (awareness: GroupAwareness): RegionPoi => {
+const hunter = (awareness: GroupAwareness): MobileRegionPoi => {
   prepare(awareness);
   return {
     position: { ...center },
@@ -177,10 +177,8 @@ describe('Selecting and retaining a pursuit target', () => {
     prepareGroupMovement(testRegionSnapshot({ hunter: poi }, size, 0));
     expect(state.maneuver).toMatchObject({ type: 'flee', task: 'withdraw' });
     const stationary = hunter(memory({ n: observe({ x: 900, y: 800 }, 'neutral') }));
-    // hunter creates a mobile actor.
-    stationary.group!.baseWalkSpeed = 24;
-    // hunter() создаёт мобильного актора; меняем его собственное базовое занятие.
-    stationary.group!.longTermGoal = { type: 'stationary' };
+    stationary.group.baseWalkSpeed = 24;
+    stationary.group.longTermGoal = { type: 'stationary' };
     expect(prepareGroupMovement(testRegionSnapshot({ stationary }, size, 0)).minutes).toBe(
       Infinity,
     );
@@ -198,8 +196,7 @@ describe('Selecting and retaining a pursuit target', () => {
     advanceGroupAwareness(snapshot, 2, 2 * 60_000);
     prepareGroupMovement(snapshot);
     expect(groupDestination(poi, snapshot.activeBattles)).toEqual({ x: 600, y: 800 });
-    // hunter() создаёт group с scout; повышаем силу только этого наблюдателя.
-    poi.group!.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
+    poi.group.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });
@@ -218,8 +215,7 @@ describe('Selecting and retaining a pursuit target', () => {
     const snapshot = testRegionSnapshot(pois, size, 0);
     prepareGroupMovement(snapshot);
     expect(state.maneuver.type).toBe('ordinary');
-    // hunter() создал реагирующую группу с scout.
-    poi.group!.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
+    poi.group.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });
@@ -397,8 +393,7 @@ describe('Multi-threat steering', () => {
     advanceGroupAwareness(snapshot, 2, 2 * 60_000);
     prepareGroupMovement(snapshot);
     expect(groupDestination(poi, snapshot.activeBattles)).toEqual(first);
-    // hunter() создал group с scout; новый успешный осмотр видит цель с другой стороны.
-    poi.group!.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
+    poi.group.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });

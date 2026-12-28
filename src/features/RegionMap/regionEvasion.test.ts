@@ -15,9 +15,10 @@ import { groupDestination } from '@/systems/region/groupMovement';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { regionDistance } from '@/systems/region/movement';
 import { createRegionSimulation } from '@/systems/region/snapshot';
+import { expectMobilePoi } from '@/systems/region/testGroup';
 import { advance } from '@/systems/region/testGroupContact';
 import { configureGameRng } from '@/systems/rolls/rng';
-import { startRegionGame } from '@/systems/world/testRegionEntry';
+import { markFixturePoiForRemoval, startRegionGame } from '@/systems/world/testRegionEntry';
 import type { GroupFleeManeuver } from '@/types/groupReaction.types';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
@@ -278,8 +279,8 @@ describe('Caught fleeing groups', () => {
     'holds the group without reviving expired knowledge on release (hour-long talk: %s)',
     (talk) => {
       // Изолируем выход из встречи от боя с подошедшим за час преследователем.
-      state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
-      state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
+      markFixturePoiForRemoval('fixtureAggressiveGroup');
+      markFixturePoiForRemoval('fixturePatrol');
       const instance = controller();
       instance.moveToPoi('fixtureCaravan');
       instance.confirmEntry();
@@ -311,7 +312,7 @@ describe('Caught fleeing groups', () => {
       reopened.togglePause();
       reopened.advance(1 / GAME_MINUTES_PER_REAL_SECOND);
       const sim = reopened.getSimulation();
-      const group = sim.pois.fixtureCaravan;
+      const group = expectMobilePoi(sim, 'fixtureCaravan');
       if (!talk) {
         expect(group.position.x).toBeGreaterThan(position.x);
         expect(groupDestination(group, sim.activeBattles)).toEqual(waypoint);

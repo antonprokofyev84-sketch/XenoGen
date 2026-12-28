@@ -32,8 +32,8 @@ afterEach(() => configureGameRng({ mode: 'random' }));
 const runSpeed = defaultGroupSpeed * NPC_PACE_SPEED.run;
 function reinforcement(x: number, faction = 'independents') {
   const poi = group(x);
-  // group() создаёт мобильный POI с профилем движения.
-  poi.group = { ...poi.group!, faction, windows: { help: { max: 100 } } };
+  poi.group.faction = faction;
+  poi.group.windows = { help: { max: 100 } };
   return poi;
 }
 function withReinforcement(delay: number, seed = 13, time = 0) {
@@ -54,13 +54,9 @@ describe('Reinforcements on the way to an active battle', () => {
     advance(sim, 5);
     // C успевает выстрелить, принимает урон вместо B и погибает одновременно с A.
     const timely = offset <= 0;
-    expect(sim.groupBattles).toMatchObject([
-      {
-        time: 300_000,
-        winnerIds: timely ? ['b'] : ['a'],
-        loserIds: timely ? ['a', 'c'] : ['b'],
-      },
-    ]);
+    expect(sim.currentTime).toBe(300_000);
+    expect(sim.defeatedPoiIds).toEqual(timely ? ['a', 'c'] : ['b']);
+    expect(sim.pois[timely ? 'b' : 'a']).toBeDefined();
     expect(sim.activeBattles).toEqual([]);
     expect(c.group?.awareness.maneuver).toEqual({ type: 'ordinary' });
     expect(c.group?.stamina).toBeCloseTo(100 - Math.min(5, delay), 9);
@@ -70,7 +66,7 @@ describe('Reinforcements on the way to an active battle', () => {
     expect(c.position.x).toBeCloseTo(expectedX, 7);
   });
 
-  it('joins after an empty volley without changing its deadline or rolling new conditions', () => {
+  it('joins after an empty volley without restarting the battle or rolling new conditions', () => {
     const { sim, battle, c } = withReinforcement(5.01, 8);
     advance(sim, 5);
     expect(battle.sides[1]).toHaveLength(1);
@@ -80,7 +76,7 @@ describe('Reinforcements on the way to an active battle', () => {
     before.sides[1].push({ poiId: 'c', initialHeadcount: 1 });
     before.queues?.[1].push({ poiId: 'c', damageTaken: 0 });
     expect(battle).toEqual(before);
-    expect(battle.nextTickAt).toBe(600_000);
+    expect(battle.startedAt).toBe(0);
     const expected = createSeededRng(8);
     for (let i = 0; i < 4; i++) expected();
     expect(gameRng()).toBe(expected());
@@ -101,7 +97,7 @@ describe('Reinforcements on the way to an active battle', () => {
       advance(sim, 1);
       expectBattleQueues(sim, battle);
       expect(battle.queues?.[0]).toBe(attackers);
-      expect(battle.nextTickAt).toBe(600_000);
+      expect(battle.startedAt).toBe(0);
       // Точность, два d12 первого залпа, две перестановки для трёх бойцов.
       const expected = createSeededRng(0);
       for (let i = 0; i < 5; i++) expected();
@@ -129,7 +125,6 @@ describe('Reinforcements on the way to an active battle', () => {
       sim.pois.d = { ...sim.pois.d, ...createTestGroup({ headcount: 2 }) };
       orderBattleAssist(sim, 'e', battle, testVolunteerOrder(0));
       orderBattleAssist(sim, 'd', battle, { type: 'escort', side: 0 });
-      orderBattleAssist(sim, 'a', battle, testVolunteerOrder(1));
       expect(battle.consideredBy).toEqual({ c: true, e: true, d: true });
       expect(c.group?.awareness.maneuver).toMatchObject({ order: testVolunteerOrder(1) });
       expect(sim.pois.e.group?.awareness.maneuver).toMatchObject({ order: testVolunteerOrder(0) });
@@ -171,7 +166,7 @@ describe('Reinforcements on the way to an active battle', () => {
     expect(battle.sides[1]).toHaveLength(1);
     expect(sim.activeBattles[1]).toMatchObject({
       initiatorId: 'd',
-      nextTickAt: (time + 5) * 60_000,
+      startedAt: time * 60_000,
       sides: [[{ poiId: 'c' }], [{ poiId: 'd' }]],
     });
     expect(battle.consideredBy).toEqual({ c: true });
@@ -223,7 +218,7 @@ describe('Reinforcements on the way to an active battle', () => {
       gameRng(); // Условия уже зафиксированы в копии активного боя.
       closed.currentTime = start + 300_000;
       catchUpGroups(closed, 5);
-      expect(closed.groupBattles).toEqual(sim.groupBattles);
+      expect(closed.defeatedPoiIds).toEqual(sim.defeatedPoiIds);
       expect(closed.activeBattles).toEqual(sim.activeBattles);
       expect(closed.pois.c).toEqual(c);
       expect(gameRng()).toBe(next);
@@ -248,7 +243,7 @@ describe('Reinforcements on the way to an active battle', () => {
       sim.movementTarget = { type: 'poi', poiId: 'c' };
       expect(stepRegion(sim, 5).pauseReason).toEqual({ type: 'targetLost' });
       expect(sim.movementTarget).toBeNull();
-      expect(sim.groupBattles).toMatchObject([{ winnerIds: [winner] }]);
+      expect(['a', 'b', 'c'].filter((id) => sim.pois[id])).toEqual([winner]);
       expect(sim.activeBattles).toEqual([]);
       expect(sim.pois.c !== undefined).toBe(winner === 'c');
     },
@@ -259,7 +254,7 @@ describe('Reinforcements on the way to an active battle', () => {
     const position = { ...c.position };
     sim.currentTime = 2 * 60_000;
     catchUpGroups(sim, 2, 'c');
-    expect(sim.groupBattles).toEqual([]);
+    expect(sim.defeatedPoiIds).toEqual([]);
     expect(c.position).toEqual(position);
     expect(c.group?.awareness.maneuver.type).toBe('assist');
     expect(battle.sides[1]).toHaveLength(1);
@@ -276,7 +271,7 @@ describe('Reinforcements on the way to an active battle', () => {
     // withReinforcement создаёт мобильное подкрепление C.
     const helper = c.group!;
     if (order.type === 'escort') {
-      helper.longTermGoal = { type: 'escort', targetPoiId: 'b', followDistance: 74 };
+      helper.longTermGoal = { type: 'escort', escortTargetId: 'b', followDistance: 74 };
       orderBattleAssist(sim, 'c', battle, order);
     }
     helper.awareness.observations.$player = testObservation(
@@ -337,7 +332,7 @@ describe('Reinforcements on the way to an active battle', () => {
     c.discoveryState = 'revealed';
     expect(display().medallions[0]).toMatchObject({
       maneuver: 'assist',
-      activity: 'Moving to assist',
+      hint: 'Moving to assist',
       pace: 'run',
     });
     expect(display().battles).toEqual([]);

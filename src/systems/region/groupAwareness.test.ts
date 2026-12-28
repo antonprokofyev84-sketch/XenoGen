@@ -11,6 +11,7 @@ import * as reactions from '@/systems/region/groupReaction';
 import { stepRegion } from '@/systems/region/stepRegion';
 import {
   createTestGroup,
+  expectMobilePoi,
   testRegionSimulation,
   testRegionSnapshot,
 } from '@/systems/region/testGroup';
@@ -516,7 +517,10 @@ describe('Pairwise observation and independent intervals', () => {
     tick(sim, 1, null);
     expect(Object.keys(awareness.observations)).toEqual(['c']);
     expect(awareness.observations.c).toEqual(observation());
-    expect(groupDestination(sim.pois.patrol, sim.activeBattles)).toEqual({ x: 400, y: 100 });
+    expect(groupDestination(expectMobilePoi(sim, 'patrol'), sim.activeBattles)).toEqual({
+      x: 400,
+      y: 100,
+    });
     expect(nextGroupAwarenessEvent(sim.pois, sim.currentTime)).toBe(1);
   });
   it('sorts observers and targets by ID independently of source object insertion order', () => {
@@ -619,6 +623,9 @@ describe('Pairwise observation and independent intervals', () => {
     tick(sim, 5, null);
     expect(group(sim.pois.patrol).awareness.observations[PLAYER_REGION_ACTOR_ID]).toBeUndefined();
     stepRegion(sim, 0.1);
-    expect(groupDestination(sim.pois.patrol, sim.activeBattles)).toEqual({ x: 200, y: 100 });
+    expect(groupDestination(expectMobilePoi(sim, 'patrol'), sim.activeBattles)).toEqual({
+      x: 200,
+      y: 100,
+    });
   });
 });

@@ -7,8 +7,13 @@ import { CONTEXT_EXIT_FRAMES } from '@/data/initial/interactionExits';
 import { INTERCEPTOR_DEFINITIONS } from '@/data/initial/interceptors';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { useGameState } from '@/state/useGameState';
+import { configureGameRng } from '@/systems/rolls/rng';
 import { t } from '@/systems/text/i18n';
-import { enterFixtureHub } from '@/systems/world/testRegionEntry';
+import {
+  enterFixtureHub,
+  markFixturePoiForRemoval,
+  startRegionGame,
+} from '@/systems/world/testRegionEntry';
 import { advanceToNextDay } from '@/systems/world/testWorldTime';
 import type { ActionDefinition } from '@/types/action.types';
 import { isNonCellNode } from '@/types/worldNode.types';
@@ -30,18 +35,17 @@ const act = (action: ActionDefinition) => {
 };
 
 beforeEach(() => {
-  useGameState.setState(useGameState.getInitialState(), true);
-  state().characters.actions.resetProtagonist();
-  state().world.actions.startNewGame();
+  startRegionGame();
   // Удаление текущего места проверяется без постороннего NPC-боя и его общего sweep.
-  state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
-  state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
+  markFixturePoiForRemoval('fixtureAggressiveGroup');
+  markFixturePoiForRemoval('fixturePatrol');
   state().inventory.actions.modifyMoney('protagonist', 100);
   enterFixtureHub();
   read();
 });
 
 afterEach(() => {
+  configureGameRng({ mode: 'random' });
   delete ACTION_DEFINITIONS[actionId];
   delete INTERCEPTOR_DEFINITIONS[markerId];
   delete INTERCEPTOR_DEFINITIONS[tailId];
@@ -94,7 +98,7 @@ describe('Marked POI interaction and daily cleanup', () => {
       read();
       const background = interaction()?.currentBackground;
       const history = interaction()?.log;
-      state().poiSlice.actions.markPoiForRemoval('fixtureHub');
+      markFixturePoiForRemoval('fixtureHub');
       expect(state().poiSlice.pois.fixtureHub).toMatchObject({ pendingRemoval: true });
       expect(state().party.currentPartyPosition).toBe('fixtureHub');
       expect(interaction()?.activeFrameId).toBe(CONTEXT_EXIT_FRAMES.poiPendingRemoval);
@@ -218,7 +222,7 @@ describe('Marked POI interaction and daily cleanup', () => {
     read();
     state().inventory.actions.createContainer('fixtureTempSite', { money: 7 });
     state().inventory.actions.createContainer('fixtureOpenSite', { money: 5 });
-    state().poiSlice.actions.markPoiForRemoval('fixtureHub');
+    markFixturePoiForRemoval('fixtureHub');
     expect(state().poiSlice.pois.fixtureHub).toMatchObject({ pendingRemoval: true });
     expect(state().poiSlice.pois.fixtureTempSite).toMatchObject({ pendingRemoval: true });
     expect(interaction()?.activeFrameId).toBe(CONTEXT_EXIT_FRAMES.poiPendingRemoval);

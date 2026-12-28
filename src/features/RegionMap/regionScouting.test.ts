@@ -10,7 +10,7 @@ import { testRegionSimulation } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { resolveRegionPoiName } from '@/systems/world/locationPresentation';
 import { canEnterPoi, resolvePoiEntryBlock } from '@/systems/world/poiEntry';
-import { startRegionGame } from '@/systems/world/testRegionEntry';
+import { markFixturePoiForRemoval, startRegionGame } from '@/systems/world/testRegionEntry';
 import type { RegionSimulation } from '@/types/region.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
 
@@ -247,16 +247,16 @@ describe('Active regional scouting', () => {
   });
 
   it('runs scouting during camp and preserves discovered POIs after resting', () => {
-    state().poiSlice.actions.markPoiForRemoval('fixtureAggressiveGroup');
-    state().poiSlice.actions.markPoiForRemoval('fixturePatrol');
+    markFixturePoiForRemoval('fixtureAggressiveGroup');
+    markFixturePoiForRemoval('fixturePatrol');
     placeCacheUnderParty();
     const instance = controller();
     instance.makeCamp();
-    instance.rest(30);
+    instance.rest(60);
     instance.advance(1);
     expect(instance.getSimulation().pois.fixtureRegionCache.discoveryState).toBe('revealed');
     expect(instance.hud.getState()).toMatchObject({ paused: true, camp: { type: 'idle' } });
-    expect(instance.getSimulation().currentTime).toBe(state().world.currentTime + 30 * 60_000);
+    expect(instance.getSimulation().currentTime).toBe(state().world.currentTime + 60 * 60_000);
     instance.packCamp();
     instance.navigate('characterDetails');
     state().ui.closeCharacterDetails();

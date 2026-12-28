@@ -44,7 +44,7 @@ requirements: кнопку сдачи видно заранее. Десять п
 | `timesMet`                 | Число встреч с указанным NPC                 |
 | `regionLevel`              | Итоговый локальный уровень региона           |
 | `questVar` / `questStatus` | Переменную / статус квеста                   |
-| `groupAlerted` / `groupReaction` / `groupIgnoringPlayer` | [Состояние текущей мобильной группы относительно игрока](region-map-concept.md#выбор-сцены-встречи) |
+| `groupAlerted` / `groupReaction` / `groupIgnoringPlayer` | [Состояние текущей мобильной группы относительно игрока](region-encounters.md#выбор-сцены-встречи) |
 
 Массивы условий работают как AND. Числовые `min`/`max` включительны, `exact`
 проверяет равенство. `questVar` использует `equals` либо `notEquals`;
@@ -104,7 +104,7 @@ encounter может появляться случайно либо быть п�
 | `poi`           | Сделать один обычный шаг к указанному `poiId`                 |
 | `relocateToPoi` | Перенести отряд на любое расстояние в клетку с региональной картой или один из её POI |
 | `trade`         | Открыть торговую модалку в текущем Frame                      |
-| `combat`        | Точка интеграции [боевого сценария](ideas.md)                 |
+| `combat`        | Точка интеграции [боевого сценария](ideas.md#interaction-и-изображения) |
 
 Без transition действие остаётся в текущем Frame. Optional `transition.time`
 подчиняется [контракту времени](interaction-runtime-state-design.md#время-перехода).
@@ -121,15 +121,15 @@ Quest effects указывают `questId` явно. Структурные effe
 Action и Interceptor используют `Effect`. Эффекты выполняются в порядке списка.
 [Изменение параметра региона](RegionParameters.md#изменение-региона) адресует
 корневую клетку текущего POI.
-Эффект [`startGroupBattle`](region-map-concept.md#защитники-при-нападении-игрока)
+Эффект [`startGroupBattle`](region-encounters.md#защитники-при-нападении-игрока)
 фиксирует состав обороны при нападении на группу или статичный POI на карте.
 `groupReprieve` даёт передышку мобильным участникам встречи.
 `noticePlayer` и `setGroupReaction` с `poiId: '$currentPoi'` работают только
-во встрече с мобильной группой по [региональному контракту](region-map-concept.md#выбор-сцены-встречи).
+во встрече с мобильной группой по [региональному контракту](region-encounters.md#выбор-сцены-встречи).
 Необязательный `memoryMinutes` у `setGroupReaction` задаёт срок в минутах по
-[правилам договорённостей](region-map-concept.md#задержка-повторной-атаки).
+[правилам договорённостей](region-encounters.md#задержка-повторной-атаки).
 Эффекты встречи недопустимы в квестовом таймере.
-Для [`onDayPass`](RegionParameters.md#дневные-правила-poi) текущий POI — владелец
+Для [`onDayPass`](world-time.md#дневные-правила-poi) текущий POI — владелец
 правила. [Квестовый таймер](quest-system-design.md#таймеры) использует
 `QuestTimerEffect` без контекста сцены. Для блокировки входа ему нужен явный `poiId`.
 Narrative результата использует [блоки Frame](frame-initial-data-design.md#narrative),
