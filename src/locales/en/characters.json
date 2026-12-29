@@ -26,6 +26,7 @@
     "medicine": "Medicine",
     "charisma": "Charisma",
     "survival": "Survival",
+    "scouting": "Scouting",
     "trade": "Trade"
   },
   "secondaryStats": {

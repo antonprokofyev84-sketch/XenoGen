@@ -1,4 +1,4 @@
-import type { MainStatKey, SecondaryStatKey, SkillKey } from '@/types/character.types';
+import type { MainStatKey, SecondaryStatKey } from '@/types/character.types';
 
 export const mainStatKeys: MainStatKey[] = [
   'str',
@@ -17,17 +17,6 @@ export const secondaryStatsKeys: SecondaryStatKey[] = [
   'meleeAttackPower',
   'critChance',
   'initiative',
-] as const;
-
-export const skillKeys: SkillKey[] = [
-  'melee',
-  'range',
-  'crafting',
-  'science',
-  'medicine',
-  'charisma',
-  'survival',
-  'trade',
 ] as const;
 
 export const initialMainStatValue = 30;

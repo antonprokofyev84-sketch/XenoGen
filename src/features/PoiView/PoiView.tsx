@@ -1,6 +1,11 @@
+/**
+ * Экран посещения места или встречи с мобильной группой. Получает из interactionSlice
+ * текущую сцену, собеседников и уже рассчитанные варианты действий. Пока игрок читает
+ * повествование, навигация недоступна. Открытие истории остаётся локальным состоянием экрана.
+ */
 import { useState } from 'react';
 
-import { GameHud, GameSystemMenu } from '@/components/GameHud/GameHud';
+import { GameSystemMenu, LocationHud } from '@/components/GameHud/GameHud';
 import { interactionSelectors, useGameState } from '@/state/useGameState';
 
 import { InteractionHistory } from './components/InteractionHistory';
@@ -27,6 +32,7 @@ export const PoiView = () => {
     ...options.actions.quest,
   ];
   if (!interaction) return null;
+  const sceneKey = `${interaction.poiId}/${interaction.npcId ?? ''}`;
   return (
     <div className="poiView">
       <SceneViewport>
@@ -38,11 +44,11 @@ export const PoiView = () => {
               : undefined,
           }}
         />
-        <GameHud locationId={interaction.poiId}>
+        <LocationHud locationId={interaction.poiId}>
           <PoiNavigation navigation={options.navigation} disabled={isReading} />
-        </GameHud>
+        </LocationHud>
         <PoiInteractionPanel
-          key={`${interaction.poiId}/${interaction.npcId ?? ''}/${interaction.activeFrameId}/${presentation.reading.mode}`}
+          key={`${sceneKey}/${interaction.activeFrameId}/${presentation.reading.mode}`}
           interaction={interaction}
           presentation={presentation}
           actions={actions}
@@ -52,7 +58,7 @@ export const PoiView = () => {
         />
         {presentation.figure && <NpcFigure figure={presentation.figure} />}
         <NpcPortraitGrid
-          key={`${interaction.poiId}/${interaction.npcId ?? ''}`}
+          key={sceneKey}
           slots={presentation.portraits}
           selectedNpcId={interaction.npcId}
           disabled={isReading || !presentation.isRoot}

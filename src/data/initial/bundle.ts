@@ -6,10 +6,11 @@ import { ITEMS_TEMPLATES_DB } from '@/data/items.templates';
 import type { InitialDataBundle, ReferenceIdSets } from '@/systems/validation/validateInitialData';
 
 import { ACTION_DEFINITIONS } from './actions';
-import { INITIAL_CELLS, START_CELL_ID } from './cells';
+import { INITIAL_CELLS } from './cells';
 import { FRAME_DEFINITIONS } from './frames';
 import { INTERCEPTOR_DEFINITIONS } from './interceptors';
 import { NPC_DEFINITIONS } from './npcs';
+import { INITIAL_PARTY_POSITION } from './party';
 import { POI_TEMPLATES } from './poiTemplates';
 import { INITIAL_POIS_BY_CELL } from './pois';
 import { QUEST_DEFINITIONS } from './quests';
@@ -31,7 +32,7 @@ export function createReferenceIdSets(): ReferenceIdSets {
 export function createInitialDataBundle(): InitialDataBundle {
   return {
     cells: INITIAL_CELLS,
-    startCellId: START_CELL_ID,
+    initialPartyPosition: INITIAL_PARTY_POSITION,
     regionMaps: REGION_MAP_DEFINITIONS,
     factions: FACTION_DEFINITIONS,
     factionRelations: FACTION_RELATIONS,

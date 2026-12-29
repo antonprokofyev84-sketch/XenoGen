@@ -7,7 +7,7 @@ import {
 } from '@/data/region.rules';
 import { createRegionActors } from '@/systems/region/actors';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
-import { headcountWalkSpeed, scoutProfile } from '@/systems/region/groupCharacteristics';
+import { headcountWalkSpeed } from '@/systems/region/groupCharacteristics';
 import { groupSpeed } from '@/systems/region/groupMovement';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { approximateGroupTravel } from '@/systems/region/groupStamina';
@@ -30,8 +30,8 @@ function simulation(mode: RegionTravelMode = 'normal'): RegionSimulation {
     travelMode: mode,
     playerProfile: { faction: 'player', headcount: 1, fighterPower: 1, prosperity: 3 },
     size,
-    movementTarget: { type: 'point', position: { x: 10000, y: 100 } },
-    scout: scoutProfile(50),
+    partyActivity: { type: 'point', position: { x: 10000, y: 100 } },
+    scout: { perception: 50, scouting: 50 },
     members: [
       { id: 'a', name: 'A', stamina: 50, maxStamina: 100 },
       { id: 'b', name: 'B', stamina: 30, maxStamina: 100 },
@@ -51,7 +51,7 @@ function group(x = 100, speed = 24, stamina = 100): RegionPoi & { group: RegionG
       priorityWeights: { advantage: 1, prosperity: 0, hostility: 0 },
       baseWalkSpeed: speed,
       longTermGoal: { type: 'wander', waypoint: { x: 10000, y: 800 } },
-      windows: { attack: { max: 100 } },
+      groupReactionRules: { attack: { max: 100 } },
       reputation: -50,
     }),
   };
@@ -83,14 +83,14 @@ describe('Player travel pace', () => {
       sim.members[1].stamina = -5;
       expect(stepRegion(sim, 1).minutes).toBe(1);
       expect(sim.partyPosition.x).toBeCloseTo(100 + PLAYER_REGION_SPEED * speed);
-      expect(sim.scout).toEqual(scoutProfile(50));
+      expect(sim.scout).toEqual({ perception: 50, scouting: 50 });
       expect(createRegionActors({}, sim).$player.discoveryDifficulty).toBe(difficulty);
       expect(sim.members.map((member) => member.stamina)).toEqual([50, -5]);
     },
   );
   it('does not recover stamina while waiting without rest', () => {
     const sim = simulation();
-    sim.movementTarget = null;
+    sim.partyActivity = null;
     stepRegion(sim, 1);
     expect(sim.members.map((member) => member.stamina)).toEqual([50, 30]);
   });
@@ -165,7 +165,7 @@ describe('NPC stamina and pace boundaries', () => {
     b.group.fighterPower = 1;
     pursue(a, 'b', b.position);
     const sim = simulation();
-    sim.movementTarget = null;
+    sim.partyActivity = null;
     sim.pois = { a, b };
     const closed = structuredClone(sim.pois);
     configureGameRng({ mode: 'seeded', seed: 19 });

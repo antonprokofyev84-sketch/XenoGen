@@ -4,8 +4,6 @@ export const REGION_MAP_VERTICAL_SCALE = 9 / 16;
 /** Пространство ID мест, создаваемых в регионе между синхронизациями. */
 export const REGION_POI_ID_PREFIX = 'dynamic:';
 
-/** Сила разведки игрока до появления навыка. */
-export const PLAYER_SCOUT_STRENGTH = 50;
 /** Общий поиск игрока и NPC на отметках мировых часов. */
 export const SCOUT_INTERVAL_GAME_MINUTES = 5;
 export const PLAYER_SCOUT_UNKNOWN_THRESHOLD = 0.8;
@@ -31,11 +29,12 @@ export const ESCORT_RULES = {
   alertRadius: 200,
   maxPursuitDistance: 300,
 } as const;
+/** Расстояние от центра POI до точки остановки отряда. */
+export const ROUTE_STOP_RADIUS = 68;
 export const CARAVAN_ROUTE_RULES = {
   secondStopChance: 0.5,
   minStayHours: 3,
   maxStayHours: 6,
-  stopDistance: 68,
 } as const;
 export const GROUP_ALERT_MINUTES = 60;
 export const GROUP_BRIBE_MEMORY_MINUTES = 24 * 60;
@@ -44,6 +43,7 @@ export const GROUP_NO_ATTACK_MINUTES = 15;
 export const REGION_BATTLE_RULES = {
   tickMinutes: 5,
   discoveryDifficulty: 30,
+  battlefieldTemplateId: 'battlefield',
   battlefieldChancePerCasualty: 0.15,
   advantageChancePerSide: 0.25,
   dieSides: 12,
@@ -57,6 +57,7 @@ export const PLAYER_DETECTION_DIFFICULTY = 25;
 export const GAME_MINUTES_PER_REAL_SECOND = 2.5;
 export const REGION_STEP_GAME_MINUTES = 0.1;
 export const REGION_TIME_SPEEDS = [1, 2, 4] as const;
+export const REGION_CAMP_REST_MINUTES = [60, 180] as const;
 /** Во время выбранного отдыха за реальную секунду проходит один игровой час. */
 export const REGION_CAMP_TIME_SPEED = 60 / GAME_MINUTES_PER_REAL_SECOND;
 export const MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE = 0.384;
@@ -70,6 +71,12 @@ export const PLAYER_TRAVEL_MODES = {
   stealth: { speed: 0.65, detection: 1.5 },
 } as const;
 export const NPC_PACE_SPEED = { normal: 1, slow: 0.65, run: 1.5, rest: 0 } as const;
+/** Самый короткий путь движущегося отряда за обычный шаг симуляции. */
+export const MIN_GROUP_STEP_DISTANCE =
+  MIN_GROUP_WALK_SPEED *
+  MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE *
+  NPC_PACE_SPEED.slow *
+  REGION_STEP_GAME_MINUTES;
 export const NPC_RUN_STAMINA_PER_MINUTE = 1;
 export const NPC_SLOW_RECOVERY_PER_MINUTE = 0.5;
 export const NPC_REST_RECOVERY_PER_MINUTE = 1;

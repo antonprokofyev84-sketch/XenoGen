@@ -1,8 +1,7 @@
 /**
- * Начальные настройки фракций. Отсюда groupProfile.ts берёт окна действий,
- * веса при выборе цели. При старте новой игры
- * initialReputation копируется в стор. Отношения NPC друг к другу заданы отдельно
- * в factionRelations.ts.
+ * Из настроек фракции отряд получает правила реакции и веса при выборе цели.
+ * При старте новой игры initialReputation копируется в стор. Отношения NPC
+ * друг к другу заданы отдельно в factionRelations.ts.
  */
 import type { FactionDefinition, FactionDefinitionMap } from '@/types/factions.types';
 import type { ReactionWindow } from '@/types/groupReaction.types';
@@ -11,7 +10,7 @@ import type { ReactionWindow } from '@/types/groupReaction.types';
 function mercenaryFaction(attack: ReactionWindow): FactionDefinition {
   return {
     isMercenary: true,
-    windows: {
+    groupReactionRules: {
       attack,
       avoid: { max: 95, to: 0, slope: 1.5 },
       help: { max: 85, from: 50, to: 50, slope: 2, minDelta: 25 },
@@ -23,7 +22,7 @@ function mercenaryFaction(attack: ReactionWindow): FactionDefinition {
 
 export const FACTION_DEFINITIONS: FactionDefinitionMap = {
   scavengers: {
-    windows: {
+    groupReactionRules: {
       attack: { max: 50, from: 90 },
       avoid: { max: 70, to: 0 },
       help: { max: 5, from: 40, to: 60 },
@@ -32,7 +31,7 @@ export const FACTION_DEFINITIONS: FactionDefinitionMap = {
     targetMotivation: { advantage: 2, prosperity: 3, hostility: 1 },
   },
   traders: {
-    windows: {
+    groupReactionRules: {
       attack: { max: 10, from: 85 },
       avoid: { max: 60, to: 50 },
       help: { max: 10, from: 55, to: 60, minDelta: 25 },
@@ -44,7 +43,7 @@ export const FACTION_DEFINITIONS: FactionDefinitionMap = {
   mercenaryGuards: mercenaryFaction({ max: 10, from: 85 }),
   raiders: {
     initialReputation: -50,
-    windows: {
+    groupReactionRules: {
       attack: { max: 90, from: 60, slope: 1.5 },
       avoid: { max: 100, to: 0, slope: 2 },
       help: { max: 15, from: 30, to: 50, minDelta: 25 },
@@ -53,7 +52,7 @@ export const FACTION_DEFINITIONS: FactionDefinitionMap = {
   },
   beasts: {
     initialReputation: -80,
-    windows: {
+    groupReactionRules: {
       attack: { max: 100, from: 100 },
       avoid: { max: 100, to: 0 },
     },
@@ -66,7 +65,7 @@ export const FACTION_DEFINITIONS: FactionDefinitionMap = {
   // Для этих NPC отношение к игроку зависит только от личной симпатии.
   independents: {
     initialReputation: 0,
-    windows: {
+    groupReactionRules: {
       help: { max: 50, from: 50, to: 50 },
     },
     targetMotivation: { advantage: 3, prosperity: 0, hostility: 1 },

@@ -35,6 +35,7 @@ export const PROTAGONIST_TEMPLATE: Character = {
     medicine: 0,
     charisma: 0,
     survival: 0,
+    scouting: 0,
     trade: 0,
   },
 };

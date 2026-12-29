@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import textData from '@/locales/en';
 import { characterSelectors, useGameState } from '@/state/useGameState';
 import type { SkillKey } from '@/types/character.types';
+import { SKILL_KEYS } from '@/types/character.types';
 
 import './SkillsBlock.scss';
 
@@ -21,19 +22,17 @@ export const SkillsBlock = ({
   // minSkill = 0,
   maxSkill = 50,
 }: SkillsBlockProps) => {
-  console.log('SkillsBlock render');
   const protagonistId = useGameState(useShallow((state) => state.characters.protagonistId));
   const skills = useGameState(useShallow(characterSelectors.selectSkills(protagonistId)));
   const effectiveSkills = useGameState(
     useShallow(characterSelectors.selectEffectiveSkills(protagonistId)),
   );
   const baseSkills = useGameState(useShallow(characterSelectors.selectBaseSkills(protagonistId)));
-  const skillKeys = Object.keys(skills) as SkillKey[];
 
   return (
     <div className="skillsBlock">
       <h2 className="skillsHeader">{textData.characterCreation.skillsTitle}</h2>
-      {skillKeys.map((skillKey) => {
+      {SKILL_KEYS.map((skillKey) => {
         const currentSkillValue = skills[skillKey] + baseSkills[skillKey];
         const effectiveSkillValue = effectiveSkills[skillKey] + baseSkills[skillKey];
         const canAdd = freePoints >= pointStep && currentSkillValue + pointStep <= maxSkill;

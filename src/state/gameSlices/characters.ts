@@ -1,9 +1,16 @@
+/**
+ * Хранит персонажей и рассчитывает их характеристики для интерфейса, боёв и действий.
+ * Доступ к текущим значениям идёт через characterSelectors. Системы, которые меняют
+ * несколько частей мира одновременно, используют characterDraft в общей транзакции.
+ */
 import { PROTAGONIST_TEMPLATE } from '@/data/character.templates';
 import type { StoreState } from '@/state/useGameState';
 import {
   processBattleGrowth,
   updateBattleStatistics,
 } from '@/systems/characters/combatGrowthSystem';
+import { applyStaminaDelta } from '@/systems/characters/stamina';
+import { SKILL_KEYS } from '@/types/character.types';
 import type {
   BaseStats,
   Character,
@@ -16,14 +23,10 @@ import type {
 import type { CombatResult } from '@/types/combat.types';
 import type { EffectLog } from '@/types/logs.types';
 
-import { skillKeys } from '../constants';
 import type { GameSlice } from '../types';
 import { equipmentSelectors } from './equipment';
 import { traitsSelectors } from './traits';
 
-/**
- * The core slice for managing all characters in the game, including the protagonist and NPCs.
- */
 export interface CharactersSlice {
   byId: Record<string, Character>; // All characters are stored here, indexed by ID
   protagonistId: string; // The ID of the main character
@@ -42,7 +45,7 @@ export interface CharactersSlice {
   };
 }
 
-// --- Helper Functions ---
+// Применение модификаторов к базовым значениям.
 
 const applyMods = <T extends Record<string, number>>(
   base: T,
@@ -59,7 +62,7 @@ const applyMods = <T extends Record<string, number>>(
   return result;
 };
 
-// --- Pure Calculation Functions ---
+// Производные характеристики до применения модификаторов.
 
 export const calculateMaxHp = (mainStats: MainStats, baseStats: BaseStats): number => {
   return baseStats.baseHp + Math.floor(mainStats.con / 1.5) + Math.floor(mainStats.str / 5);
@@ -89,16 +92,16 @@ const calculateEvasion = (mainStats: MainStats): number => {
   return Math.floor(mainStats.dex / 2) + Math.floor(mainStats.per / 10);
 };
 
-// --- Selectors ---
+// Чтение характеристик персонажа из текущей игры.
 
 export const characterSelectors = {
-  /** Selects a character object by their ID. */
+  /** Возвращает персонажа, если он уже создан в этой партии. */
   selectCharacterById:
     (characterId: string) =>
     (state: StoreState): Character | undefined =>
       state.characters.byId[characterId],
 
-  /** A convenient selector to get the protagonist's full data. */
+  /** Главный герой может входить в отряд под собственным ID. */
   selectProtagonist: (state: StoreState): Character => {
     return state.characters.byId[state.characters.protagonistId] as Character;
   },
@@ -117,7 +120,7 @@ export const characterSelectors = {
       return character ? character.skills : ({} as Skills);
     },
 
-  /** Calculates all secondary stats for a character. */
+  /** Вычисляет вторичные характеристики по основным и базовым значениям. */
   selectSecondaryStats:
     (characterId: string) =>
     (state: StoreState): SecondaryStats => {
@@ -145,8 +148,7 @@ export const characterSelectors = {
       };
     },
 
-  /** Calculates the base skills derived from a character's main stats. */
-  /** This is mostly used for protagonist creation */
+  /** Стартовые навыки героя до прибавления очков, распределённых игроком. */
   selectBaseSkills:
     (characterId: string) =>
     (state: StoreState): Skills => {
@@ -163,11 +165,12 @@ export const characterSelectors = {
         medicine: Math.floor(mainStats.int / 5 + mainStats.dex / 15 + mainStats.per / 15),
         charisma: Math.floor(mainStats.will / 5 + mainStats.int / 10),
         survival: Math.floor(mainStats.per / 5 + mainStats.con / 15 + mainStats.will / 15),
+        scouting: Math.floor(mainStats.per / 5 + mainStats.int / 10),
         trade: Math.floor(mainStats.int / 10 + mainStats.bty / 10 + mainStats.will / 10),
       };
     },
 
-  /** Calculates the final, effective main stats after applying trait modifiers. */
+  /** Основные характеристики с поправками от черт и экипировки. */
   selectEffectiveMainStats:
     (characterId: string) =>
     (state: StoreState): MainStats => {
@@ -180,7 +183,7 @@ export const characterSelectors = {
       return applyMods(character.mainStats, traitMods, equipmentMods);
     },
 
-  /** Calculates the final, effective skills after applying trait modifiers. */
+  /** Значения навыков для проверок с учётом черт и экипировки. */
   selectEffectiveSkills:
     (characterId: string) =>
     (state: StoreState): Skills => {
@@ -207,7 +210,7 @@ export const characterSelectors = {
     },
 };
 
-// --- Draft Functions ---
+// Изменения персонажа внутри текущей транзакции.
 
 const setNameDraft = (state: StoreState, characterId: string, name: string) => {
   const char = state.characters.byId[characterId];
@@ -259,12 +262,15 @@ const resetHpToMaxDraft = (state: StoreState, characterId: string) => {
   }
 };
 
+/**
+ * Ограничивает запас теми же правилами, что и отдых на карте. Отрицательный остаток
+ * сохраняем, поскольку по нему партия определяет усталость.
+ */
 const changeStaminaDraft = (state: StoreState, characterId: string, delta: number) => {
   const char = state.characters.byId[characterId];
   if (char) {
     const maxStamina = calculateMaxStamina(char.mainStats, char.baseStats);
-    const newStamina = char.stamina + delta;
-    char.stamina = Math.max(-maxStamina, Math.min(newStamina, maxStamina));
+    char.stamina = applyStaminaDelta(char.stamina, delta, maxStamina);
   }
 };
 
@@ -308,7 +314,7 @@ const processBattleEndDraft = (
   return logs;
 };
 
-// Expose draft helpers for external systems that operate inside a single `draft` call
+// Другие системы вызывают эти операции при изменении мира в одной транзакции.
 export const characterDraft = {
   setName: setNameDraft,
   changeMainStat: changeMainStatDraft,
@@ -322,7 +328,7 @@ export const characterDraft = {
   processBattleEnd: processBattleEndDraft,
 };
 
-// --- Slice Creator Function ---
+// Публичные команды для изменения персонажей.
 
 export const createCharactersSlice: GameSlice<CharactersSlice> = (set, get) => ({
   protagonistId: 'protagonist',
@@ -355,18 +361,12 @@ export const createCharactersSlice: GameSlice<CharactersSlice> = (set, get) => (
       }),
 
     finalizeCharacterCreation: (characterId: string) => {
-      //for now just finalize skills
+      // Прибавляем к выбранным навыкам базовые значения от характеристик героя.
 
       set((state) => {
         const char = state.characters.byId[characterId];
         const baseSkills = characterSelectors.selectBaseSkills(characterId)(state);
-        const finalSkills: Skills = { ...char.skills };
-
-        skillKeys.forEach((skill) => {
-          finalSkills[skill] = (char.skills[skill] || 0) + (baseSkills[skill] || 0);
-        });
-
-        char.skills = finalSkills;
+        for (const skill of SKILL_KEYS) char.skills[skill] += baseSkills[skill];
       });
 
       get().characters.actions.resetHpToMax(characterId);
