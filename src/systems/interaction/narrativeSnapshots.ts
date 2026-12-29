@@ -1,11 +1,18 @@
+/**
+ * Готовит текст для записи в историю текущей сцены. Имя говорящего, подстановки
+ * в репликах и состав защиты при нападении определяются в момент события.
+ * Поэтому дальнейшее знакомство с NPC или гибель охраны не переписывает старые записи.
+ */
 import { NPC_DEFINITIONS } from '@/data/initial/npcs';
 import type { StoreState } from '@/state/useGameState';
+import { describeGroupDefenders } from '@/systems/region/groupPresentation';
 import { resolveText } from '@/systems/text/resolveText';
 import type { NpcId } from '@/types/ids.types';
 import type { NarrativeBlock } from '@/types/narrativeBlock.types';
 import {
   CURRENT_NPC_NAME_PLACEHOLDER,
   CURRENT_NPC_SPEAKER,
+  GROUP_DEFENDERS_BLOCK,
   isDialogueLine,
   isThoughtLine,
 } from '@/types/narrativeBlock.types';
@@ -13,21 +20,9 @@ import {
 import { findSlotDefinition } from './actionSources';
 
 /**
- * Разрешение narrative в снимок лога.
- *
- * `$npc` и `{$npc}` подставляются **один раз**, в момент записи: последующая
- * смена occupancy, роли или знакомства уже показанный текст не меняет.
- */
-
-/**
- * Отображаемое имя NPC.
- *
- * Знакомый NPC представлен именем, незнакомый — ролью своего slot.
- *
- * Роль берётся из occupancy, а не из текущего interaction-контекста: имя
- * может понадобиться и для постороннего говорящего, а его роль — та, которую
- * он занимает сам, а не роль собеседника. Неразмещённый NPC роли не имеет
- * и показывается именем.
+ * Знакомого NPC показываем по имени. Для незнакомого ищем роль по его собственному
+ * месту в мире, ведь реплику может произнести и другой персонаж. Если такой роли
+ * нет, используем имя.
  */
 export function resolveNpcDisplayName(state: StoreState, npcId: NpcId): string {
   const authoredName = NPC_DEFINITIONS[npcId].name;
@@ -74,6 +69,10 @@ function resolveBlock(
   return substituteName(resolveText(block), displayName);
 }
 
+/**
+ * Заменяет ссылки на собеседника и разворачивает блок защитников в несколько строк
+ * до того, как текст попадёт в журнал.
+ */
 export function resolveNarrativeSnapshot(
   state: StoreState,
   blocks: readonly NarrativeBlock[],
@@ -82,5 +81,8 @@ export function resolveNarrativeSnapshot(
   const { npcId } = state.interactionSlice.currentInteraction!;
   const displayName = npcId === undefined ? undefined : resolveNpcDisplayName(state, npcId);
 
-  return blocks.map((block) => resolveBlock(block, npcId, displayName));
+  return blocks.flatMap<NarrativeBlock>((block) => {
+    if (block === GROUP_DEFENDERS_BLOCK) return describeGroupDefenders(state);
+    return resolveBlock(block, npcId, displayName);
+  });
 }

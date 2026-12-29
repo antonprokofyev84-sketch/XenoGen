@@ -1,3 +1,9 @@
+/**
+ * Хранит репутацию игрока у каждой фракции в текущей игре. newGameBootstrap.ts
+ * заполняет её начальными значениями, затем игровые события меняют только этот
+ * словарь. Встречи двух NPC используют отдельную таблицу factionRelations.ts.
+ */
+import { ALLY_THRESHOLD, ENEMY_THRESHOLD } from '@/data/factions.rules';
 import type { StoreState } from '@/state/useGameState';
 import type { FactionRelation, FactionStatus } from '@/types/factions.types';
 
@@ -5,11 +11,13 @@ import type { GameSlice } from '../types';
 
 const REP_MIN = -100;
 const REP_MAX = 100;
-const ENEMY_THRESHOLD = -20;
-const ALLY_THRESHOLD = 60;
 const PLAYER_REPUTATION = 1000;
 
-const calculateStatus = (factionId: string, reputation: number): FactionStatus => {
+/**
+ * Переводит числовую репутацию в статус для интерфейса. Шансы реакции отряда
+ * зависят от самого числа и могут отличаться при одинаковом статусе.
+ */
+export const resolveFactionStatus = (factionId: string, reputation: number): FactionStatus => {
   if (factionId === 'player') return 'player';
   if (reputation >= ALLY_THRESHOLD) return 'ally';
   if (reputation <= ENEMY_THRESHOLD) return 'enemy';
@@ -24,7 +32,7 @@ export interface FactionsSlice {
   };
 }
 
-// --- Draft Functions ---
+// Обновление репутации внутри общей транзакции мира.
 
 const changeReputationDraft = (state: StoreState, factionId: string, delta: number) => {
   if (factionId === 'player') return null; // no-op
@@ -53,14 +61,14 @@ export const factionsSelectors = {
       const reputation = state.factions.reputationById[factionId] ?? 0;
       return {
         reputation,
-        status: calculateStatus(factionId, reputation),
+        status: resolveFactionStatus(factionId, reputation),
       };
     },
   selectStatus:
     (factionId: string) =>
     (state: StoreState): FactionStatus => {
       const reputation = state.factions.reputationById[factionId] ?? 0;
-      return calculateStatus(factionId, reputation);
+      return resolveFactionStatus(factionId, reputation);
     },
 };
 

@@ -41,6 +41,19 @@ function marker(poi: RegionPoi) {
 }
 
 describe('Group medallion information', () => {
+  it.each([
+    [-51, 'enemy'],
+    [-50, 'enemy'],
+    [-49, 'neutral'],
+    [49, 'neutral'],
+    [50, 'ally'],
+    [51, 'ally'],
+  ] as const)('shows reputation %i as %s on a revealed group', (reputation, relation) => {
+    const poi = patrol(null);
+    poi.group.reputation = reputation;
+    expect(marker(poi).relation).toBe(relation);
+  });
+
   it('distinguishes avoiding the player, active flight and waiting for a battle', () => {
     const poi = patrol(null);
     const { awareness } = poi.group;

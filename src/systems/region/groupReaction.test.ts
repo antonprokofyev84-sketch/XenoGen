@@ -20,12 +20,12 @@ import type { ReactionWindows } from '@/types/groupReaction.types';
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 const squad = (headcount: number) => ({ headcount, fighterPower: 1 });
-function windows(id: string) {
-  // В контрольных примерах участвуют только мобильные фракции с проверенными окнами.
-  return FACTION_DEFINITIONS[id].windows!;
+function rulesForFaction(id: string) {
+  // Для всех фракций из этих примеров в начальных данных заданы правила реакции отрядов.
+  return FACTION_DEFINITIONS[id].groupReactionRules!;
 }
 
-describe('Action windows', () => {
+describe('Group reaction rules', () => {
   it('distinguishes omitted actions and boundaries from explicit zeroes', () => {
     expect(windowChance(undefined, 20)).toBe(0);
     expect(windowChance({ max: 45 }, 100)).toBe(45);
@@ -49,7 +49,7 @@ describe('Action windows', () => {
   });
 
   it('uses the forecast with us on the left and without us on the right, with an inclusive gate', () => {
-    const help = windows('mercenarys').help;
+    const help = rulesForFaction('mercenarys').help;
     expect(helpChance(help, 49.999, 25)).toBe(0);
     expect(helpChance(help, 50, 25)).toBe(85);
     expect(helpChance(help, 50.001, 25)).toBe(85);
@@ -74,7 +74,7 @@ describe('Action windows', () => {
 
   it('keeps beasts on the attack or avoidance intervals throughout the forecast range', () => {
     for (let i = 0; i <= 100; i++) {
-      expect(encounterChances(windows('beasts'), i)).toEqual({
+      expect(encounterChances(rulesForFaction('beasts'), i)).toEqual({
         attack: i,
         neutral: 0,
         avoid: 100 - i,
@@ -86,7 +86,7 @@ describe('Action windows', () => {
     configureGameRng({ mode: 'seeded', seed: 812 });
     const chances = intentChances(-20);
     selectIntent(chances, 50);
-    const settings = windows('raiders');
+    const settings = rulesForFaction('raiders');
     const victory = winChance([squad(10)], [squad(10)]);
     selectEncounterAction(encounterChances(settings, victory), 40);
     helpChance(settings.help, victory, 10);
@@ -162,12 +162,12 @@ describe('Intent and encounter rolls', () => {
     ['traders', -50, 'attack'],
     [undefined, -49, 'attack'],
   ] as const)(
-    'limits initiative before splitting overlapping windows for employer %s at %i',
+    'limits initiative before splitting overlapping chances for employer %s at %i',
     (employerFactionId, relation, action) => {
       const { group } = createTestGroup({
         faction: 'mercenarys',
         employerFactionId,
-        windows: { attack: { max: 100 }, avoid: { max: 100 } },
+        groupReactionRules: { attack: { max: 100 }, avoid: { max: 100 } },
       });
       configureGameRng({ mode: 'seeded', seed: 7 });
       expect(rollWindowContact(group, squad(1), relation)).toEqual({
@@ -183,7 +183,7 @@ describe('Intent and encounter rolls', () => {
   ])(
     'reacts to %i enemies of the employer with five aggressive mercenaries',
     (enemy, win, attack, avoid, flee) => {
-      const settings = windows('mercenarys');
+      const settings = rulesForFaction('mercenarys');
       const victory = winChance([squad(5)], [squad(enemy)]);
       const action = encounterChances(settings, victory);
       expect(victory).toBeCloseTo(win, 1);
@@ -196,11 +196,11 @@ describe('Intent and encounter rolls', () => {
     },
   );
 
-  it('uses the same hostile roll for different mercenary windows and enemy compositions', () => {
+  it('uses the same hostile roll for different mercenary rules and enemy compositions', () => {
     function encounter(faction: string, enemy: number) {
       // Один и тот же бросок действия около 6,2% при гарантированной враждебности.
       configureGameRng({ mode: 'seeded', seed: 7 });
-      return rollEncounter(windows(faction), -100, [squad(10)], [squad(enemy)]).action;
+      return rollEncounter(rulesForFaction(faction), -100, [squad(10)], [squad(enemy)]).action;
     }
     expect(encounter('mercenarys', 10)).toBe('attack');
     expect(encounter('mercenaryGuards', 10)).toBe('neutral');
@@ -211,7 +211,7 @@ describe('Intent and encounter rolls', () => {
     configureGameRng({ mode: 'seeded', seed: 7 });
     const result = rollEncounter({ avoid: { max: 100 } }, -100, [squad(1)], [squad(10)]);
     expect(result).toEqual({ intent: 'hostile', action: 'avoid' });
-    expect(encounterChances(windows('scavengers'), 100).attack).toBe(50);
+    expect(encounterChances(rulesForFaction('scavengers'), 100).attack).toBe(50);
   });
 });
 
@@ -225,7 +225,7 @@ describe('Faction examples with ten fighters', () => {
     hunters: { attack: { max: 100, from: 100, slope: 2 }, avoid: { max: 90, to: 0, slope: 1.5 } },
     fanatics: { attack: { max: 100 }, help: { max: 100, from: 20, to: 70, slope: 4 } },
     refugees: { avoid: { max: 100, to: 50, slope: 2 } },
-    earlyRaiders: { ...windows('raiders'), avoid: { max: 100, to: 20, slope: 2 } },
+    earlyRaiders: { ...rulesForFaction('raiders'), avoid: { max: 100, to: 20, slope: 2 } },
   };
   const ten = squad(10);
   function aid(settings: ReactionWindows, count: number) {
@@ -250,7 +250,7 @@ describe('Faction examples with ten fighters', () => {
   ] as const)(
     'matches the attack, avoidance and help examples for %s',
     (id, weak, even, avoid, help20, help30) => {
-      const settings = examples[id] ?? windows(id);
+      const settings = examples[id] ?? rulesForFaction(id);
       const equal = encounterChances(settings, winChance([ten], [ten]));
       expect(encounterChances(settings, winChance([ten], [squad(5)])).attack).toBeCloseTo(weak, 1);
       expect(equal.attack).toBeCloseTo(even, 1);
@@ -261,8 +261,8 @@ describe('Faction examples with ten fighters', () => {
   );
 
   it.each(['mercenarys', 'mercenaryGuards'])('applies the 25-point help threshold for %s', (id) => {
-    expect(aid(windows(id), 20)).toBeCloseTo(84.95, 2);
-    expect(aid(windows(id), 26)).toBeCloseTo(37.57, 2);
-    expect(aid(windows(id), 27)).toBe(0);
+    expect(aid(rulesForFaction(id), 20)).toBeCloseTo(84.95, 2);
+    expect(aid(rulesForFaction(id), 26)).toBeCloseTo(37.57, 2);
+    expect(aid(rulesForFaction(id), 27)).toBe(0);
   });
 });

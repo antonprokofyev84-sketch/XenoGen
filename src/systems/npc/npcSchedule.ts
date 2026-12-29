@@ -1,6 +1,11 @@
+/**
+ * Определяет занятие каждого NPC на текущий период суток во всём мире. Расписание
+ * говорит, когда NPC работает, а рабочие места POI — где именно. Резервируем место
+ * даже в ещё не посещённом здании, чтобы занятого NPC не встретили в другом месте.
+ */
 import type { TimeOfDayId } from '@/constants';
 import { isPoiOpenAt } from '@/systems/world/poiSchedule';
-import type { NpcId, PoiId } from '@/types/ids.types';
+import type { NpcId } from '@/types/ids.types';
 import type { NpcDefinitionMap } from '@/types/npcContent.types';
 import type { RuntimeNpcMap } from '@/types/npcRuntime.types';
 import type { NpcPlacement, ResolvedNpcSchedule } from '@/types/occupancy.types';
@@ -13,19 +18,9 @@ import type { WorldNodesById } from '@/types/worldNode.types';
 import { isNonCellNode } from '@/types/worldNode.types';
 
 /**
- * Глобальный resolved schedule NPC.
- *
- * Расписание задаёт **время** работы, а work slots POI — её **место**. Ни
- * одного из источников по отдельности недостаточно, поэтому состояние `work`
- * базового расписания превращается в размещаемое только после того, как для
- * NPC найдено открытое рабочее место.
- *
- * Резолвер работает по всему миру и не зависит от того, посещён ли рабочий
- * POI: он лишь резервирует работающих NPC за конкретным work slot и тем самым
- * исключает их из групп `freeTime` и `home` где бы то ни было. Фактические
- * occupants выбираются лениво при входе игрока в POI.
+ * Для расчёта нужны расписания, открытые места, их возможные работники
+ * и персональные назначения игрока.
  */
-
 export interface NpcScheduleInput {
   /** Кто существует в мире. */
   npcsById: RuntimeNpcMap;
@@ -39,32 +34,19 @@ export interface NpcScheduleInput {
   timeOfDay: TimeOfDayId;
 }
 
-interface OpenWorkplace {
-  poiId: PoiId;
-  workSlots: readonly NpcSlotDefinition[];
-}
-
 /**
- * POI, пригодные как место работы в этот time slot.
- *
- * Закрытый и помеченный на удаление POI рабочих NPC не удерживает;
- * `isDiscovered` на симуляцию не влияет — мир живёт независимо от того, что
- * игрок уже нашёл.
+ * Проверяет, может ли место принять работника сейчас. Закрытые и удаляемые места
+ * освобождают работников. Обнаружил ли игрок здание, на расписание не влияет.
  */
-function listOpenWorkplaces(input: NpcScheduleInput): OpenWorkplace[] {
-  const workplaces: OpenWorkplace[] = [];
-
+function* openWorkSlots(input: NpcScheduleInput) {
   for (const node of Object.values(input.nodesById)) {
     if (!isNonCellNode(node) || node.pendingRemoval) continue;
     if (!isPoiOpenAt(node, input.timeOfDay)) continue;
 
-    const workSlots = input.templates[node.templateId]?.npcSlots?.work;
-    if (!workSlots || workSlots.length === 0) continue;
-
-    workplaces.push({ poiId: node.id, workSlots });
+    for (const slot of input.templates[node.templateId]?.npcSlots?.work ?? []) {
+      yield { placement: { poiId: node.id, slotId: slot.id }, slot };
+    }
   }
-
-  return workplaces;
 }
 
 /**
@@ -83,7 +65,8 @@ function reserveWorkplace(
   if (!(npcId in input.npcsById)) return;
   if (input.npcContent[npcId]?.baseSchedule[input.timeOfDay] !== 'work') return;
 
-  reservations[npcId] = placement;
+  // Несколько кандидатов одного слота получают независимые записи расписания.
+  reservations[npcId] = { ...placement };
 }
 
 /**
@@ -101,30 +84,26 @@ function collectWorkplaceReservations(
   input: NpcScheduleInput,
 ): Partial<Record<NpcId, NpcPlacement>> {
   const reservations: Partial<Record<NpcId, NpcPlacement>> = {};
-  const openWorkplaces = listOpenWorkplaces(input);
-
-  for (const { poiId, workSlots } of openWorkplaces) {
-    for (const slot of workSlots) {
-      const assignedNpcId = input.assignments[poiId]?.[slot.id];
-      if (assignedNpcId === undefined) continue;
-
-      reserveWorkplace(reservations, input, assignedNpcId, { poiId, slotId: slot.id });
-    }
+  const unassigned: { placement: NpcPlacement; slot: NpcSlotDefinition }[] = [];
+  for (const workplace of openWorkSlots(input)) {
+    const { placement } = workplace;
+    const assigned = input.assignments[placement.poiId]?.[placement.slotId];
+    if (assigned === undefined) unassigned.push(workplace);
+    else reserveWorkplace(reservations, input, assigned, placement);
   }
-
-  for (const { poiId, workSlots } of openWorkplaces) {
-    for (const slot of workSlots) {
-      if (input.assignments[poiId]?.[slot.id] !== undefined) continue;
-
-      for (const candidateNpcId of slot.candidateNpcIds) {
-        reserveWorkplace(reservations, input, candidateNpcId, { poiId, slotId: slot.id });
-      }
-    }
+  for (const { placement, slot } of unassigned) {
+    for (const npcId of slot.candidateNpcIds)
+      reserveWorkplace(reservations, input, npcId, placement);
   }
 
   return reservations;
 }
 
+/**
+ * Возвращает расписания с привязкой к рабочим местам. Если рабочее время наступило,
+ * а места нет, NPC получает состояние unplaced. Кто именно будет показан в каждом
+ * помещении, решается при заполнении этого помещения.
+ */
 export function resolveNpcSchedules(input: NpcScheduleInput): Record<NpcId, ResolvedNpcSchedule> {
   const reservations = collectWorkplaceReservations(input);
   const schedules: Record<NpcId, ResolvedNpcSchedule> = {};
