@@ -245,15 +245,61 @@ describe('Transition duration and mandatory continuation', () => {
     },
   );
 
-  it.each([
-    ['fixtureDecaySite', 'poiView'],
-    ['1-0', 'regionMap'],
-  ])('relocates instantly from the hub to %s without walking costs', (poiId, screen) => {
-    // Для проверки дальнего перехода даём технической клетке настоящую карту и точку выхода.
+  it('applies a timed region entrance once after Continue, keeping the previous contact until then', () => {
+    const gate = { x: 40, y: 380 };
+    const maps = regions.REGION_MAP_DEFINITIONS;
+    vi.spyOn(regions, 'REGION_MAP_DEFINITIONS', 'get').mockReturnValue({
+      ...maps,
+      '1-0': { size: { width: 1600, height: 1600 }, background: 'ruins.png', exits: [gate] },
+    });
+    const before = state();
+    install({
+      label: 'Leave the valley',
+      result: {
+        narrative: ['The road turns east.'],
+        transition: { type: 'enterRegion', cellId: '1-0', entry: gate, time: 15 },
+      },
+    });
+    act();
+    expect(state().party.currentPartyPosition).toBe('fixtureHub');
+    expect(state().party.regionPosition).toEqual(before.party.regionPosition);
+    expect(state().world.regions['1-0']).toBeUndefined();
+    read();
+    expect(state().world.currentTime).toBe(before.world.currentTime + 15 * 60_000);
+    expect(state().world.regions['1-0']?.lastSimulatedTime).toBe(state().world.currentTime);
+    expect(state().party).toMatchObject({
+      currentPartyPosition: '1-0',
+      regionPosition: gate,
+      regionActivity: null,
+    });
+    expect(state().interactionSlice.pendingTransition).toBeNull();
+  });
+
+  it('does not guess between entrances when a direct relocation omits its gate', () => {
     const maps = regions.REGION_MAP_DEFINITIONS;
     vi.spyOn(regions, 'REGION_MAP_DEFINITIONS', 'get').mockReturnValue({
       ...maps,
       '1-0': maps['0-0'],
+    });
+    install({ label: 'Teleport', result: { transition: { type: 'relocateToPoi', poiId: '1-0' } } });
+    const before = state();
+    expect(act).toThrow('requires enterRegion');
+    expect(state()).toBe(before);
+  });
+
+  it.each([
+    ['fixtureDecaySite', 'poiView'],
+    ['1-0', 'regionMap'],
+  ])('relocates instantly from the hub to %s without walking costs', (poiId, screen) => {
+    const entry = { x: 30, y: 770 };
+    const maps = regions.REGION_MAP_DEFINITIONS;
+    vi.spyOn(regions, 'REGION_MAP_DEFINITIONS', 'get').mockReturnValue({
+      ...maps,
+      '1-0': {
+        size: { width: 1600, height: 1600 },
+        background: 'ruins.png',
+        exits: [{ x: 800, y: 20 }, entry],
+      },
     });
     useGameState.setState(
       produce(state(), (draft) => {
@@ -262,7 +308,15 @@ describe('Transition duration and mandatory continuation', () => {
       }),
     );
     expect(TravelManager.computeTravel(state(), poiId).canTravel).toBe(false);
-    install({ label: 'Teleport', result: { transition: { type: 'relocateToPoi', poiId } } });
+    install({
+      label: 'Teleport',
+      result: {
+        transition:
+          screen === 'regionMap'
+            ? { type: 'enterRegion', cellId: poiId, entry }
+            : { type: 'relocateToPoi', poiId },
+      },
+    });
     const before = state();
     act();
     expect(before.party.currentPartyPosition).toBe('fixtureHub');
@@ -286,9 +340,12 @@ describe('Transition duration and mandatory continuation', () => {
       state().world.actions.travelToPoi('1-0');
       expect(state().world.regions['1-0']?.lastSimulatedTime).toBe(state().world.currentTime);
       expect(state().world.regions['0-0']?.lastSimulatedTime).toBe(midnight);
-      expect(state().world.regions['1-0']?.partyPosition).toEqual({ x: 400, y: 500 });
+      expect(state().party.regionPosition).toEqual({ x: 400, y: 500 });
     } else {
       expect(state().interactionSlice.currentInteraction).toBeNull();
+      expect(state().party.regionPosition).toEqual(entry);
+      expect(state().party.regionPosition).not.toBe(entry);
+      expect(state().party.regionActivity).toBeNull();
     }
     state().ui.goToScreen('strategicMap');
     state().ui.closeStrategicMap();

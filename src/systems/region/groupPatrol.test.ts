@@ -8,17 +8,14 @@ import {
   REGION_STEP_GAME_MINUTES,
 } from '@/data/region.rules';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
+import { createGroupGoal } from '@/systems/region/groupGoal';
 import { setGroupManeuver } from '@/systems/region/groupManeuver';
 import {
   groupDestination,
   moveRegionGroups,
   prepareGroupMovement,
 } from '@/systems/region/groupMovement';
-import {
-  approximatePatrolPosition,
-  createGroupGoal,
-  patrolArea,
-} from '@/systems/region/groupPatrol';
+import { approximatePatrolPosition, patrolArea } from '@/systems/region/groupPatrol';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { regionDistance } from '@/systems/region/movement';
 import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
@@ -50,7 +47,7 @@ function group(goal: RegionGroupGoal = patrolGoal()): RegionPoi & { group: Regio
     ...createTestGroup({
       faction: 'independents',
       longTermGoal: structuredClone(goal),
-      windows: {},
+      groupReactionRules: {},
     }),
   };
 }
@@ -72,7 +69,7 @@ describe('Patrol movement', () => {
           catchUpGroups(snapshot, minutes);
           samples.push({
             position: follower.position,
-            point: groupDestination(follower, snapshot.activeBattles),
+            point: groupDestination(follower, snapshot),
           });
         }
         return { samples, nextRoll: gameRng() };
@@ -104,10 +101,10 @@ describe('Patrol movement', () => {
     const snapshot = testRegionSnapshot({ poi, leader }, size, 0);
     leader.position.x = 220;
     prepareGroupMovement(snapshot);
-    expect(groupDestination(poi, snapshot.activeBattles)).toEqual({ x: 120, y: 100 });
+    expect(groupDestination(poi, snapshot)).toEqual({ x: 120, y: 100 });
     leader.position.x += 1;
     prepareGroupMovement(snapshot);
-    expect(groupDestination(poi, snapshot.activeBattles)).toEqual({ x: 171, y: 100 });
+    expect(groupDestination(poi, snapshot)).toEqual({ x: 171, y: 100 });
     expect(gameRng()).toBe(createSeededRng(71)());
   });
 
@@ -124,7 +121,7 @@ describe('Patrol movement', () => {
       poi.position = { ...anchor };
       for (let i = 0; i < 30; i++) {
         const movement = prepareGroupMovement(snapshot);
-        const target = groupDestination(poi, snapshot.activeBattles);
+        const target = groupDestination(poi, snapshot);
         expect(target).toBeDefined();
         // prepareGroupMovement назначил точку патруля с положительным радиусом.
         const point = target!;
@@ -152,7 +149,9 @@ describe('Patrol movement', () => {
     const next = gameRng();
     configureGameRng({ mode: 'seeded', seed: 71 });
     prepareGroupMovement(testRegionSnapshot({ anchored, site }, size, 0));
-    expect(groupDestination(anchored, [])).toEqual(groupDestination(point, []));
+    expect(groupDestination(anchored, { pois: {}, activeBattles: [] })).toEqual(
+      groupDestination(point, { pois: {}, activeBattles: [] }),
+    );
     expect(gameRng()).toBe(next);
   });
 
@@ -165,7 +164,7 @@ describe('Patrol movement', () => {
       configureGameRng({ mode: 'seeded', seed: 71 });
       const sim = testRegionSnapshot({ poi }, size, 0);
       for (let i = 0; i < 10; i++) expect(prepareGroupMovement(sim).minutes).toBe(Infinity);
-      expect(groupDestination(poi, sim.activeBattles)).toBeUndefined();
+      expect(groupDestination(poi, sim)).toBeUndefined();
       poi.position = { x: 500, y: 100 };
       const movement = prepareGroupMovement(sim);
       moveRegionGroups(movement, 1);
@@ -201,7 +200,7 @@ describe('Patrol movement', () => {
       const poi = group();
       const snapshot = testRegionSnapshot({ poi }, size, 0);
       prepareGroupMovement(snapshot);
-      const target = structuredClone(groupDestination(poi, snapshot.activeBattles));
+      const target = structuredClone(groupDestination(poi, snapshot));
       if (type === 'pursue') {
         poi.group.awareness.observations.$player = {
           priorityScore: 0,
@@ -229,7 +228,7 @@ describe('Patrol movement', () => {
       poi.group.awareness.maneuver = { type: 'ordinary' };
       snapshot.currentTime = 60000;
       const resumed = prepareGroupMovement(snapshot);
-      expect(groupDestination(poi, snapshot.activeBattles)).toEqual(target);
+      expect(groupDestination(poi, snapshot)).toEqual(target);
       expect(poi.position).toEqual(displaced);
       moveRegionGroups(resumed, 0.1);
       expect(regionDistance(poi.position, displaced)).toBeCloseTo(
@@ -259,7 +258,7 @@ describe('Patrol during a long absence', () => {
     (minutes) => {
       const poi = group();
       poi.position = { x: 900, y: 100 };
-      poi.group.scout = { strength: 1000, innerRadius: 1130, outerRadius: 3000 };
+      poi.group.scout = { perception: 2000, scouting: 1000 };
       const held = group({ type: 'stationary' });
       held.position = { ...poi.position };
       poi.group.awareness.observations.held = {

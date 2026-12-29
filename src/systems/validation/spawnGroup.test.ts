@@ -40,14 +40,14 @@ describe('Group dispatch authoring', () => {
     expect(validateInitialData(scenario())).toEqual([]);
   });
 
-  it('requires windows for the faction of a pack dispatched only by its base', () => {
+  it('requires reaction rules for the faction of a pack dispatched only by its base', () => {
     const bundle = scenario();
-    const raiders = { ...bundle.factions.raiders, windows: undefined };
+    const raiders = { ...bundle.factions.raiders, groupReactionRules: undefined };
     expect(
       validateInitialData({ ...bundle, factions: { ...bundle.factions, raiders } }),
     ).toContainEqual({
       path: 'POI_TEMPLATES.pack',
-      message: expect.stringContaining('окон'),
+      message: expect.stringContaining('groupReactionRules'),
     });
   });
 
@@ -166,7 +166,7 @@ describe('Group dispatch authoring', () => {
     });
   });
 
-  it('checks archetype, faction, reaction windows and relations for unplaced groups', () => {
+  it('checks archetype, faction, reaction rules and relations for unplaced groups', () => {
     const group = { ...pack, archetypeId: 'missing', details: { faction: 'testEnemy' } };
     const issues = validateInitialData(scenario(group)).map((issue) => issue.path);
     expect(issues).toContain('POI_TEMPLATES.pack.archetypeId');

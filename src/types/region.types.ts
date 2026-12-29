@@ -1,6 +1,10 @@
 import type { PoiEntryBlockReason } from '@/systems/world/poiEntry';
 import type { RemainingDays } from '@/types/common.types';
-import type { RegionActorProfile, RegionGroupSimulation } from '@/types/groupReaction.types';
+import type {
+  GroupIntent,
+  RegionActorProfile,
+  RegionGroupSimulation,
+} from '@/types/groupReaction.types';
 import type { CellId, PoiId, PoiTemplateId } from '@/types/ids.types';
 
 /**
@@ -29,7 +33,6 @@ export interface RegionMapDefinition {
   size: RegionSize;
   /** URL фона, подключённого статическим import через Vite. */
   background: string;
-  startPosition: RegionPoint;
   /** Въезды на дорогах у края карты. Один и тот же проход работает в обе стороны. */
   exits?: readonly RegionPoint[];
 }
@@ -44,49 +47,53 @@ export type RegionMovementTarget =
 export const POI_DISCOVERY_STATES = ['hidden', 'unknown', 'revealed'] as const;
 export type PoiDiscoveryState = (typeof POI_DISCOVERY_STATES)[number];
 
-/** Профиль игрока или NPC с радиусами, рассчитанными из силы разведки. */
+/** Восприятие задаёт дальность наблюдения, разведка — силу броска. */
 export interface ScoutProfile {
-  readonly strength: number;
-  readonly innerRadius: number;
-  readonly outerRadius: number;
+  readonly perception: number;
+  readonly scouting: number;
 }
 
-/** Якорь патруля внутри той же карты. */
-export type RegionPatrolAnchor =
-  | { type: 'point'; position: RegionPoint }
-  | { type: 'poi'; poiId: PoiId };
-
 export interface RegionEscort {
-  targetPoiId: PoiId;
+  escortTargetId: PoiId;
   /** Радиус обхода вокруг текущей позиции цели и дистанция завершения возврата. */
   followDistance: number;
 }
 
-/** После последней остановки группа уходит с карты. Пустой маршрут ведёт сразу к выходу. */
+export interface RegionRouteStop {
+  readonly target:
+    | { type: 'point'; position: RegionPoint }
+    | { type: 'poi'; poiId: PoiId; position?: RegionPoint };
+  /** Ноль означает проход через точку без ожидания. */
+  readonly durationMinutes: number;
+}
+
 export interface RegionGroupRoute {
   type: 'route';
-  /** Оставшиеся визиты в порядке рейса. Позиция стоянки выбирается на подходе. */
-  stops: { poiId: PoiId; minutesLeft: number; position?: RegionPoint }[];
-  exit: RegionPoint;
-  waypoint?: RegionPoint;
+  /** Текущий визит всегда первый. */
+  stops: RegionRouteStop[];
+  /** По прибытии группа исчезает с карты. Без финиша повторяет обход по кругу. */
+  finish?: RegionMovementTarget;
+  /** Первое прибытие на текущую стоянку в игровых миллисекундах. */
+  arrivedAt?: number;
 }
 
 export type RegionGroupGoal =
   | RegionGroupRoute
-  | { type: 'stationary'; waypoint?: never }
+  | { type: 'stationary' }
   | { type: 'wander'; waypoint?: RegionPoint }
   | (RegionEscort & {
       type: 'escort';
       returning?: true;
       waypoint?: RegionPoint;
     })
-  | { type: 'patrol'; anchor: RegionPatrolAnchor; radius: number; waypoint?: RegionPoint };
+  | { type: 'patrol'; anchor: RegionMovementTarget; radius: number; waypoint?: RegionPoint };
 
 export type PoiMovementDefinition =
   | { behavior: 'stationary' | 'wander' }
-  | { behavior: 'route'; stops: readonly PoiId[] }
+  | { behavior: 'tradeRoute'; stopCandidates: readonly PoiId[] }
+  | { behavior: 'route'; stops: readonly RegionRouteStop[]; finish?: RegionMovementTarget }
   | (RegionEscort & { behavior: 'escort' })
-  | { behavior: 'patrol'; anchor: RegionPatrolAnchor | { type: 'source' }; radius: number };
+  | { behavior: 'patrol'; anchor: RegionMovementTarget | { type: 'source' }; radius: number };
 
 export type RegionMapEffect = Readonly<{ type: 'smoke'; visibility: 'always' | 'revealed' }>;
 
@@ -107,20 +114,22 @@ export interface StaticPoiData {
   regionLevelOverrides?: RegionLevels;
 }
 
-export type RegionPoi = (MobilePoiData<RegionGroupSimulation> | StaticPoiData) & {
+interface RegionPoiBase {
   templateId: PoiTemplateId;
   position: RegionPoint;
   discoveryState: PoiDiscoveryState;
   discoveryDifficulty: number;
   lifetimeDaysLeft: RemainingDays;
-  /** Время события, создавшего место в симуляции. */
-  createdAt?: number;
-  mapEffect?: RegionMapEffect;
   /** Доступность входа на активной карте до следующего мирового тика. */
   entryBlock?: PoiEntryBlockReason;
-};
+}
+
+export type MobileRegionPoi = RegionPoiBase & MobilePoiData<RegionGroupSimulation>;
+export type RegionPoi = MobileRegionPoi | (RegionPoiBase & StaticPoiData);
 
 export type RegionCamp = { type: 'idle' } | { type: 'rest' | 'sleep'; until: number };
+/** Путь и лагерь исключают друг друга. Без приказа партия стоит на месте. */
+export type RegionPartyActivity = RegionMovementTarget | RegionCamp | null;
 export type RegionTravelMode = 'normal' | 'stealth';
 
 export interface RegionPartyMember {
@@ -135,14 +144,10 @@ export interface RegionRuntime {
   /** Следующий номер для ID создаваемого в регионе POI. Удалённые номера не переиспользуются. */
   nextDynamicPoiSequence: number;
   activeBattles: RegionBattle[];
-  travelMode: RegionTravelMode;
-  partyPosition: RegionPoint;
-  movementTarget: RegionMovementTarget | null;
   /** До какого момента мирового времени (мс) рассчитан регион. Отсюда продолжится фоновый расчёт. */
   lastSimulatedTime: number;
   /** Начало непрерывного отсутствия. Промежуточные расчёты не продлевают точную фазу. */
   backgroundSince?: number;
-  camp: RegionCamp | null;
 }
 
 export type RegionRuntimeMap = Partial<Record<CellId, RegionRuntime>>;
@@ -153,57 +158,62 @@ export interface RegionBattleContact {
   readonly initiatorId: PoiId | null;
 }
 
-/** Текущая численность принадлежит группе, урон действует только в этом бою. */
+/** Текущая численность принадлежит группе, начальная нужна для учёта потерь. */
 export interface RegionBattleParticipant {
   readonly poiId: PoiId;
   readonly initialHeadcount: number;
-  /** Сумма вкладов попаданий в единицах силы одного бойца цели. */
+}
+
+/** Место в очереди живых бойцов. Ранение измеряется в единицах силы. */
+export interface RegionBattleFighter {
+  readonly poiId: PoiId;
   damageTaken: number;
 }
 
 export type RegionBattleSide = RegionBattleParticipant[];
 
 export interface RegionBattleLosses {
-  readonly poiId: PoiId;
   readonly lost: number;
-  readonly regionLevels: ResolvedRegionLevels;
+  readonly techLevel: number;
+  readonly prosperity: number;
+  readonly threat: number;
 }
 
-export type BattleDecision = 'assist' | 'ignore' | 'flee';
+/** Решение добровольца относится ко всему бою, независимо от его видимости для игрока. */
+export interface VolunteerOrder {
+  readonly type: 'volunteer';
+  readonly side: 0 | 1;
+  /** Намерения к живым участникам, включая нейтральные. При смене состава сохраняются решения об оставшихся. */
+  intents: Readonly<Record<PoiId, GroupIntent>>;
+  /** Шанс приказа на момент выбора стороны, в процентах без округления. */
+  readonly pStart: number;
+}
+
+export type BattleOrder = VolunteerOrder | { type: 'escort'; side: 0 | 1 };
 
 /** Исходная пара сохраняется независимо от прибытия и потерь участников. */
 export interface RegionBattle extends RegionBattleContact {
-  readonly id: string;
   readonly position: RegionPoint;
-  /** Сторона защиты сохраняется даже после гибели инициатора. */
-  readonly defendingSide: 0 | 1 | null;
-  /** Одна реакция наблюдателя на всё время жизни боя. */
-  readonly decisions: Record<PoiId, BattleDecision>;
+  /** Отряды, для которых попытка добровольного вступления уже исключена. */
+  readonly consideredBy: Partial<Record<PoiId, true>>;
   discoveryState: PoiDiscoveryState;
-  /** Индексы сторон заданы исходной парой и не зависят от очерёдности залпов. */
+  /** Индексы сторон заданы исходной парой и сохраняются после гибели её участников. */
   readonly sides: readonly [RegionBattleSide, RegionBattleSide];
+  /** До первого залпа состав ещё набирается. После него порядок и урон сохраняются. */
+  queues: [RegionBattleFighter[], RegionBattleFighter[]] | null;
   /** Потери выбывших отрядов для итогового места битвы. */
   readonly departed: RegionBattleLosses[];
   readonly advantage: 0 | 1 | null;
-  /** Абсолютное игровое время следующего тика в миллисекундах. */
-  nextTickAt: number;
-}
-
-/** Гибель отрядов за один тик до однократной передачи в мир. */
-export interface RegionGroupBattle {
-  time: number;
-  /** До победы пуст. При победе перечисляет всех выживших. */
-  winnerIds: PoiId[];
-  /** Только отряды, уничтоженные на этом тике, с обеих сторон. */
-  loserIds: PoiId[];
-  position: RegionPoint;
+  /** Время контакта в мс. До первого общего залпа должен пройти хотя бы полный интервал. */
+  readonly startedAt: number;
 }
 
 /** Общий снимок для активной карты и пересчёта за отсутствие. */
 export interface RegionPoiSnapshot {
   cellId: CellId;
-  /** Мир удалит покинувшие карту группы при ближайшей синхронизации. */
-  departedPoiIds?: PoiId[];
+  /** Уничтоженные группы с последней передачи в мир. Ушедшие с карты обрабатываются первыми. */
+  defeatedPoiIds: PoiId[];
+  departedPoiIds: PoiId[];
   nextDynamicPoiSequence: number;
   currentTime: number;
   size: RegionSize;
@@ -217,12 +227,10 @@ export interface RegionSimulation extends RegionPoiSnapshot {
   /** База с учётом идущего состава, в единицах карты за игровую минуту. */
   partyBaseSpeed: number;
   playerProfile: RegionActorProfile;
-  groupBattles: RegionGroupBattle[];
   partyPosition: RegionPoint;
-  movementTarget: RegionMovementTarget | null;
+  partyActivity: RegionPartyActivity;
   scout: ScoutProfile;
   members: RegionPartyMember[];
-  camp: RegionCamp | null;
 }
 
 export type RegionDestinationScreen = 'characterDetails' | 'strategicMap';
@@ -234,9 +242,17 @@ export interface RegionInterceptCommand {
   scoutDue: boolean;
 }
 
+/** Конкретный въезд на карте назначения выбирает дорога или сюжетный переход. */
+export interface RegionEntryCommand {
+  type: 'enterRegion';
+  cellId: CellId;
+  entry: RegionPoint;
+}
+
 export type RegionWorldCommand =
   | { type: 'screen'; screen: RegionDestinationScreen }
   | RegionInterceptCommand
+  | RegionEntryCommand
   | { type: 'enterPoi'; poiId: string };
 
 export type RegionPauseReason =

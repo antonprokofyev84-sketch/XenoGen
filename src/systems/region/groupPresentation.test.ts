@@ -32,7 +32,12 @@ function patrol(reaction: GroupReaction | null) {
 }
 
 function marker(poi: RegionPoi) {
-  return regionPoiPresentation({ patrol: poi }, []).medallions[0];
+  return regionPoiPresentation({
+    cellId: '0-0',
+    pois: { patrol: poi },
+    activeBattles: [],
+    currentTime: 0,
+  }).medallions[0];
 }
 
 describe('Group medallion information', () => {
@@ -129,8 +134,9 @@ describe('Group medallion information', () => {
       discoveryDifficulty: 0,
       lifetimeDaysLeft: null,
     };
-    expect(regionPoiPresentation({ hub }, []).medallions).toEqual([
-      { id: 'hub', templateId: 'fixtureHub', discoveryState: 'revealed' },
-    ]);
+    expect(
+      regionPoiPresentation({ cellId: '0-0', pois: { hub }, activeBattles: [], currentTime: 0 })
+        .medallions,
+    ).toEqual([{ id: 'hub', templateId: 'fixtureHub', discoveryState: 'revealed' }]);
   });
 });

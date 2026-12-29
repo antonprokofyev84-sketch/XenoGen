@@ -39,7 +39,7 @@ function prepareNearbyPatrol() {
     placeStationaryGuards(draft);
     const poi = draft.poiSlice.pois.fixturePatrol as NonCellPoiNode;
     // Bootstrap создал карту и начальный runtime патруля с autoDetect.
-    poi.regionPosition = { ...draft.world.regions['0-0']!.partyPosition };
+    poi.regionPosition = { ...draft.party.regionPosition };
     // Сценарий изолирует обнаружение на заранее заданном прямом участке.
     poi.group!.longTermGoal = { type: 'wander', waypoint: { x: 1500, y: 832 } };
     draft.world.currentTime += 4.9 * 60_000;
@@ -67,7 +67,7 @@ describe('Awareness persistence and world transactions', () => {
     runner.position = { x: 800, y: 1536 };
     sim.partyPosition = { x: 800, y: 1450 };
     // У патруля из bootstrap задаём гарантированный обход. Игрок уже ближе 100.
-    Object.assign(runner.group!, { reputation: -100, windows: { avoid: { max: 100 } } });
+    Object.assign(runner.group!, { reputation: -100, groupReactionRules: { avoid: { max: 100 } } });
     sim.currentTime += 5 * 60_000;
     advanceGroupAwareness(sim, 5, sim.currentTime, { player: sim });
     expect(hunter.group?.awareness.observations.$player).toBeUndefined();
@@ -299,15 +299,19 @@ describe('Awareness persistence and world transactions', () => {
     expect(poi.group?.awareness.observations.fixtureCaravan.action).toBe('attack');
     expect(createRegionSimulation(state()).pois.fixtureCowardlyGroup).toBeUndefined();
   });
-  it('initializes faction reputation as mutable runtime without copying faction windows', () => {
+  it('stores reputation separately and shares the faction reaction rules', () => {
     expect(state().factions.reputationById.raiders).toBe(-50);
     state().factions.actions.changeReputation('raiders', 20);
     expect(state().factions.reputationById.raiders).toBe(-30);
     expect(FACTION_DEFINITIONS.raiders.initialReputation).toBe(-50);
     const sim = createRegionSimulation(state());
-    expect(sim.pois.fixturePatrol.group?.windows).toBe(FACTION_DEFINITIONS.raiders.windows);
+    expect(sim.pois.fixturePatrol.group?.groupReactionRules).toBe(
+      FACTION_DEFINITIONS.raiders.groupReactionRules,
+    );
     expect(sim.pois.fixturePatrol.group?.reputation).toBe(-30);
-    expect(sim.pois.fixtureCaravan.group?.windows).toBe(FACTION_DEFINITIONS.traders.windows);
+    expect(sim.pois.fixtureCaravan.group?.groupReactionRules).toBe(
+      FACTION_DEFINITIONS.traders.groupReactionRules,
+    );
   });
   it('commits detection, alert and elapsed time once, then preserves them through inventory and overview', () => {
     prepareNearbyPatrol();

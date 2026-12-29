@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { FACTION_DEFINITIONS } from '@/data/initial/factions';
 import { PRIORITY_SWITCH_MARGIN } from '@/data/region.rules';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
-import { scoutProfile } from '@/systems/region/groupCharacteristics';
 import { applyObservations, chooseGroupManeuver } from '@/systems/region/groupManeuver';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { resolveTargetPriorityWeights, scoreTargetPriority } from '@/systems/region/targetPriority';
@@ -92,13 +91,19 @@ describe('Choosing and switching pursuit targets', () => {
     state.observations.rich = { ...record(1, 801), action: 'neutral' };
     state.observations.stale = record(1, 802);
     const group = { awareness: state, longTermGoal: { type: 'stationary' } } as const;
-    expect(chooseGroupManeuver(group, position, ['rich', 'b', 'a'], [])).toMatchObject({
+    expect(
+      chooseGroupManeuver(group, position, ['rich', 'b', 'a'], { pois: {}, activeBattles: [] }),
+    ).toMatchObject({
       targetId: 'a',
     });
     state.observations.b.priorityScore = 0.8;
-    expect(chooseGroupManeuver(group, position, ['a', 'b'], [])).toMatchObject({ targetId: 'b' });
+    expect(
+      chooseGroupManeuver(group, position, ['a', 'b'], { pois: {}, activeBattles: [] }),
+    ).toMatchObject({ targetId: 'b' });
     state.observations.a.lastKnownPosition = { x: 810, y: 800 };
-    expect(chooseGroupManeuver(group, position, ['b', 'a'], [])).toMatchObject({ targetId: 'a' });
+    expect(
+      chooseGroupManeuver(group, position, ['b', 'a'], { pois: {}, activeBattles: [] }),
+    ).toMatchObject({ targetId: 'a' });
     expect(gameRng()).toBe(createSeededRng(18)());
   });
   describe.each(['moveToLastKnown', 'searchArea'] as const)('%s', (task) => {
@@ -118,7 +123,7 @@ describe('Choosing and switching pursuit targets', () => {
         { awareness: state, longTermGoal: { type: 'stationary' } },
         position,
         ['b'],
-        [],
+        { pois: {}, activeBattles: [] },
       );
       if (switches)
         expect(selected).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'b' });
@@ -138,7 +143,7 @@ describe('Choosing and switching pursuit targets', () => {
         position,
         updates,
         24,
-        { activeBattles: [] },
+        { pois: {}, activeBattles: [] },
       );
       expect(state.maneuver).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'a' });
     });
@@ -154,7 +159,7 @@ describe('Choosing and switching pursuit targets', () => {
         discoveryDifficulty: 0,
         ...createTestGroup({
           priorityWeights: { advantage: 0, prosperity: 1, hostility: 0 },
-          windows: { attack: { max: 100 } },
+          groupReactionRules: { attack: { max: 100 } },
           reputation: -50,
         }),
         regionLevelOverrides: { threat: 0, techLevel: 0, prosperity, contamination: 0 },
@@ -164,7 +169,7 @@ describe('Choosing and switching pursuit targets', () => {
         a = group(900, 3),
         b = group(850, 2);
       observer.group.faction = 'traders';
-      observer.group.scout = scoutProfile(50);
+      observer.group.scout = { perception: 50, scouting: 50 };
       const snapshot = testRegionSnapshot({ observer, a, b }, { width: 1600, height: 1600 }, 0);
       advanceGroupAwareness(snapshot, 5, 300000);
       expect(observer.group.awareness.maneuver).toMatchObject({ targetId: 'a' });

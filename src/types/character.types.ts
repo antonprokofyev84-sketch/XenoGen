@@ -3,15 +3,18 @@ export type CharacterGender = 'male' | 'female';
 export type MainStatKey = 'str' | 'dex' | 'con' | 'per' | 'int' | 'will' | 'bty';
 export type MainStats = Record<MainStatKey, number>;
 
-export type SkillKey =
-  | 'melee'
-  | 'range'
-  | 'crafting'
-  | 'science'
-  | 'medicine'
-  | 'charisma'
-  | 'survival'
-  | 'trade';
+export const SKILL_KEYS = [
+  'melee',
+  'range',
+  'crafting',
+  'science',
+  'medicine',
+  'charisma',
+  'survival',
+  'scouting',
+  'trade',
+] as const;
+export type SkillKey = (typeof SKILL_KEYS)[number];
 export type Skills = Record<SkillKey, number>;
 
 export type SecondaryStatKey =

@@ -13,7 +13,7 @@ export const ESCORT_TEMPLATES = {
   fixtureCaravan: {
     ...FIXTURE_POI_TEMPLATES.fixtureCaravan,
     movement: tradeRoute
-      ? ({ behavior: 'route', stops: ['fixtureFarm', 'fixtureHarbor'] } as const)
+      ? ({ behavior: 'tradeRoute', stopCandidates: ['fixtureFarm', 'fixtureHarbor'] } as const)
       : FIXTURE_POI_TEMPLATES.fixtureCaravan.movement,
     regionLevelOverrides: { techLevel: 0, threat: 0, prosperity: 9 },
   },

@@ -63,7 +63,7 @@ describe('Battlefield creation, visits and lifetime', () => {
     update((draft) => {
       (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
       // Партия видит обе группы и стоит чуть дальше дистанции контакта.
-      draft.world.regions['0-0']!.partyPosition = { x: 650, y: 800 };
+      draft.party.regionPosition = { x: 650, y: 800 };
     });
     const instance = controller();
     instance.togglePause();

@@ -266,6 +266,29 @@ describe('Group dispatch at midnight', () => {
     });
   }
 
+  it('does not spend fighters on a route when its finish is gone', () => {
+    const { nodes, night, regions, counts } = valley({
+      group: {
+        ...pack,
+        movement: { behavior: 'route', stops: [], finish: { type: 'poi', poiId: 'bridge' } },
+      },
+      others: [
+        {
+          id: 'bridge',
+          templateId: 'bridge',
+          parentId: '0-0',
+          regionPosition: { x: 100, y: 100 },
+          details: {},
+        },
+      ],
+    });
+    markPoiForRemoval(nodes, 'bridge', midnight);
+    night();
+    expect(counts()).toEqual([11]);
+    expect(regions['0-0']).toBeUndefined();
+    expect(gameRng()).toBe(createSeededRng(8)());
+  });
+
   it('skips dispatch if the patrol target has already disappeared', () => {
     const { nodes, night, regions, counts } = bridgePatrol();
     markPoiForRemoval(nodes, 'bridge', midnight);

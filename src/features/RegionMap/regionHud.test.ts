@@ -213,7 +213,7 @@ it('projects every identified participant without revealing hidden groups or off
 
   const reopened = snapshots.createRegionSimulation(useGameState.getState());
   expect(reopened.activeBattles).toEqual(sim.activeBattles);
-  const { medallions } = regionPoiPresentation(reopened.pois, reopened.activeBattles);
+  const { medallions } = regionPoiPresentation(reopened);
   const freeIds = medallions.map(({ id }) => id);
   for (const { poiId } of sim.activeBattles[0].sides.flat()) {
     expect(freeIds).not.toContain(poiId);
@@ -262,7 +262,7 @@ it.each(['hidden', 'unknown'] as const)(
       followDistance: 50,
     };
     expect(
-      regionPoiPresentation(sim.pois, []).medallions.find(({ id }) => id === 'fixturePatrol')?.hint,
+      regionPoiPresentation(sim).medallions.find(({ id }) => id === 'fixturePatrol')?.hint,
     ).toBe('On escort duty');
     startGroupBattles(
       sim.pois,
@@ -397,7 +397,9 @@ it('keeps the workshop category out of its unidentified art, tooltip and accessi
 
 it('derives relation, pace and maneuver from the live group without leaking them under a question mark', () => {
   const patrol = snapshots.createRegionSimulation(useGameState.getState()).pois.fixturePatrol;
-  const marker = () => regionPoiPresentation({ patrol }, []).medallions[0];
+  const marker = () =>
+    regionPoiPresentation({ cellId: '0-0', pois: { patrol }, activeBattles: [], currentTime: 0 })
+      .medallions[0];
   // В новой игре fixturePatrol — мобильная группа рейдеров.
   const group = patrol.group!;
   expect(marker()).toMatchObject({ faction: 'raiders', relation: 'enemy' });

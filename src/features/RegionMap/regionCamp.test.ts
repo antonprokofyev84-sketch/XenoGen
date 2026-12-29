@@ -235,7 +235,7 @@ describe('Camp rest and sleep', () => {
     instance.setSpeed(1, 1000);
     instance.rest(60, 1020);
     instance.pause(1040);
-    expect(instance.getSimulation().camp).toEqual({
+    expect(instance.getSimulation().partyActivity).toEqual({
       type: 'rest',
       until: start + 60 * 60_000 + 3000,
     });
@@ -249,7 +249,7 @@ describe('Camp rest and sleep', () => {
     instance.makeCamp(0);
     instance.setSpeed(1, 1000);
     instance.sleep(1020);
-    expect(instance.getSimulation().camp).toEqual({
+    expect(instance.getSimulation().partyActivity).toEqual({
       type: 'sleep',
       until: new Date('2069-05-12T07:00:00').getTime(),
     });
@@ -277,7 +277,7 @@ describe('Camp rest and sleep', () => {
     instance.advance(100);
     expect(instance.getSimulation().currentTime).toBe(time + 15 * 60_000);
     instance.packCamp();
-    expect(instance.getSimulation().camp).toBeNull();
+    expect(instance.getSimulation().partyActivity).toBeNull();
     expect(stamina()).toBe(20);
   });
 

@@ -67,7 +67,7 @@ it('keeps route changes, arrival and interrupted rest local until opening the ov
   unsubscribe();
   expect(changes).toHaveBeenCalledTimes(1);
   expect(state().ui.currentScreen).toBe('strategicMap');
-  expect(state().world.regions['0-0']).toMatchObject({ partyPosition: destination, camp: null });
+  expect(state().party).toMatchObject({ regionPosition: destination, regionActivity: null });
 });
 
 it('keeps combat and rest local until noon and commits all losses with the slot change', () => {
@@ -96,7 +96,7 @@ it('keeps combat and rest local until noon and commits all losses with the slot 
   expect(state().poiSlice.pois.fixtureHub).toBe(before.poiSlice.pois.fixtureHub);
   for (const id of losses) expect(state().poiSlice.pois[id]).toBeUndefined();
   expect(instance.getSimulation().defeatedPoiIds).toEqual([]);
-  expect(state().world.regions['0-0']?.camp).toEqual({ type: 'idle' });
+  expect(state().party.regionActivity).toEqual({ type: 'idle' });
 });
 
 it('keeps fractional contact times and the RNG sequence across local pauses until the next slot', () => {
@@ -174,9 +174,7 @@ it('keeps frames out of the main store and commits movement, time and inventory 
   expect(state().world.currentTime).toBe(before + 5 * 60_000);
   expect(state().ui.currentScreen).toBe('characterDetails');
   expect(state().ui.characterDetailsReturnScreen).toBe('regionMap');
-  expect(state().world.regions['0-0']?.partyPosition).toEqual(
-    instance.getSimulation().partyPosition,
-  );
+  expect(state().party.regionPosition).toEqual(instance.getSimulation().partyPosition);
   const target = instance.hud.getState().target;
   state().ui.closeCharacterDetails();
   const reopened = controller();
@@ -213,6 +211,6 @@ it.each(['on the way', 'at contact'])(
     expect(instance.getSimulation().currentTime).toBe(midnight);
     expect(state().poiSlice.pois.fixtureHub).toBeUndefined();
     expect(instance.getSimulation().pois.fixtureHub).toBeUndefined();
-    expect(state().world.regions['0-0']?.movementTarget).toBeNull();
+    expect(state().party.regionActivity).toBeNull();
   },
 );

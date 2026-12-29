@@ -135,7 +135,7 @@ describe('NPC battle world transactions', () => {
     const patrol = expectMobilePoi(sim, escort);
     const group = patrol.group;
     const pStart = interventionChance(
-      group.windows,
+      group.groupReactionRules,
       { side: 1, reason: 'both' },
       battleMembers(sim.pois, battle),
       group,
@@ -310,10 +310,10 @@ describe('NPC battle world transactions', () => {
 
   it('shows smoke before scouting and keeps a single known side when reaching the fight and reopening the map', () => {
     prepareTimedBattle(state().world.currentTime + 4 * 60_000);
+    state().characters.actions.setSkill(state().characters.protagonistId, 'scouting', 50);
     update((draft) => {
       // prepareTimedBattle ставит группы на дистанцию контакта с центром (687, 800).
-      const region = draft.world.regions['0-0']!;
-      region.partyPosition = { x: 657, y: 800 };
+      draft.party.regionPosition = { x: 657, y: 800 };
     });
     const instance = controller();
     const hud = instance.hud.getState;
@@ -652,7 +652,7 @@ describe('NPC battle world transactions', () => {
     expect(state().poiSlice.pois[victim]).toBeDefined();
     expect(instance.hud.getState().medallions.some((poi) => poi.id === victim)).toBe(false);
     instance.navigate('characterDetails');
-    expect(state().world.regions['0-0']?.movementTarget).toBeNull();
+    expect(state().party.regionActivity).toBeNull();
     expect(state().poiSlice.pois[victim]).toBeDefined();
     const active = instance.getSimulation().activeBattles;
     expect(active).toHaveLength(1);
@@ -724,7 +724,7 @@ describe('NPC battle world transactions', () => {
     prepare();
     update((draft) => {
       // Same bootstrapped region; establish contact before opening the interaction.
-      draft.world.regions['0-0']!.partyPosition = { x: 700, y: 800 };
+      draft.party.regionPosition = { x: 700, y: 800 };
       (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
     });
     const instance = controller();

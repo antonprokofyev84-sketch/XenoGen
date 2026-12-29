@@ -22,8 +22,6 @@ export type NpcId = string;
 
 export type FactionId = string;
 
-export type ReactionProfileId = string;
-
 /** Персонаж, способный быть speaker в narrative: протагонист, спутник или NPC. */
 export type CharacterId = string;
 

@@ -33,7 +33,7 @@ describe('Choosing a side of an ongoing battle', () => {
     }
   });
 
-  it('needs no confirmation for two agreeing sympathies and never sums their windows', () => {
+  it('needs no confirmation for two agreeing sympathies and never adds their chances', () => {
     const members = [left, { ...right, side: 0 as const }];
     const motives = battleMotives(members, { a: 'sympathetic', b: 'sympathetic' });
     expect(motives).toEqual({ side: 0, reason: 'help', confirm: undefined });
@@ -62,7 +62,7 @@ describe('Choosing a side of an ongoing battle', () => {
 });
 
 describe('Volunteer order probability', () => {
-  const windows = createTestGroup({ faction: 'mercenarys' }).group.windows;
+  const groupReactionRules = createTestGroup({ faction: 'mercenarys' }).group.groupReactionRules;
   const help = { side: 0, reason: 'help' } as const;
   const both = { ...help, reason: 'both' } as const;
   const squad = (headcount: number) => ({ headcount, fighterPower: 1 });
@@ -82,12 +82,18 @@ describe('Volunteer order probability', () => {
       expect(before).toBeCloseTo(w0, 2);
       expect(after).toBeCloseTo(w1, 2);
       expect(after - before).toBeCloseTo(delta, 2);
-      expect(interventionChance(windows, help, [[ten], enemy], ten)).toBeCloseTo(chance, 2);
+      expect(interventionChance(groupReactionRules, help, [[ten], enemy], ten)).toBeCloseTo(
+        chance,
+        2,
+      );
     },
   );
 
   it('keeps the attack window open even when the gain is below minDelta', () => {
-    expect(interventionChance(windows, both, [[ten], [squad(30)]], ten)).toBeCloseTo(1.53, 2);
+    expect(interventionChance(groupReactionRules, both, [[ten], [squad(30)]], ten)).toBeCloseTo(
+      1.53,
+      2,
+    );
   });
 
   it('uses the forecast as is when six reinforcements lift 26 against 31 by just over 25 points', () => {
@@ -96,7 +102,9 @@ describe('Volunteer order probability', () => {
     const observer = squad(6);
     const delta = winChance([...allies, observer], enemies) - winChance(allies, enemies);
     expect(delta).toBeCloseTo(25.01, 2);
-    expect(interventionChance(windows, help, [allies, enemies], observer)).toBeGreaterThan(0);
+    expect(
+      interventionChance(groupReactionRules, help, [allies, enemies], observer),
+    ).toBeGreaterThan(0);
   });
 
   it('applies overlap only to the strike and takes the greater applicable chance', () => {

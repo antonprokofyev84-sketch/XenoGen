@@ -8,12 +8,8 @@ import { createTestGroup, testRegionSimulation } from '@/systems/region/testGrou
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import type { PoiDiscoveryState, RegionPoi, RegionSimulation } from '@/types/region.types';
 
-import {
-  detectionRange,
-  resolvePlayerScoutProfile,
-  resolveScoutDiscovery,
-  scoutRegionPois,
-} from './playerScouting';
+import { resolveScoutDiscovery, scoutRegionPois } from './playerScouting';
+import { detectionRange } from './scouting';
 
 function simulation(): RegionSimulation {
   return testRegionSimulation({
@@ -66,7 +62,7 @@ describe('Player scouting rules', () => {
     sim.pois.site = poi(PLAYER_REGION_SPEED + REGION_POI_CONTACT_DISTANCE, 0, 100, 'unknown');
     sim.pois.group = { ...poi(100, 0, 0), ...createTestGroup({}) };
     const target = { type: 'poi', poiId: 'site' } as const;
-    sim.movementTarget = target;
+    sim.partyActivity = target;
     configureGameRng({ mode: 'seeded', seed: 12 });
     const expected = createSeededRng(12);
     expect(stepRegion(sim, 1).pauseReason).toEqual({ type: 'arrived', target });
@@ -109,8 +105,7 @@ describe('Player scouting rules', () => {
   });
 
   it('uses a stable inner plateau and fades both bounds to zero in the outer ring', () => {
-    const profile = resolvePlayerScoutProfile();
-    expect(profile).toEqual({ strength: 50, innerRadius: 180, outerRadius: 205 });
+    const profile = { perception: 50, scouting: 50 };
     expect(detectionRange(profile, 0)).toEqual({ min: 50, max: 50 });
     expect(detectionRange(profile, 90)).toEqual({ min: 37, max: 50 });
     expect(detectionRange(profile, 180)).toEqual({ min: 25, max: 50 });

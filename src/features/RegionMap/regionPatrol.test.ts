@@ -20,8 +20,7 @@ import type { NonCellPoiNode } from '@/types/worldNode.types';
 const state = () => useGameState.getState();
 const patrol = () => state().poiSlice.pois.fixturePatrol as NonCellPoiNode;
 function patrolMarker() {
-  const { pois, activeBattles } = createRegionSimulation(state());
-  return regionPoiPresentation(pois, activeBattles).medallions.find(
+  return regionPoiPresentation(createRegionSimulation(state())).medallions.find(
     ({ id }) => id === 'fixturePatrol',
   );
 }

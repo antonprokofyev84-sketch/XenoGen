@@ -1,6 +1,7 @@
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { GROUP_ARCHETYPE_PROFILES } from '@/data/initial/groupArchetypes';
 import { GAME_MINUTES_PER_REAL_SECOND } from '@/data/region.rules';
 import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
@@ -24,16 +25,12 @@ const update = (operation: (draft: StoreState) => void) =>
 const controller = () => new RegionController(createRegionSimulation(state()), synchronizeRegion);
 const cache = () => state().poiSlice.pois.fixtureRegionCache as NonCellPoiNode;
 const workshop = () => state().poiSlice.pois.fixtureRegionWorkshop as NonCellPoiNode;
-const region = () => {
-  // Каждый тест запускает bootstrap стартового региона.
-  return state().world.regions['0-0']!;
-};
-const placeCacheUnderParty = () =>
+const placeCacheUnderParty = (difficulty = 0) =>
   update((draft) => {
     const site = draft.poiSlice.pois.fixtureRegionCache as NonCellPoiNode;
     // Bootstrap создал карту и её позицию до подготовки fixture.
-    site.regionPosition = { ...draft.world.regions['0-0']!.partyPosition };
-    site.details.discoveryDifficulty = 0;
+    site.regionPosition = { ...draft.party.regionPosition };
+    site.details.discoveryDifficulty = difficulty;
   });
 const read = () => {
   while (state().interactionSlice.currentInteraction?.currentEntry)
@@ -50,6 +47,88 @@ afterEach(() => {
 });
 
 describe('Active regional scouting', () => {
+  it.each([15, 100])(
+    'adds the PER and INT base to purchased scouting once, regardless of WILL (%i)',
+    (will) => {
+      const { actions, protagonistId } = state().characters;
+      actions.resetProtagonist();
+      actions.setMainStat(protagonistId, 'per', 44);
+      actions.setMainStat(protagonistId, 'int', 29);
+      actions.setMainStat(protagonistId, 'will', will);
+      actions.changeSkill(protagonistId, 'scouting', 25);
+      actions.finalizeCharacterCreation(protagonistId);
+      // Округляется сумма 8,8 + 2,9. К базе 11 прибавляются 25 купленных очков.
+      expect(controller().getSimulation().scout).toEqual({ perception: 44, scouting: 36 });
+      actions.changeMainStat(protagonistId, 'per', 20);
+      expect(controller().getSimulation().scout).toEqual({ perception: 64, scouting: 36 });
+    },
+  );
+
+  it('uses the protagonist’s scouting for identification even at zero distance', () => {
+    placeCacheUnderParty(25);
+    for (const [skill, expected] of [
+      [9, 'hidden'],
+      [20, 'unknown'],
+      [25, 'revealed'],
+    ] as const) {
+      state().characters.actions.setSkill(state().characters.protagonistId, 'scouting', skill);
+      const instance = controller();
+      expect(instance.hud.getState().scoutRadius).toBe(175);
+      instance.setSpeed(1);
+      instance.advance(5 / GAME_MINUTES_PER_REAL_SECOND);
+      expect(instance.getSimulation().pois.fixtureRegionCache.discoveryState).toBe(expected);
+    }
+  });
+
+  it('updates the HUD and reach from the protagonist’s effective perception on return', () => {
+    const hero = state().characters.protagonistId;
+    update((draft) => {
+      const site = draft.poiSlice.pois.fixtureRegionCache as NonCellPoiNode;
+      const { x, y } = draft.party.regionPosition;
+      site.regionPosition = { x: x + 190, y };
+      site.details.discoveryDifficulty = 0;
+    });
+    const first = controller();
+    expect(first.getSimulation().scout).toEqual({ perception: 30, scouting: 9 });
+    expect(first.hud.getState().scoutRadius).toBe(175);
+    first.setSpeed(1);
+    first.advance(5 / GAME_MINUTES_PER_REAL_SECOND);
+    expect(first.getSimulation().pois.fixtureRegionCache.discoveryState).toBe('hidden');
+
+    first.navigate('characterDetails');
+    state().characters.actions.setMainStat(hero, 'per', 55);
+    state().traits.actions.addTraitToCharacter(hero, 'buzzed');
+    state().ui.closeCharacterDetails();
+    const next = controller();
+    expect(next.getSimulation().scout).toEqual({ perception: 50, scouting: 9 });
+    expect(next.hud.getState().scoutRadius).toBe(205);
+    expect(next.getSimulation().pois.fixtureRegionCache.discoveryState).toBe('hidden');
+    next.setSpeed(1);
+    next.advance(5 / GAME_MINUTES_PER_REAL_SECOND);
+    expect(next.getSimulation().pois.fixtureRegionCache.discoveryState).toBe('revealed');
+  });
+
+  it('keeps a valid radius when stacked penalties exhaust perception', () => {
+    const hero = state().characters.protagonistId;
+    state().characters.actions.setMainStat(hero, 'per', 15);
+    state().traits.actions.addTraitToCharacter(hero, 'injury', { level: 2 });
+    state().traits.actions.addTraitToCharacter(hero, 'buzzed');
+    const instance = controller();
+    expect(instance.getSimulation().scout).toEqual({ perception: 0, scouting: 9 });
+    expect(instance.hud.getState().scoutRadius).toBe(130);
+  });
+
+  it('reads the two NPC stats independently from the archetype', ({ onTestFinished }) => {
+    const archetype = GROUP_ARCHETYPE_PROFILES.fixtureAggressive;
+    const previous = archetype.perception;
+    onTestFinished(() => {
+      archetype.perception = previous;
+    });
+    archetype.perception = { min: 30, max: 30 };
+    const { pois } = createRegionSimulation(state());
+    expect(pois.fixtureAggressiveGroup.group?.scout).toEqual({ perception: 30, scouting: 70 });
+  });
+
   it('reveals a site on the next five-minute mark without writing the world', () => {
     placeCacheUnderParty();
     const instance = controller();
@@ -109,7 +188,7 @@ describe('Active regional scouting', () => {
     ({ visit, wait }) => {
       update((draft) => {
         // Bootstrap создал снимок; позиция в контакте с известной таверной исключает новый путь.
-        draft.world.regions['0-0']!.partyPosition = { x: 1120, y: 1100 };
+        draft.party.regionPosition = { x: 1120, y: 1100 };
       });
       placeCacheUnderParty();
       const instance = controller();
@@ -132,7 +211,7 @@ describe('Active regional scouting', () => {
   );
 
   it('does not reveal a hidden site or an unknown POI merely by passing through its contact radius', () => {
-    const start = { ...region().partyPosition };
+    const start = { ...state().party.regionPosition };
     update((draft) => {
       const hidden = draft.poiSlice.pois.fixtureRegionCache as NonCellPoiNode;
       hidden.regionPosition = { x: start.x + 35, y: start.y };
@@ -153,7 +232,7 @@ describe('Active regional scouting', () => {
   });
 
   it('reveals a selected unknown POI on contact before checking its closed schedule', () => {
-    const start = { ...region().partyPosition };
+    const start = { ...state().party.regionPosition };
     update((draft) => {
       placeStationaryGuards(draft);
       const site = draft.poiSlice.pois.fixtureRegionWorkshop as NonCellPoiNode;
@@ -212,7 +291,7 @@ describe('Active regional scouting', () => {
     update((draft) => {
       const site = draft.poiSlice.pois.fixtureRegionWorkshop as NonCellPoiNode;
       // Bootstrap создал текущую позицию региона.
-      site.regionPosition = { ...draft.world.regions['0-0']!.partyPosition };
+      site.regionPosition = { ...draft.party.regionPosition };
     });
     const time = state().world.currentTime;
     const instance = controller();

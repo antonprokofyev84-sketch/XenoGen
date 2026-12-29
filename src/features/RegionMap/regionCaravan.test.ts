@@ -4,10 +4,10 @@ import { createInitialDataBundle } from '@/data/initial/bundle';
 import { FACTION_DEFINITIONS } from '@/data/initial/factions';
 import { VALLEY_EAST_GATE, VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
 import {
-  CARAVAN_ROUTE_RULES,
   GAME_MINUTES_PER_REAL_SECOND,
   GROUP_SAFE_DISTANCE,
   REGION_STEP_GAME_MINUTES,
+  ROUTE_STOP_RADIUS,
 } from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { createMapTransform, worldToScreen } from '@/features/RegionMap/mapTransform';
@@ -21,6 +21,7 @@ import { battleContact, startGroupBattles } from '@/systems/region/groupContacts
 import { fleeBattle } from '@/systems/region/groupManeuver';
 import { groupCourse, groupDestination, groupSpeed } from '@/systems/region/groupMovement';
 import { regionPoiPresentation } from '@/systems/region/groupPresentation';
+import { prepareRouteStop } from '@/systems/region/groupRoute';
 import { regionDistance } from '@/systems/region/movement';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { stepRegion } from '@/systems/region/stepRegion';
@@ -28,7 +29,7 @@ import { advanceClosed, expectMobilePoi } from '@/systems/region/testGroup';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { assertValidInitialData } from '@/systems/validation/validateInitialData';
 import { markFixturePoiForRemoval } from '@/systems/world/testRegionEntry';
-import type { RegionSimulation } from '@/types/region.types';
+import type { RegionRouteStop, RegionSimulation } from '@/types/region.types';
 
 vi.hoisted(() => vi.stubEnv('MODE', 'development'));
 afterAll(() => vi.unstubAllEnvs());
@@ -42,10 +43,18 @@ function route(sim: RegionSimulation) {
   return goal;
 }
 
+function tradeStopId(stop: RegionRouteStop) {
+  if (stop.target.type !== 'poi') throw new Error('Expected a trading post');
+  return stop.target.poiId;
+}
+
 function minutesToFarm(sim: RegionSimulation) {
   const caravan = expectMobilePoi(sim, 'fixtureCaravan');
-  const distance = regionDistance(caravan.position, sim.pois.fixtureFarm.position);
-  return (distance - CARAVAN_ROUTE_RULES.stopDistance) / groupSpeed(caravan);
+  prepareRouteStop(route(sim), sim.pois, sim.size);
+  const position = route(sim).stops[0].target.position;
+  assert.isDefined(position);
+  expect(regionDistance(position, sim.pois.fixtureFarm.position)).toBeCloseTo(ROUTE_STOP_RADIUS);
+  return regionDistance(caravan.position, position) / groupSpeed(caravan);
 }
 
 function followRoute(sim: RegionSimulation, end: number, afterStep: () => void) {
@@ -61,7 +70,7 @@ function followRoute(sim: RegionSimulation, end: number, afterStep: () => void) 
 
 describe('Caravan trade journey', () => {
   it.each([
-    [4, 'avoid', 18],
+    [4, 'avoid', 24],
     [6, 'neutral', 24],
   ] as const)(
     'keeps a safe route past a stationary player (seed %i, action %s)',
@@ -71,6 +80,8 @@ describe('Caravan trade journey', () => {
       const sim = createRegionSimulation(state());
       const caravan = sim.pois.fixtureCaravan;
       const farm = sim.pois.fixtureFarm.position;
+      // Задаём прямой путь через игрока, чтобы проверить именно реакцию на препятствие.
+      route(sim).stops = [{ target: { type: 'point', position: farm }, durationMinutes: 180 }];
       const start = caravan.position;
       const scale = 180 / regionDistance(start, farm);
       sim.partyPosition = {
@@ -113,12 +124,14 @@ describe('Caravan trade journey', () => {
       state().factions.actions.changeReputation('traders', reputation);
       const sim = createRegionSimulation(state());
       const caravan = sim.pois.fixtureCaravan;
-      sim.pois = { fixtureCaravan: caravan };
       sim.partyPosition = { x: caravan.position.x + 40, y: caravan.position.y };
       sim.playerProfile.fighterPower = power;
       const itinerary = structuredClone(route(sim));
       configureGameRng({ mode: 'seeded', seed });
-      advanceGroupAwareness(sim, 5, sim.currentTime + 5 * 60_000, { player: sim });
+      advanceGroupAwareness(sim, 5, sim.currentTime + 5 * 60_000, {
+        observers: { fixtureCaravan: caravan },
+        player: sim,
+      });
       expect(caravan.group?.awareness.observations.$player).toBeDefined();
       expect(caravan.group?.awareness.maneuver.type).toBe(maneuver);
       expect(route(sim)).toEqual(itinerary);
@@ -136,20 +149,19 @@ describe('Caravan trade journey', () => {
       expect(hired.group).toMatchObject({
         faction,
         employerFactionId: 'traders',
-        windows: FACTION_DEFINITIONS[faction].windows,
+        groupReactionRules: FACTION_DEFINITIONS[faction].groupReactionRules,
       });
-      expect(sim.pois.fixturePatrol.group?.windows).toEqual(
-        FACTION_DEFINITIONS.independents.windows,
+      expect(sim.pois.fixturePatrol.group?.groupReactionRules).toEqual(
+        FACTION_DEFINITIONS.independents.groupReactionRules,
       );
       expect(sim.pois.fixtureCaravan.group).toMatchObject({
         faction: 'traders',
-        windows: FACTION_DEFINITIONS.traders.windows,
+        groupReactionRules: FACTION_DEFINITIONS.traders.groupReactionRules,
         reputation: 0,
       });
       const hint = () =>
-        regionPoiPresentation(sim.pois, []).medallions.find(
-          (entry) => entry.id === 'fixtureHiredGuard',
-        )?.hint;
+        regionPoiPresentation(sim).medallions.find((entry) => entry.id === 'fixtureHiredGuard')
+          ?.hint;
       expect(hint()).toContain(label);
       hired.discoveryState = 'unknown';
       expect(hint()).toBeUndefined();
@@ -159,7 +171,7 @@ describe('Caravan trade journey', () => {
       expect(reopened.pois.fixtureHiredGuard.group).toMatchObject({
         faction,
         employerFactionId: 'traders',
-        windows: FACTION_DEFINITIONS[faction].windows,
+        groupReactionRules: FACTION_DEFINITIONS[faction].groupReactionRules,
         reputation: -75,
       });
       expect(reopened.pois.fixturePatrol.group).toMatchObject({
@@ -224,13 +236,14 @@ describe('Caravan trade journey', () => {
         [VALLEY_SOUTH_GATE, VALLEY_EAST_GATE],
         ['farm', 'port'],
       );
-      expect(generated.exit).toEqual(VALLEY_EAST_GATE);
-      visits.add(generated.stops.map((stop) => stop.poiId).join(','));
-      for (const stop of generated.stops) expect([180, 240, 300, 360]).toContain(stop.minutesLeft);
+      expect(generated.finish).toEqual({ type: 'point', position: VALLEY_EAST_GATE });
+      visits.add(generated.stops.map(tradeStopId).join(','));
+      for (const stop of generated.stops)
+        expect([180, 240, 300, 360]).toContain(stop.durationMinutes);
     }
     expect(visits).toEqual(new Set(['farm', 'port', 'farm,port']));
     const single = generateCaravanRoute(VALLEY_EAST_GATE, [VALLEY_EAST_GATE], ['farm']);
-    expect(single.exit).toEqual(VALLEY_EAST_GATE);
+    expect(single.finish).toEqual({ type: 'point', position: VALLEY_EAST_GATE });
     expect(single.stops).toHaveLength(1);
   });
 
@@ -238,19 +251,18 @@ describe('Caravan trade journey', () => {
     assertValidInitialData(createInitialDataBundle());
     const sim = startingRegion();
     expect(sim.pois.fixtureCaravan.position).toEqual(VALLEY_SOUTH_GATE);
-    expect(route(sim).exit).toEqual(VALLEY_EAST_GATE);
-    const { medallions } = regionPoiPresentation(sim.pois, []);
+    expect(route(sim).finish).toEqual({ type: 'point', position: VALLEY_EAST_GATE });
+    const { medallions } = regionPoiPresentation(sim);
     expect(medallions.map(({ id }) => id)).toEqual(
       expect.arrayContaining([...convoy, 'fixtureFarm', 'fixtureHarbor']),
     );
     expect(medallions.find(({ id }) => id === 'fixtureCaravan')?.hint).toMatch(
       /^Heading to (Farm|Harbor Town)$/,
     );
-    const destination = sim.pois[route(sim).stops[0].poiId];
+    const destination = sim.pois[tradeStopId(route(sim).stops[0])];
     destination.discoveryState = 'unknown';
     expect(
-      regionPoiPresentation(sim.pois, []).medallions.find(({ id }) => id === 'fixtureCaravan')
-        ?.hint,
+      regionPoiPresentation(sim).medallions.find(({ id }) => id === 'fixtureCaravan')?.hint,
     ).toBe('On a trade route');
     destination.discoveryState = 'revealed';
     advanceClosed(sim, 15);
@@ -263,9 +275,52 @@ describe('Caravan trade journey', () => {
     }
   });
 
+  it('sends escorts to the actual finish without reporting an exit inside the map', () => {
+    const sim = startingRegion();
+    const caravan = sim.pois.fixtureCaravan;
+    const finish = { type: 'point' as const, position: { x: 700, y: 800 } };
+    route(sim).stops = [];
+    route(sim).finish = finish;
+    caravan.position = { ...finish.position };
+    stepRegion(sim, 0.1);
+    expect(sim.departedPoiIds).toEqual(['fixtureCaravan']);
+    const guard = expectMobilePoi(sim, 'fixturePatrol');
+    expect(groupDestination(guard, sim)).toEqual(finish.position);
+    expect(
+      regionPoiPresentation(sim).medallions.find((entry) => entry.id === 'fixturePatrol')?.hint,
+    ).toBe('En route');
+    advanceClosed(sim, 180);
+    expect(sim.pois.fixturePatrol).toBeUndefined();
+    expect(guard.position).toEqual(finish.position);
+  });
+
+  it('restores a circular patrol on the second lap without restarting its current visit', () => {
+    const sim = startingRegion();
+    const patrol = expectMobilePoi(sim, 'fixtureAggressiveGroup');
+    const start = { ...patrol.position };
+    const post = { x: start.x + groupSpeed(patrol), y: start.y };
+    const stops = [start, post].map((position) => ({
+      target: { type: 'point' as const, position },
+      durationMinutes: 1,
+    }));
+    patrol.group.longTermGoal = { type: 'route', stops: [...stops] };
+    const arrivedAt = sim.currentTime + 6 * 60_000;
+    advanceClosed(sim, 6.5);
+    expect(patrol.position).toEqual(post);
+    const saved = structuredClone(patrol.group.longTermGoal);
+    expect(saved).toMatchObject({ stops: [stops[1], stops[0]], arrivedAt });
+    synchronizeRegion(sim);
+    const reopened = createRegionSimulation(state());
+    const same = expectMobilePoi(reopened, 'fixtureAggressiveGroup');
+    expect(same.group.longTermGoal).toEqual(saved);
+    advanceClosed(reopened, 0.5);
+    expect(groupDestination(same, reopened)).toEqual(start);
+    expect(same.group.longTermGoal).not.toHaveProperty('arrivedAt');
+  });
+
   it('lets both guards patrol independently on the road and while the caravan trades', () => {
     const sim = startingRegion();
-    route(sim).stops = [{ poiId: 'fixtureFarm', minutesLeft: 180 }];
+    route(sim).stops = [{ target: { type: 'poi', poiId: 'fixtureFarm' }, durationMinutes: 180 }];
     const projection = createMapTransform(sim.size, { width: 1600, height: 800 });
     const caravan = sim.pois.fixtureCaravan;
     function samplePatrol(minutes: number) {
@@ -306,8 +361,8 @@ describe('Caravan trade journey', () => {
   it('stays by both sites for the planned time with its guards, then leaves through the gate', () => {
     const sim = startingRegion();
     route(sim).stops = [
-      { poiId: 'fixtureFarm', minutesLeft: 180 },
-      { poiId: 'fixtureHarbor', minutesLeft: 240 },
+      { target: { type: 'poi', poiId: 'fixtureFarm' }, durationMinutes: 180 },
+      { target: { type: 'poi', poiId: 'fixtureHarbor' }, durationMinutes: 240 },
     ];
     const travelMinutes = minutesToFarm(sim);
     const controller = new RegionController(sim, synchronizeRegion);
@@ -316,8 +371,12 @@ describe('Caravan trade journey', () => {
     controller.advance(elapsedMinutes / GAME_MINUTES_PER_REAL_SECOND);
     const farm = controller.getSimulation();
     const caravan = farm.pois.fixtureCaravan;
-    expect(regionDistance(caravan.position, farm.pois.fixtureFarm.position)).toBeCloseTo(68);
-    const remaining = route(farm).stops[0].minutesLeft;
+    expect(regionDistance(caravan.position, farm.pois.fixtureFarm.position)).toBeCloseTo(
+      ROUTE_STOP_RADIUS,
+    );
+    const arrivedAt = route(farm).arrivedAt;
+    assert.isDefined(arrivedAt);
+    const remaining = 180 - (farm.currentTime - arrivedAt) / 60_000;
     expect(remaining).toBeCloseTo(180 - (elapsedMinutes - travelMinutes));
     expect(
       controller.hud.getState().medallions.find(({ id }) => id === 'fixtureCaravan')?.hint,
@@ -329,10 +388,10 @@ describe('Caravan trade journey', () => {
     expect(controller.getSimulation().pois.fixtureCaravan.position).toEqual(parked);
     controller.advance(40);
     const harbor = controller.getSimulation();
-    expect(route(harbor).stops[0].poiId).toBe('fixtureHarbor');
+    expect(tradeStopId(route(harbor).stops[0])).toBe('fixtureHarbor');
     expect(
       regionDistance(harbor.pois.fixtureCaravan.position, harbor.pois.fixtureHarbor.position),
-    ).toBeCloseTo(68);
+    ).toBeCloseTo(ROUTE_STOP_RADIUS);
     controller.advance(120);
     const end = controller.getSimulation();
     expect(end.activeBattles).toHaveLength(0);
@@ -347,15 +406,15 @@ describe('Caravan trade journey', () => {
     expect(end.pois.fixtureHarbor).toBeDefined();
   });
 
-  it('returns to the same stand after flight and spends only the remaining time there', () => {
+  it('keeps the original departure after flight, even across a map reload', () => {
     const sim = startingRegion();
-    route(sim).stops = [{ poiId: 'fixtureFarm', minutesLeft: 180 }];
+    route(sim).stops = [{ target: { type: 'poi', poiId: 'fixtureFarm' }, durationMinutes: 180 }];
+    const departure = Math.round(sim.currentTime + (minutesToFarm(sim) + 180) * 60_000);
     advanceClosed(sim, 90);
     const caravan = expectMobilePoi(sim, 'fixtureCaravan');
     const parked = { ...caravan.position };
-    expect(groupDestination(caravan, sim.activeBattles)).toBeUndefined();
-    expect(groupCourse(caravan, sim.activeBattles).pace).toBe('rest');
-    const remaining = route(sim).stops[0].minutesLeft;
+    expect(groupDestination(caravan, sim)).toBeUndefined();
+    expect(groupCourse(caravan, sim).pace).toBe('rest');
     fleeBattle(
       caravan.group,
       'fixtureAggressiveGroup',
@@ -364,54 +423,87 @@ describe('Caravan trade journey', () => {
     );
     advanceClosed(sim, 2);
     expect(caravan.position).not.toEqual(parked);
-    expect(route(sim).stops[0].minutesLeft).toBe(remaining);
     advanceClosed(sim, 30);
     expect(caravan.position).toEqual(parked);
-    expect(route(sim).stops[0].minutesLeft).toBeLessThan(remaining);
-    expect(route(sim).stops[0].minutesLeft).toBeGreaterThan(remaining - 30);
+    synchronizeRegion(sim);
+    const reopened = createRegionSimulation(state());
+    advanceClosed(reopened, (departure - reopened.currentTime - 1) / 60_000);
+    expect(route(reopened).stops).toHaveLength(1);
+    advanceClosed(reopened, 1 / 60_000);
+    expect(route(reopened).stops).toHaveLength(0);
+    advanceClosed(reopened, 1);
+    expect(reopened.pois.fixtureCaravan.position).not.toEqual(parked);
   });
 
-  it('retargets after losing the first planned stop and keeps the selected approach across visits', () => {
+  it('turns towards the exit when the deadline falls on the way back', () => {
+    const sim = startingRegion();
+    route(sim).stops = [{ target: { type: 'poi', poiId: 'fixtureFarm' }, durationMinutes: 180 }];
+    advanceClosed(sim, 90);
+    const caravan = expectMobilePoi(sim, 'fixtureCaravan');
+    const arrivedAt = route(sim).arrivedAt;
+    assert.isDefined(arrivedAt);
+    const deadline = arrivedAt + 180 * 60_000;
+    const stand = { ...caravan.position };
+    // После бегства до стоянки четыре минуты пути, а до отправления только две.
+    advanceClosed(sim, (deadline - sim.currentTime) / 60_000 - 2);
+    const speed = groupSpeed(caravan);
+    caravan.position = { x: stand.x - 4 * speed, y: stand.y };
+    advanceClosed(sim, 2);
+    expect(regionDistance(stand, caravan.position)).toBeCloseTo(2 * speed);
+    expect(groupDestination(caravan, sim)).toEqual(VALLEY_EAST_GATE);
+  });
+
+  it('lets the deadline expire during a conversation without moving the caravan', () => {
+    const sim = startingRegion();
+    route(sim).stops = [{ target: { type: 'poi', poiId: 'fixtureFarm' }, durationMinutes: 180 }];
+    advanceClosed(sim, 90);
+    const parked = { ...sim.pois.fixtureCaravan.position };
+    advanceClosed(sim, 180, 'fixtureCaravan');
+    expect(sim.pois.fixtureCaravan.position).toEqual(parked);
+    expect(route(sim).stops).toHaveLength(0);
+    advanceClosed(sim, 1);
+    expect(sim.pois.fixtureCaravan.position).not.toEqual(parked);
+  });
+
+  it('retargets after losing the first planned stop and keeps the selected point across visits', () => {
     const sim = startingRegion();
     route(sim).stops = [
-      { poiId: 'fixtureFarm', minutesLeft: 180 },
-      { poiId: 'fixtureHarbor', minutesLeft: 240 },
+      { target: { type: 'poi', poiId: 'fixtureFarm' }, durationMinutes: 180 },
+      { target: { type: 'poi', poiId: 'fixtureHarbor' }, durationMinutes: 240 },
     ];
     stepRegion(sim, 0.1);
-    const first = route(sim).stops[0].position;
+    const first = groupDestination(expectMobilePoi(sim, 'fixtureCaravan'), sim);
     expect(first).toBeDefined();
     synchronizeRegion(sim);
     markFixturePoiForRemoval('fixtureFarm');
     const next = createRegionSimulation(state());
     const caravan = expectMobilePoi(next, 'fixtureCaravan');
-    expect(route(next).stops.map(({ poiId }) => poiId)).toEqual(['fixtureHarbor']);
+    expect(route(next).stops.map(tradeStopId)).toEqual(['fixtureHarbor']);
     stepRegion(next, 0.1);
-    const harbor = route(next).stops[0].position;
+    const harbor = groupDestination(caravan, next);
     expect(harbor).toBeDefined();
     expect(harbor).not.toEqual(first);
     expect(route(next)).not.toHaveProperty('waypoint');
     configureGameRng({ mode: 'seeded', seed: 39 });
     for (let i = 0; i < 3; i++) {
-      expect(groupDestination(caravan, next.activeBattles)).toEqual(harbor);
-      expect(groupCourse(caravan, next.activeBattles).pace).toBe('normal');
+      expect(groupDestination(caravan, next)).toEqual(harbor);
+      expect(groupCourse(caravan, next).pace).toBe('normal');
     }
     expect(gameRng()).toBe(createSeededRng(39)());
     synchronizeRegion(next);
     const reopened = createRegionSimulation(state());
-    expect(
-      groupDestination(expectMobilePoi(reopened, 'fixtureCaravan'), reopened.activeBattles),
-    ).toEqual(harbor);
+    expect(groupDestination(expectMobilePoi(reopened, 'fixtureCaravan'), reopened)).toEqual(harbor);
     markFixturePoiForRemoval('fixtureHarbor');
     const leaving = createRegionSimulation(state());
-    expect(
-      groupDestination(expectMobilePoi(leaving, 'fixtureCaravan'), leaving.activeBattles),
-    ).toEqual(route(leaving).exit);
+    expect(groupDestination(expectMobilePoi(leaving, 'fixtureCaravan'), leaving)).toEqual(
+      VALLEY_EAST_GATE,
+    );
   });
 
   it('skips removed stops and cancels a player destination when the caravan leaves', () => {
     const sim = startingRegion();
     const stops = route(sim).stops;
-    for (const { poiId } of stops) markFixturePoiForRemoval(poiId);
+    for (const stop of stops) markFixturePoiForRemoval(tradeStopId(stop));
     const next = createRegionSimulation(state());
     expect(route(next).stops).toEqual([]);
     // У того же якоря есть обычный патруль без приказа сопровождать до выхода.
@@ -422,21 +514,23 @@ describe('Caravan trade journey', () => {
       anchor: { type: 'poi', poiId: 'fixtureCaravan' },
       radius: 74,
     };
-    next.pois.fixtureCaravan.position = { ...route(next).exit };
-    next.movementTarget = { type: 'poi', poiId: 'fixtureCaravan' };
+    next.pois.fixtureCaravan.position = { ...VALLEY_EAST_GATE };
+    next.partyActivity = { type: 'poi', poiId: 'fixtureCaravan' };
     const result = stepRegion(next, 0.1);
     expect(result.pauseReason).toEqual({ type: 'targetLost' });
-    expect(next.movementTarget).toBeNull();
+    expect(next.partyActivity).toBeNull();
     expect(next.pois.fixturePatrol.group?.longTermGoal.type).toBe('route');
     expect(patrol.longTermGoal.type).toBe('wander');
   });
 
   it('counts travel and stop time beyond the exact day and lets a held guard follow later', () => {
     const sim = startingRegion();
-    route(sim).stops = [{ poiId: 'fixtureFarm', minutesLeft: 1500 }];
+    route(sim).stops = [{ target: { type: 'poi', poiId: 'fixtureFarm' }, durationMinutes: 1500 }];
     const travelMinutes = minutesToFarm(sim);
     advanceClosed(sim, 1500, 'fixturePatrol');
-    expect(route(sim).stops[0].minutesLeft).toBeCloseTo(travelMinutes);
+    expect(route(sim).arrivedAt).toBe(
+      Math.round(sim.currentTime + (travelMinutes - 1500) * 60_000),
+    );
     advanceClosed(sim, 240, 'fixturePatrol');
     expect(sim.pois.fixtureCaravan).toBeUndefined();
     expect(sim.pois.fixtureHiredGuard).toBeUndefined();
@@ -447,7 +541,7 @@ describe('Caravan trade journey', () => {
 
   it('can finish the entire trip during the approximate phase of a long absence', () => {
     const sim = startingRegion();
-    route(sim).stops = [{ poiId: 'fixtureFarm', minutesLeft: 1500 }];
+    route(sim).stops = [{ target: { type: 'poi', poiId: 'fixtureFarm' }, durationMinutes: 1500 }];
     advanceClosed(sim, 2 * 1440);
     expect(sim.departedPoiIds.sort()).toEqual([...convoy].sort());
     expect(sim.defeatedPoiIds).toEqual([]);

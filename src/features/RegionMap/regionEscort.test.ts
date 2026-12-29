@@ -77,7 +77,7 @@ describe('Player attacks on an escorted group', () => {
     (delta, relation, action) => {
       state().factions.actions.changeReputation('traders', delta);
       const sim = createRegionSimulation(state());
-      const { medallions } = regionPoiPresentation(sim.pois, []);
+      const { medallions } = regionPoiPresentation(sim);
       expect(medallions.find(({ id }) => id === 'fixtureHiredGuard')).toMatchObject({
         faction: 'mercenarys',
         relation,
@@ -247,7 +247,7 @@ describe('Escort fixture in the world', () => {
 
   it('shows the convoy and raiders alongside three landmarks on the initial pause', () => {
     const sim = createRegionSimulation(state());
-    const { medallions, smokeSources } = regionPoiPresentation(sim.pois, sim.activeBattles);
+    const { medallions, smokeSources } = regionPoiPresentation(sim);
     expect(smokeSources).toEqual([]);
     expect(medallions.map(({ id }) => id).sort()).toEqual([
       'fixtureAggressiveGroup',
@@ -382,7 +382,7 @@ describe('Escort fixture in the world', () => {
     expect(guard().group?.longTermGoal).toEqual({
       type: 'route',
       stops: [],
-      exit: VALLEY_EAST_GATE,
+      finish: { type: 'point', position: VALLEY_EAST_GATE },
     });
     const sim = createRegionSimulation(state());
     expect(sim.pois.fixtureCaravan).toBeUndefined();
@@ -397,7 +397,7 @@ describe('Escort fixture in the world', () => {
     expect(reopened.pois.fixtureHiredGuard.group).toMatchObject({
       employerFactionId: 'traders',
       reputation: 70,
-      longTermGoal: { type: 'route', exit: VALLEY_EAST_GATE },
+      longTermGoal: { type: 'route', finish: { type: 'point', position: VALLEY_EAST_GATE } },
     });
     reopened.currentTime += 240 * 60_000;
     catchUpGroups(reopened, 240);

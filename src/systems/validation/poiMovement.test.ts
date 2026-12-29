@@ -21,13 +21,63 @@ const withMovement = (movement: PoiMovementDefinition) => {
 };
 
 describe('Mobile POI initial data', () => {
+  it('allows ordinary routes away from a gate with or without intermediate visits', () => {
+    const finish = { type: 'poi', poiId: 'fixtureHub' } as const;
+    const stop = {
+      target: { type: 'point' as const, position: { x: 123, y: 200 } },
+      durationMinutes: 0,
+    };
+    for (const stops of [[], [stop, stop]]) {
+      const bundle = withMovement({ behavior: 'route', stops, finish });
+      assertValidInitialData(bundle);
+    }
+  });
+
+  it('requires at least one stop when no finish is given', () => {
+    const bundle = withMovement({ behavior: 'route', stops: [] });
+    expect(validateInitialData(bundle)).toContainEqual({
+      path: 'POI_TEMPLATES.fixtureCaravan.movement.stops',
+      message: expect.any(String),
+    });
+    assertValidInitialData(
+      withMovement({
+        behavior: 'route',
+        stops: [{ target: { type: 'poi', poiId: 'fixtureHub' }, durationMinutes: 0 }],
+      }),
+    );
+  });
+
+  it('validates locations and durations on the map of the assigned route', () => {
+    const issues = validateInitialData(
+      withMovement({
+        behavior: 'route',
+        stops: [
+          { target: { type: 'point', position: { x: -1, y: 0 } }, durationMinutes: 0 },
+          { target: { type: 'poi', poiId: 'fixturePatrol' }, durationMinutes: -1 },
+        ],
+        finish: { type: 'poi', poiId: 'fixtureOpenSite' },
+      }),
+    );
+    const prefix = 'INITIAL_POIS_BY_CELL.0-0.fixtureCaravan.movement.';
+    expect(issues.map((issue) => issue.path)).toEqual(
+      expect.arrayContaining([
+        prefix + 'stops.0.target.position.x',
+        prefix + 'stops.1.target',
+        prefix + 'finish',
+        'POI_TEMPLATES.fixtureCaravan.movement.stops.1.durationMinutes',
+      ]),
+    );
+  });
+
   const escort = ESCORT_TEMPLATES.fixturePatrol.movement;
   it.each([[], ['fixtureFarm', 'fixtureFarm']].map((stops) => ({ stops })))(
     'rejects invalid trade stops $stops',
     ({ stops }) => {
-      const issues = validateInitialData(withMovement({ behavior: 'route', stops }));
+      const issues = validateInitialData(
+        withMovement({ behavior: 'tradeRoute', stopCandidates: stops }),
+      );
       expect(issues).toContainEqual({
-        path: 'POI_TEMPLATES.fixtureCaravan.movement.stops',
+        path: 'POI_TEMPLATES.fixtureCaravan.movement.stopCandidates',
         message: expect.any(String),
       });
     },
@@ -35,14 +85,16 @@ describe('Mobile POI initial data', () => {
   it.each(['missing', 'fixturePatrol', 'fixtureOpenSite', 'fixtureDecaySite'])(
     'rejects starting off the road and stopping at %s',
     (id) => {
-      const issues = validateInitialData(withMovement({ behavior: 'route', stops: [id] }));
+      const issues = validateInitialData(
+        withMovement({ behavior: 'tradeRoute', stopCandidates: [id] }),
+      );
       const path = 'INITIAL_POIS_BY_CELL.0-0.fixtureCaravan';
       expect(issues).toContainEqual({
         path: path + '.regionPosition',
         message: expect.any(String),
       });
       expect(issues).toContainEqual({
-        path: path + '.movement.stops',
+        path: path + '.movement.stopCandidates',
         message: expect.any(String),
       });
     },
@@ -119,17 +171,20 @@ describe('Mobile POI initial data', () => {
     });
   });
 
-  it.each(['mercenarys', 'mercenaryGuards'])('checks windows for hiring option %s', (id) => {
+  it.each(['mercenarys', 'mercenaryGuards'])('checks reaction rules for hiring option %s', (id) => {
     const choices = ['mercenarys', 'mercenaryGuards'];
     const bundle = withHiringOptions(choices);
     const issues = validateInitialData({
       ...bundle,
-      factions: { ...bundle.factions, [id]: { ...bundle.factions[id], windows: undefined } },
+      factions: {
+        ...bundle.factions,
+        [id]: { ...bundle.factions[id], groupReactionRules: undefined },
+      },
     });
     expect(issues).toEqual([
       {
         path: `INITIAL_POIS_BY_CELL.0-0.fixtureHiredGuard.mercenaryFactions.${choices.indexOf(id)}`,
-        message: expect.stringContaining('окон'),
+        message: expect.stringContaining('groupReactionRules'),
       },
     ]);
   });

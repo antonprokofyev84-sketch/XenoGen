@@ -61,6 +61,7 @@ beforeEach(() => {
 describe('Dog den in the trade route valley', () => {
   it('starts with the den revealed and dispatches a hidden, permanent patrol', () => {
     assertValidInitialData(createInitialDataBundle());
+    state().characters.actions.setSkill(state().characters.protagonistId, 'scouting', 30);
     const initial = createRegionSimulation(state());
     expect(initial.pois.fixtureFarm).toBeDefined();
     expect(initial.pois[den]).toMatchObject({
@@ -90,9 +91,9 @@ describe('Dog den in the trade route valley', () => {
       },
     });
     // Стая создана из мобильного шаблона wildDogs с включённым обнаружением.
-    const windows = dogs.group!.windows;
-    expect(encounterChances(windows, 0).avoid).toBeGreaterThan(50);
-    expect(encounterChances(windows, 100).attack).toBe(100);
+    const groupReactionRules = dogs.group!.groupReactionRules;
+    expect(encounterChances(groupReactionRules, 0).avoid).toBeGreaterThan(50);
+    expect(encounterChances(groupReactionRules, 100).attack).toBe(100);
     stepRegion(sim, 1);
     expect(dogs.position).not.toEqual(sim.pois[den].position);
     sim.partyPosition = { ...dogs.position };
@@ -174,6 +175,7 @@ describe('Dog den in the trade route valley', () => {
   });
 
   it('shows a scouted pack on its own line', () => {
+    state().characters.actions.setSkill(state().characters.protagonistId, 'scouting', 30);
     const sim = crossMidnight();
     sim.partyPosition = { ...sim.pois[den].position };
     scoutRegionPois(sim);

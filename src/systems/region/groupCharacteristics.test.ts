@@ -55,7 +55,7 @@ describe('Group characteristics', () => {
         [9, 9, 1],
       ]) {
         const stats = resolveGroupCharacteristics(archetypeId, regionLevels(threat, tech));
-        for (const name of ['scouting', 'stealth', 'maxStamina'] as const) {
+        for (const name of ['perception', 'scouting', 'stealth', 'maxStamina'] as const) {
           const range = profile[name];
           const expected = range.min + (range.max - range.min) * t;
           expect(stats[name]).toBe(name === 'maxStamina' ? expected : Math.round(expected));

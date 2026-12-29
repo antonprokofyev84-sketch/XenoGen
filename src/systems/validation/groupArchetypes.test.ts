@@ -22,31 +22,34 @@ describe('Group archetype initial data', () => {
       message: expect.any(String),
     });
   });
-  it.each(['scouting', 'stealth', 'maxStamina'] as const)('checks the full %s range', (stat) => {
-    const bundle = createInitialDataBundle();
-    const invalid: GroupStatRange[] = [
-      { min: 2, max: 1 },
-      { min: 0, max: Infinity },
-      { min: NaN, max: 1 },
-      { min: -1, max: 1 },
-    ];
-    if (stat === 'maxStamina') invalid.push({ min: 0, max: 100 });
-    for (const range of invalid) {
-      expect(
-        validateInitialData({
-          ...bundle,
-          groupArchetypes: {
-            ...bundle.groupArchetypes,
-            caravan: { ...bundle.groupArchetypes.caravan, [stat]: range },
-          },
-        }),
-      ).toContainEqual({
-        path: `GROUP_ARCHETYPE_PROFILES.caravan.${stat}`,
-        message: expect.any(String),
-      });
-    }
-  });
-  it('allows zero scouting and stealth independently of the automatic detection flag', () => {
+  it.each(['perception', 'scouting', 'stealth', 'maxStamina'] as const)(
+    'checks the full %s range',
+    (stat) => {
+      const bundle = createInitialDataBundle();
+      const invalid: GroupStatRange[] = [
+        { min: 2, max: 1 },
+        { min: 0, max: Infinity },
+        { min: NaN, max: 1 },
+        { min: -1, max: 1 },
+      ];
+      if (stat === 'maxStamina') invalid.push({ min: 0, max: 100 });
+      for (const range of invalid) {
+        expect(
+          validateInitialData({
+            ...bundle,
+            groupArchetypes: {
+              ...bundle.groupArchetypes,
+              caravan: { ...bundle.groupArchetypes.caravan, [stat]: range },
+            },
+          }),
+        ).toContainEqual({
+          path: `GROUP_ARCHETYPE_PROFILES.caravan.${stat}`,
+          message: expect.any(String),
+        });
+      }
+    },
+  );
+  it('allows zero perception, scouting and stealth independently of the automatic detection flag', () => {
     const bundle = createInitialDataBundle();
     expect(
       validateInitialData({
@@ -55,6 +58,7 @@ describe('Group archetype initial data', () => {
           ...bundle.groupArchetypes,
           caravan: {
             ...bundle.groupArchetypes.caravan,
+            perception: { min: 0, max: 0 },
             scouting: { min: 0, max: 0 },
             stealth: { min: 0, max: 0 },
           },

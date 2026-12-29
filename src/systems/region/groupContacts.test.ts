@@ -53,8 +53,10 @@ describe('NPC contact and active battles', () => {
       b: group(600 + REGION_POI_CONTACT_DISTANCE + defaultGroupSpeed * 0.1, 1, 0),
     });
     observe(sim.pois, 'a', 'b');
-    // group() создаёт наблюдателя с автоматическим обнаружением.
-    const { awareness } = sim.pois.a.group!;
+    // Участник A создан функцией group(). После победы он должен вновь искать цели.
+    const attacker = sim.pois.a.group!;
+    attacker.scout = { perception: 30, scouting: 50 };
+    const { awareness } = attacker;
     sim.currentTime = 4.9 * 60_000;
     advance(sim, 0.1);
     expect(sim.activeBattles).toHaveLength(1);
@@ -79,8 +81,9 @@ describe('NPC contact and active battles', () => {
         d: group(1100, 1, 0),
       });
       observe(sim.pois, 'c', 'd', 'neutral');
-      // group() initializes a detector for every actor.
+      // Свидетель C создан функцией group() и наблюдает за D.
       const observer = sim.pois.c.group!;
+      observer.scout = { perception: 30, scouting: 50 };
       sim.currentTime = 1.9 * 60_000;
       observer.awareness.observations.d.until = 2 * 60_000;
       sim.pois.d.discoveryDifficulty = 0;
@@ -230,8 +233,8 @@ describe('NPC contact and active battles', () => {
     observe(sim.pois, 'c', 'd', 'neutral');
     // Свободная группа видит обе позиции, но не должна атаковать участников.
     const observer = sim.pois.c.group!;
-    observer.scout = { strength: 100, innerRadius: 100, outerRadius: 100 };
-    observer.windows = { attack: { max: 100 } };
+    observer.scout = { perception: 0, scouting: 100 };
+    observer.groupReactionRules = { attack: { max: 100 } };
     sim.currentTime = 4 * 60_000;
     sim.pois.a.discoveryDifficulty = 0;
     sim.pois.b.discoveryDifficulty = 0;
@@ -271,7 +274,7 @@ describe('NPC contact and active battles', () => {
     };
     sim.currentTime = 60_000;
     sim.partyPosition = { x: 605, y: 800 };
-    sim.scout = { strength: 200, innerRadius: 100, outerRadius: 100 };
+    sim.scout = { perception: 0, scouting: 200 };
     stepRegion(sim, 0.1);
     advance(sim, 4);
     expect(sim.activeBattles).toHaveLength(1);
@@ -325,9 +328,9 @@ describe('NPC contact and active battles', () => {
       anchor: { type: 'point', position: { x: 900, y: 800 } },
       radius: 0,
     };
-    patrol.scout = { strength: 100, innerRadius: 100, outerRadius: 100 };
+    patrol.scout = { perception: 0, scouting: 100 };
     patrol.faction = 'traders';
-    patrol.windows = { attack: { max: 100 } };
+    patrol.groupReactionRules = { attack: { max: 100 } };
     sim.pois.c.discoveryDifficulty = 0;
     observe(sim.pois, 'a', 'b');
     advance(sim, 5);
@@ -471,7 +474,7 @@ describe('Waiting for a contested target', () => {
       b.headcount = 5;
       c.headcount = 4;
       c.priorityWeights = { advantage: 1, prosperity: 0, hostility: 0 };
-      c.windows = { attack: { max: 100, from: 40, slope: 10 } };
+      c.groupReactionRules = { attack: { max: 100, from: 40, slope: 10 } };
       observe(sim.pois, 'a', 'b');
       if (wait) observe(sim.pois, 'c', 'b');
       advance(sim, 5.1);
@@ -502,10 +505,12 @@ describe('NPC interactions during absence', () => {
   it('discovers and attacks another NPC without observing the absent player', () => {
     configureGameRng({ mode: 'seeded', seed: 42 });
     const pois = { a: group(600, 3), b: group(680, 1, 0) };
-    // group() creates scout; remove distance restriction for successful background sight.
-    pois.a.group!.scout = { strength: 1000, innerRadius: 640, outerRadius: 640 };
+    pois.a.group.scout = { perception: 30, scouting: 50 };
     // У торговцев и рейдеров гарантированное враждебное намерение.
-    Object.assign(pois.a.group!, { faction: 'traders', windows: { attack: { max: 100 } } });
+    Object.assign(pois.a.group, {
+      faction: 'traders',
+      groupReactionRules: { attack: { max: 100 } },
+    });
     pois.b.discoveryDifficulty = 0;
     const active: RegionSimulation['activeBattles'] = [];
     const absent = testRegionSnapshot(pois, size, 10 * 60000, active);
@@ -521,10 +526,11 @@ describe('NPC interactions during absence', () => {
     const pois = { a: group(600, 3, 48), b: group(680, 1, 24) };
     observe(pois, 'a', 'b');
     observe(pois, 'b', 'a', 'cowardly');
-    // Both participants have awareness and follow observed positions throughout the chase.
-    pois.a.group!.scout = { strength: 1000, innerRadius: 640, outerRadius: 640 };
-    // Same initialization guarantees the second group's scout exists.
-    pois.b.group!.scout = { strength: 1000, innerRadius: 640, outerRadius: 640 };
+    // Оба участника должны видеть друг друга на всём пути погони.
+    for (const poi of Object.values(pois)) {
+      poi.group.scout = { perception: 50, scouting: 70 };
+      poi.discoveryDifficulty = 20;
+    }
     const absent = testRegionSnapshot(pois, size, minutes * 60000);
     catchUpGroups(absent, minutes);
     expect(absent.defeatedPoiIds).toEqual(['b']);
@@ -580,9 +586,8 @@ describe('Pursuit of a moving NPC', () => {
     const hunter = a.group!;
     // Второй участник той же fixture движется прямо без ответной разведки.
     const runner = b.group!;
-    hunter.scout = { strength: 50, innerRadius: 180, outerRadius: 320 };
+    hunter.scout = { perception: 120, scouting: 50 };
     b.discoveryDifficulty = 0;
-    delete runner.scout;
     runner.baseWalkSpeed = otherSpeed;
     runner.longTermGoal = { type: 'wander', waypoint: { x: 1599, y: 250 } };
     observe(sim.pois, 'a', 'b');

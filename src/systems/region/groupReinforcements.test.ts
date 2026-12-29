@@ -33,7 +33,7 @@ const runSpeed = defaultGroupSpeed * NPC_PACE_SPEED.run;
 function reinforcement(x: number, faction = 'independents') {
   const poi = group(x);
   poi.group.faction = faction;
-  poi.group.windows = { help: { max: 100 } };
+  poi.group.groupReactionRules = { help: { max: 100 } };
   return poi;
 }
 function withReinforcement(delay: number, seed = 13, time = 0) {
@@ -191,11 +191,12 @@ describe('Reinforcements on the way to an active battle', () => {
 
   it('updates memory on the way without replacing the assist with a pursuit', () => {
     const { sim, c, battle } = withReinforcement(2, 13, 4 * 60_000);
-    // withReinforcement создаёт C с разведкой. В 00:05 он проходит рядом с D.
-    const escort = c.group!;
+    const escort = c.group;
+    escort.scout = { perception: 30, scouting: 50 };
     escort.faction = 'traders';
-    escort.windows = { attack: { max: 100 } };
+    escort.groupReactionRules = { attack: { max: 100 } };
     sim.pois.d = group(c.position.x - runSpeed, 1, 0);
+    sim.pois.d.discoveryDifficulty = 20;
     advance(sim, 1);
     expect(escort.awareness.observations.d.action).toBe('attack');
     expect(escort.awareness.maneuver.type).toBe('assist');
@@ -240,9 +241,9 @@ describe('Reinforcements on the way to an active battle', () => {
       const sim = snapshot({ a, b: reinforcement(600), c });
       startGroupBattles(sim.pois, sim.activeBattles, [battleContact('a', 'b')], 0);
       orderBattleAssist(sim, 'c', sim.activeBattles[0], testVolunteerOrder(1));
-      sim.movementTarget = { type: 'poi', poiId: 'c' };
+      sim.partyActivity = { type: 'poi', poiId: 'c' };
       expect(stepRegion(sim, 5).pauseReason).toEqual({ type: 'targetLost' });
-      expect(sim.movementTarget).toBeNull();
+      expect(sim.partyActivity).toBeNull();
       expect(['a', 'b', 'c'].filter((id) => sim.pois[id])).toEqual([winner]);
       expect(sim.activeBattles).toEqual([]);
       expect(sim.pois.c !== undefined).toBe(winner === 'c');
@@ -314,9 +315,9 @@ describe('Reinforcements on the way to an active battle', () => {
     const initial = structuredClone(sim);
     configureGameRng({ mode: 'seeded', seed: 56 });
     for (let i = 0; i < 3; i++) {
-      expect(groupDestination(c, sim.activeBattles)).toEqual(battle.position);
-      expect(groupCourse(c, sim.activeBattles).velocity.x).toBeCloseTo(-runSpeed);
-      const marker = regionPoiPresentation(sim.pois, sim.activeBattles).medallions[0];
+      expect(groupDestination(c, sim)).toEqual(battle.position);
+      expect(groupCourse(c, sim).velocity.x).toBeCloseTo(-runSpeed);
+      const marker = regionPoiPresentation(sim).medallions[0];
       expect(marker).toMatchObject({ pace: 'run', maneuver: 'assist' });
       expect(marker).not.toHaveProperty('destination');
     }
@@ -326,7 +327,7 @@ describe('Reinforcements on the way to an active battle', () => {
 
   it('reports the task only for identified groups without revealing the target', () => {
     const { sim, c } = withReinforcement(1);
-    const display = () => regionPoiPresentation(sim.pois, sim.activeBattles);
+    const display = () => regionPoiPresentation(sim);
     c.discoveryState = 'unknown';
     expect(display().medallions[0]).not.toHaveProperty('maneuver');
     c.discoveryState = 'revealed';

@@ -82,7 +82,7 @@ describe('Mobile encounters and world synchronization', () => {
     update((draft) => {
       const poi = draft.poiSlice.pois.fixtureCaravan as NonCellPoiNode;
       // Bootstrap создал регион; ставим выбранную группу в контакт на паузе.
-      poi.regionPosition = { ...draft.world.regions['0-0']!.partyPosition };
+      poi.regionPosition = { ...draft.party.regionPosition };
       // Bootstrap создал память этой мобильной группы.
       poi.group!.longTermGoal = { type: 'wander', waypoint: { x: 1500, y: 832 } };
       // Мирный разговор сохраняет обычный waypoint; реакцию открытого разговора проверяют встречи.
@@ -131,11 +131,8 @@ describe('Mobile encounters and world synchronization', () => {
     expect((state().poiSlice.pois.otherCaravan as NonCellPoiNode).regionPosition?.x).toBeCloseTo(
       100 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * 60,
     );
-    expect(state().world.regions['0-0']).toMatchObject({
-      travelMode: 'normal',
-      lastSimulatedTime: state().world.currentTime,
-      movementTarget: null,
-    });
+    expect(state().world.regions['0-0']?.lastSimulatedTime).toBe(state().world.currentTime);
+    expect(state().party).toMatchObject({ travelMode: 'normal', regionActivity: null });
     const reopened = controller();
     expect(reopened.hud.getState().paused).toBe(true);
     reopened.togglePause();

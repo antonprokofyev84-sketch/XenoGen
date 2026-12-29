@@ -44,8 +44,8 @@ function group(x: number, speed = 24): RegionPoi & { group: NonNullable<RegionPo
       faction: 'independents',
       baseWalkSpeed: speed,
       longTermGoal: { type: 'wander' },
-      scout: { strength: 1000, innerRadius: 1130, outerRadius: 3000 },
-      windows: {},
+      scout: { perception: 2000, scouting: 1000 },
+      groupReactionRules: {},
     }),
   };
 }
@@ -55,7 +55,6 @@ function activeRun(pois: RegionSimulation['pois'], minutes: number) {
     size,
     pois,
     partyPosition: { x: 10_000, y: 10_000 },
-    scout: { strength: 50, innerRadius: 180, outerRadius: 205 },
   });
   const controller = new RegionController(simulation, (value) => ({ simulation: value }));
   controller.togglePause();
@@ -110,7 +109,7 @@ describe('Bounded exact catch-up', () => {
       const b = group(600);
       const c = group(600 + REGION_POI_CONTACT_DISTANCE + 2 * run + 3 * speed);
       a.group.faction = 'raiders';
-      c.group.windows = { help: { max: 100 } };
+      c.group.groupReactionRules = { help: { max: 100 } };
       for (const poi of [a, b, c]) {
         poi.group.longTermGoal = { type: 'stationary' };
         delete poi.group.scout;
@@ -309,8 +308,8 @@ describe('Bounded exact catch-up', () => {
     (seed) => {
       const a = group(600, 12);
       const b = group(900, 24);
-      a.group.windows = { attack: { max: 100 } };
-      b.group.windows = { avoid: { max: 100 } };
+      a.group.groupReactionRules = { attack: { max: 100 } };
+      b.group.groupReactionRules = { avoid: { max: 100 } };
       const fixed = { a, b };
       const closed = structuredClone(fixed);
       configureGameRng({ mode: 'seeded', seed });

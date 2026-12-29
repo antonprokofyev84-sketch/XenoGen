@@ -68,7 +68,7 @@ function raid(helpMax: number) {
     // Копируем мобильный отряд охраны, меняя его задачу на дежурство.
     const group = poi.group!;
     group.longTermGoal = { type: 'stationary' };
-    group.windows = { help: { max: helpMax } };
+    group.groupReactionRules = { help: { max: helpMax } };
     const run =
       groupWalkSpeed(group) * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * NPC_PACE_SPEED.run;
     poi.position = { x: x + REGION_POI_CONTACT_DISTANCE + (5 + index) * run, y };

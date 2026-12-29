@@ -15,9 +15,11 @@ import {
   prepareGroupMovement,
 } from '@/systems/region/groupMovement';
 import { avoidancePositions } from '@/systems/region/groupReaction';
+import { advanceRoutes } from '@/systems/region/groupRoute';
 import { planGroupStamina } from '@/systems/region/groupStamina';
 import { distanceToSegment, regionDistance } from '@/systems/region/movement';
 import {
+  advanceClosed,
   createTestGroup,
   testObservation,
   testRegionSnapshot,
@@ -142,7 +144,7 @@ describe('Safe detours', () => {
     const goal = structuredClone(unit.group.longTermGoal);
     const speed = groupSpeed(unit);
     const movement = prepareGroupMovement(sim, pois);
-    const turn = groupDestination(unit, sim.activeBattles);
+    const turn = groupDestination(unit, sim);
     expect(turn).not.toEqual(end);
     expect(groupSpeed(unit)).toBe(speed);
     const plan = planGroupStamina(movement);
@@ -150,7 +152,7 @@ describe('Safe detours', () => {
     plan.advance(0.1);
     expect(unit.group.stamina).toBe(plan.minutes === Infinity ? 100 : 99.9);
     const next = prepareGroupMovement(sim, pois, 6_000);
-    expect(groupDestination(unit, sim.activeBattles)).toBe(turn);
+    expect(groupDestination(unit, sim)).toBe(turn);
     const arrivals = moveRegionGroups(next, movement.minutes - 0.1);
     expect(unit.position).toEqual(turn);
     expect(arrivals.size).toBe(0);
@@ -160,52 +162,53 @@ describe('Safe detours', () => {
 
   it('keeps stop duration and departure pending through intermediate turns', () => {
     const unit = mover();
-    const stop = { poiId: 'hub', minutesLeft: 10, position: end };
-    unit.group.longTermGoal = { type: 'route', exit: end, stops: [stop] };
-    const departures: string[] = [];
+    const stop = { target: { type: 'point' as const, position: end }, durationMinutes: 10 };
+    unit.group.longTermGoal = {
+      type: 'route',
+      finish: { type: 'point', position: end },
+      stops: [stop],
+    };
     const snapshot = testRegionSnapshot({ unit }, size, 0);
     // На пути вокруг центрального препятствия два поворота.
     for (let turn = 0; turn < 2; turn++) {
       const movement = prepareGroupMovement(snapshot);
-      moveRegionGroups(movement, movement.minutes, departures);
-      expect(stop.minutesLeft).toBe(10);
-      expect(departures).toEqual([]);
+      moveRegionGroups(movement, movement.minutes);
+      snapshot.currentTime += movement.minutes * 60_000;
+      expect(advanceRoutes(snapshot.pois, movement, snapshot.currentTime)).toEqual([]);
+      expect(unit.group.longTermGoal.arrivedAt).toBeUndefined();
       expect(unit.group.longTermGoal).not.toHaveProperty('waypoint');
-      expect(groupDestination(unit, snapshot.activeBattles)).toEqual(end);
+      expect(groupDestination(unit, snapshot)).toEqual(end);
     }
 
     const approach = prepareGroupMovement(snapshot);
-    moveRegionGroups(approach, approach.minutes, departures);
-    expect(unit.position).toEqual(stop.position);
-    expect(groupDestination(unit, snapshot.activeBattles)).toBeUndefined();
+    moveRegionGroups(approach, approach.minutes);
+    snapshot.currentTime = Math.round(snapshot.currentTime + approach.minutes * 60_000);
+    expect(advanceRoutes(snapshot.pois, approach, snapshot.currentTime)).toEqual([]);
+    expect(unit.position).toEqual(end);
+    expect(groupDestination(unit, snapshot)).toBeUndefined();
     const trade = prepareGroupMovement(snapshot);
     expect(trade.minutes).toBe(10);
     expect(trade.paths.unit.pace).toBe('rest');
-    moveRegionGroups(trade, trade.minutes, departures);
-    expect(departures).toEqual([]);
     // В этой расстановке выход совпадает с местом стоянки.
-    expect(groupDestination(unit, snapshot.activeBattles)).toEqual(end);
-    const exit = prepareGroupMovement(snapshot);
-    expect(exit.minutes).toBe(0);
-    moveRegionGroups(exit, 0, departures);
-    expect(departures).toEqual(['unit']);
+    advanceClosed(snapshot, trade.minutes);
+    expect(snapshot.departedPoiIds).toEqual(['unit']);
   });
 
   it('keeps a turn on identical reports and drops it when the obstacle moves or disappears', () => {
     const unit = mover();
     const sim = testRegionSnapshot({ unit }, size, 0);
     prepareGroupMovement(sim);
-    const turn = groupDestination(unit, sim.activeBattles);
+    const turn = groupDestination(unit, sim);
     applyObservations(unit.group, start, { danger: avoid(center) }, 24, sim);
-    expect(groupDestination(unit, sim.activeBattles)).toBe(turn);
+    expect(groupDestination(unit, sim)).toBe(turn);
     applyObservations(unit.group, start, { danger: avoid({ x: 550, y: 50 }) }, 24, sim);
     prepareGroupMovement(sim);
-    expect(groupDestination(unit, sim.activeBattles)).toEqual(end);
+    expect(groupDestination(unit, sim)).toEqual(end);
     applyObservations(unit.group, start, { danger: avoid(center) }, 24, sim);
     prepareGroupMovement(sim);
-    expect(groupDestination(unit, sim.activeBattles)).not.toEqual(end);
+    expect(groupDestination(unit, sim)).not.toEqual(end);
     forgetObservation(unit.group.awareness, 'danger', 0);
-    expect(groupDestination(unit, sim.activeBattles)).toEqual(end);
+    expect(groupDestination(unit, sim)).toEqual(end);
   });
 
   it('discards the pursuit detour as soon as its target disappears', () => {
@@ -214,13 +217,13 @@ describe('Safe detours', () => {
     const { awareness } = unit.group;
     applyObservations(unit.group, start, { prey: awareness.observations.prey }, 24, sim);
     prepareGroupMovement(sim);
-    expect(groupDestination(unit, [])).not.toEqual(end);
+    expect(groupDestination(unit, { pois: {}, activeBattles: [] })).not.toEqual(end);
     expect(awareness.detour?.waypoint).toBeDefined();
 
     forgetObservation(awareness, 'prey', 0);
     expect(awareness.maneuver).toEqual({ type: 'ordinary' });
     expect(awareness.detour).toBeUndefined();
-    expect(groupDestination(unit, [])).toBeUndefined();
+    expect(groupDestination(unit, { pois: {}, activeBattles: [] })).toBeUndefined();
     expect(avoidancePositions(awareness)).toEqual([center]);
   });
 });

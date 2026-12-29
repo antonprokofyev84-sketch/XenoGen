@@ -44,7 +44,7 @@ const hunter = (awareness: GroupAwareness): MobileRegionPoi => {
     discoveryDifficulty: 25,
     ...createTestGroup({
       longTermGoal: { type: 'wander' },
-      scout: { strength: 1, innerRadius: 131, outerRadius: 1600 },
+      scout: { perception: 1000, scouting: 1 },
       awareness,
     }),
   };
@@ -54,7 +54,7 @@ function prepare(awareness: GroupAwareness, position = center) {
     { awareness, longTermGoal: { type: 'wander' } },
     position,
     Object.keys(awareness.observations).sort(),
-    [],
+    { pois: {}, activeBattles: [] },
   );
   return awareness.maneuver;
 }
@@ -120,7 +120,7 @@ describe('Selecting and retaining a pursuit target', () => {
         b: testObservation({ x: 810, y: 800 }, scriptedDecision('aggressive'), { time: 60000 }),
       },
       24,
-      { activeBattles: [] },
+      { pois: {}, activeBattles: [] },
     );
     expect(state.maneuver).toEqual(search);
     expireGroupAlerts(pois, 480000);
@@ -136,7 +136,7 @@ describe('Selecting and retaining a pursuit target', () => {
         }),
       },
       24,
-      { activeBattles: [] },
+      { pois: {}, activeBattles: [] },
     );
     expect(state.maneuver).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'b' });
   });
@@ -166,13 +166,13 @@ describe('Selecting and retaining a pursuit target', () => {
     const poi = hunter(state);
     prepareGroupMovement(testRegionSnapshot({ hunter: poi }, size, 0));
     expect(state.maneuver).toMatchObject({ type: 'flee', task: 'evade' });
-    expect(groupDestination(poi, [])?.x).toBeGreaterThan(800);
+    expect(groupDestination(poi, { pois: {}, activeBattles: [] })?.x).toBeGreaterThan(800);
     applyObservations(
       { awareness: state, longTermGoal: { type: 'wander' } },
       center,
       { danger: observe(center, 'neutral') },
       24,
-      { activeBattles: [] },
+      { pois: {}, activeBattles: [] },
     );
     prepareGroupMovement(testRegionSnapshot({ hunter: poi }, size, 0));
     expect(state.maneuver).toMatchObject({ type: 'flee', task: 'withdraw' });
@@ -182,7 +182,7 @@ describe('Selecting and retaining a pursuit target', () => {
     expect(prepareGroupMovement(testRegionSnapshot({ stationary }, size, 0)).minutes).toBe(
       Infinity,
     );
-    expect(groupDestination(stationary, [])).toBeUndefined();
+    expect(groupDestination(stationary, { pois: {}, activeBattles: [] })).toBeUndefined();
   });
   it('does not follow a hidden actual position after failed observation, then turns after a successful one', () => {
     const state = memory({ target: observe({ x: 600, y: 800 }) });
@@ -192,18 +192,18 @@ describe('Selecting and retaining a pursuit target', () => {
     const pois = { hunter: poi, target };
     const snapshot = testRegionSnapshot(pois, size, 0);
     prepareGroupMovement(snapshot);
-    expect(groupDestination(poi, snapshot.activeBattles)).toEqual({ x: 600, y: 800 });
+    expect(groupDestination(poi, snapshot)).toEqual({ x: 600, y: 800 });
     advanceGroupAwareness(snapshot, 2, 2 * 60_000);
     prepareGroupMovement(snapshot);
-    expect(groupDestination(poi, snapshot.activeBattles)).toEqual({ x: 600, y: 800 });
-    poi.group.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
+    expect(groupDestination(poi, snapshot)).toEqual({ x: 600, y: 800 });
+    poi.group.scout = { perception: 1000, scouting: 1000 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });
     advanceGroupAwareness(snapshot, 2, 4 * 60_000);
     prepareGroupMovement(snapshot);
     expect(state.maneuver).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'target' });
-    expect(groupDestination(poi, snapshot.activeBattles)).toEqual({ x: 1100, y: 800 });
+    expect(groupDestination(poi, snapshot)).toEqual({ x: 1100, y: 800 });
   });
   it('reopens a completed search after a successful observation of the same target', () => {
     const state = memory({ target: observe({ x: 900, y: 800 }) });
@@ -215,7 +215,7 @@ describe('Selecting and retaining a pursuit target', () => {
     const snapshot = testRegionSnapshot(pois, size, 0);
     prepareGroupMovement(snapshot);
     expect(state.maneuver.type).toBe('ordinary');
-    poi.group.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
+    poi.group.scout = { perception: 1000, scouting: 1000 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });
@@ -356,7 +356,7 @@ describe('Multi-threat steering', () => {
     const pois = { hunter: poi, a, b };
     const snapshot = testRegionSnapshot(pois, size, 0);
     prepareGroupMovement(snapshot);
-    const first = groupDestination(poi, snapshot.activeBattles);
+    const first = groupDestination(poi, snapshot);
     applyObservations(
       { awareness: state, longTermGoal: { type: 'wander' } },
       center,
@@ -366,12 +366,12 @@ describe('Multi-threat steering', () => {
     );
     prepareGroupMovement(snapshot);
     expect(state.maneuver).toMatchObject({ type: 'flee', task: 'evade' });
-    expect(groupDestination(poi, snapshot.activeBattles)).not.toEqual(first);
+    expect(groupDestination(poi, snapshot)).not.toEqual(first);
     state.observations.a.until = 0;
     expireGroupAlerts(pois, 0);
     prepareGroupMovement(snapshot);
     expect(state.maneuver).toMatchObject({ type: 'flee', task: 'evade' });
-    expect(groupDestination(poi, snapshot.activeBattles)?.x).toBeLessThan(800);
+    expect(groupDestination(poi, snapshot)?.x).toBeLessThan(800);
     expect(state.observations.b).not.toHaveProperty('flee');
     state.observations.b.until = 0;
     expireGroupAlerts(pois, 0);
@@ -386,26 +386,26 @@ describe('Multi-threat steering', () => {
     const pois = { hunter: poi, target };
     const snapshot = testRegionSnapshot(pois, size, 0);
     prepareGroupMovement(snapshot);
-    const first = groupDestination(poi, snapshot.activeBattles);
+    const first = groupDestination(poi, snapshot);
     // prepareGroupMovement выбрал бегство по единственной трусливой записи.
     const flee = state.maneuver as GroupFleeManeuver;
     const direction = { ...flee.direction };
     advanceGroupAwareness(snapshot, 2, 2 * 60_000);
     prepareGroupMovement(snapshot);
-    expect(groupDestination(poi, snapshot.activeBattles)).toEqual(first);
-    poi.group.scout = { strength: 1000, innerRadius: 131, outerRadius: 1600 };
+    expect(groupDestination(poi, snapshot)).toEqual(first);
+    poi.group.scout = { perception: 1000, scouting: 1000 };
     let seed = 0;
     while (createSeededRng(seed)() < 0.9) seed++;
     configureGameRng({ mode: 'seeded', seed });
     advanceGroupAwareness(snapshot, 2, 4 * 60_000);
     expect(flee.direction).toEqual(direction);
-    expect(groupDestination(poi, snapshot.activeBattles)).toBeUndefined();
+    expect(groupDestination(poi, snapshot)).toBeUndefined();
     prepareGroupMovement(snapshot);
-    expect(groupDestination(poi, snapshot.activeBattles)?.x).toBeLessThan(800);
-    const changed = groupDestination(poi, snapshot.activeBattles);
+    expect(groupDestination(poi, snapshot)?.x).toBeLessThan(800);
+    const changed = groupDestination(poi, snapshot);
     advanceGroupAwareness(snapshot, 1, 5 * 60_000); // Общий поиск не перебрасывает известную цель.
     advanceGroupAwareness(snapshot, 1, 6 * 60_000);
     prepareGroupMovement(snapshot);
-    expect(groupDestination(poi, snapshot.activeBattles)).toEqual(changed);
+    expect(groupDestination(poi, snapshot)).toEqual(changed);
   });
 });

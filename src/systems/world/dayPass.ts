@@ -1,124 +1,113 @@
+/**
+ * Проводит ночное пополнение, дневные события мест и уменьшает сроки их жизни.
+ * В gameSlices/world.ts сначала доводят все запущенные регионы до полуночи,
+ * затем через poiDraft вызывают этот расчёт. Места, срок которых истёк,
+ * помечаются здесь, а удаляются после обработки квестовых таймеров.
+ */
+import type { RegionParameterChange } from '@/systems/effects/regionEffects';
+import { applyRegionChange, prepareRegionChange } from '@/systems/effects/regionEffects';
+import { applyReinforcements, planReinforcements } from '@/systems/region/groupReinforcement';
+import type { GroupSpawn } from '@/systems/region/spawnGroup';
+import { applyGroupSpawn, prepareGroupSpawn } from '@/systems/region/spawnGroup';
 import { rollChance } from '@/systems/rolls/rng';
-import type { PoiTemplateMap } from '@/types/poiContent.types';
-import type { ChangeRegionParameterEffect } from '@/types/region.types';
-import { REGION_RAW_MAX, REGION_RAW_MIN } from '@/types/region.types';
-import type { CellNode, WorldNodesById } from '@/types/worldNode.types';
+import { resolvePoiRegionLevels } from '@/systems/world/regionLevels';
+import { decreaseRemainingDays, markPoiForRemoval } from '@/systems/world/worldTree';
+import type { PoiDayPassRule, PoiTemplateMap } from '@/types/poiContent.types';
+import type { RegionRuntimeMap, ResolvedRegionLevels } from '@/types/region.types';
+import type { CellNode, NonCellPoiNode, WorldNodesById } from '@/types/worldNode.types';
 import { isCellNode, isNonCellNode } from '@/types/worldNode.types';
+import { matchesComparison } from '@/utils/matchesComparison';
 
-import { decreaseRemainingDays, markPoiForRemoval } from './worldTree';
+function passesDayRule(rule: PoiDayPassRule, levels: ResolvedRegionLevels): boolean {
+  for (const condition of rule.conditions ?? []) {
+    if (!matchesComparison(levels[condition.param], condition)) return false;
+  }
+  return rule.chance === undefined || rollChance(rule.chance);
+}
 
 /**
- * Дневной тик мира: эффекты POI, сроки жизни и мировые счётчики дней.
- *
- * Физическое удаление здесь не выполняется: истёкшие POI только помечаются,
- * а общий проход удаления идёт после квестовых таймеров этого же цикла.
+ * Условия читают состояние начала дня. Сначала резервируем бойцов для пополнения
+ * отрядов, затем собираем приказы на отправку новых групп и изменения клетки.
+ * Это позволяет проверять все правила до первого изменения параметров региона.
  */
-
-/**
- * Применяет один `changeRegionParameter` к raw-значению root cell.
- *
- * `min`/`max` являются границами влияния **этого эффекта**: они насыщают
- * изменение на границе, но не возвращают уже вышедшее за неё значение обратно.
- *
- * ```text
- * current 398, delta +5, max 400 → 400
- * current 500, delta +5, max 400 → 500
- * current 2, delta -5, min 0 → 0
- * current 100, delta -5, min 200 → 100
- * ```
- */
-export function applyChangeRegionParameter(
-  cell: CellNode,
-  effect: ChangeRegionParameterEffect,
+function applyDailyEffects(
+  initialPois: NonCellPoiNode[],
+  nodesById: WorldNodesById,
+  templates: PoiTemplateMap,
+  regions: RegionRuntimeMap,
+  time: number,
 ): void {
-  if (!rollChance(effect.chance ?? 1)) {
-    return;
+  const reinforcements = planReinforcements(initialPois, templates, regions);
+  const changes: RegionParameterChange[] = [];
+  const spawns: GroupSpawn[] = [];
+
+  function prepareRule(rule: PoiDayPassRule, poi: NonCellPoiNode, cell: CellNode) {
+    for (const effect of rule.effects) {
+      switch (effect.type) {
+        case 'changeRegionParameter': {
+          const change = prepareRegionChange(cell, effect);
+          if (change) changes.push(change);
+          break;
+        }
+        case 'spawnGroup': {
+          // Все непомеченные статичные базы с population уже учтены в расчёте.
+          const base = reinforcements.bases.get(poi.id)!;
+          const spawn = prepareGroupSpawn(base, effect, templates, nodesById);
+          if (spawn) spawns.push(spawn);
+          break;
+        }
+      }
+    }
   }
 
-  const current = cell.details.regionParameters[effect.cellParam];
-  const lowerBound = effect.min ?? REGION_RAW_MIN;
-  const upperBound = effect.max ?? REGION_RAW_MAX;
-
-  let next = current + effect.delta;
-
-  if (next > upperBound) {
-    next = Math.max(current, upperBound);
+  for (const poi of initialPois) {
+    const template = templates[poi.templateId];
+    if (!template?.onDayPass) continue;
+    const cell = nodesById[poi.rootCellId] as CellNode;
+    const levels = resolvePoiRegionLevels(cell, template, poi);
+    for (const rule of template.onDayPass) {
+      if (passesDayRule(rule, levels)) prepareRule(rule, poi, cell);
+    }
   }
 
-  if (next < lowerBound) {
-    next = Math.min(current, lowerBound);
-  }
-
-  cell.details.regionParameters[effect.cellParam] = Math.min(
-    REGION_RAW_MAX,
-    Math.max(REGION_RAW_MIN, next),
-  );
+  // Все проверки завершены. Фабрика фиксирует уровни групп до изменения параметров клетки.
+  for (const spawn of spawns) applyGroupSpawn(spawn, nodesById, regions, time);
+  applyReinforcements(reinforcements);
+  for (const change of changes) applyRegionChange(change);
 }
 
 /**
- * Прогоняет POI-часть одного дня.
- *
- * Порядок важен и зафиксирован контрактом:
- *
- * 1. Обойти POI, существовавшие **к началу** тика; помеченные пропустить.
- * 2. После `onDayPass` уменьшить непостоянные сроки жизни непомеченных POI.
- * 3. Достигший нуля POI немедленно рекурсивно пометить вместе с потомками.
- *
- * Поэтому временный POI с `lifetimeDaysLeft: 1` успевает отработать свой
- * последний день, а помеченное поддерево дальнейшие эффекты уже не выполняет.
- * POI, созданные во время текущего тика, в начальный список не попадают.
+ * Проводит один день для мест, существовавших к полуночи. Сначала применяет
+ * пополнение и дневные эффекты, затем уменьшает сроки жизни. Поэтому место
+ * с одним оставшимся днём ещё выполнит последнее действие, а новый патруль
+ * впервые пройдёт эту проверку следующей ночью.
  */
-export function runPoiDayPass(nodesById: WorldNodesById, templates: PoiTemplateMap): void {
-  const initialPoiIds = Object.values(nodesById)
+export function runPoiDayPass(
+  nodesById: WorldNodesById,
+  templates: PoiTemplateMap,
+  time: number,
+  regions: RegionRuntimeMap,
+): void {
+  const initialPois = Object.values(nodesById)
     .filter(isNonCellNode)
-    .map((node) => node.id);
+    .filter((poi) => !poi.pendingRemoval);
+  applyDailyEffects(initialPois, nodesById, templates, regions, time);
 
-  for (const poiId of initialPoiIds) {
-    const poi = nodesById[poiId];
-
-    // Повторная проверка: узел мог быть помечен эффектом этого же тика.
-    if (!poi || !isNonCellNode(poi) || poi.pendingRemoval) {
-      continue;
-    }
-
-    const onDayPass = templates[poi.templateId]?.onDayPass;
-    if (!onDayPass) continue;
-
-    const rootCell = nodesById[poi.rootCellId];
-    if (!rootCell || !isCellNode(rootCell)) continue;
-
-    for (const effect of onDayPass) {
-      applyChangeRegionParameter(rootCell, effect);
-    }
-  }
-
-  for (const poiId of initialPoiIds) {
-    const poi = nodesById[poiId];
-
-    if (!poi || !isNonCellNode(poi) || poi.pendingRemoval) {
-      continue;
-    }
-
-    if (poi.details.lifetimeDaysLeft === null) {
-      continue;
-    }
-
+  for (const poi of initialPois) {
+    // К этому моменту мог истечь срок родителя, вместе с ним помечено всё поддерево.
+    if (poi.pendingRemoval) continue;
     poi.details.lifetimeDaysLeft = decreaseRemainingDays(poi.details.lifetimeDaysLeft);
-
-    if (poi.details.lifetimeDaysLeft === 0) {
-      markPoiForRemoval(nodesById, poiId);
-    }
+    if (poi.details.lifetimeDaysLeft === 0 || poi.population?.headcount === 0)
+      markPoiForRemoval(nodesById, poi.id, time);
   }
 }
 
 /**
- * Уменьшает мировые счётчики оставшихся дней, не связанные со сроком жизни POI:
- * актуальность разведданных клеток и временную блокировку входа в POI.
+ * Уменьшает временную блокировку входа в POI; обнаружение не имеет срока действия.
  */
 export function decreaseWorldDayCounters(nodesById: WorldNodesById): void {
   for (const node of Object.values(nodesById)) {
     if (isCellNode(node)) {
-      node.details.explorationDaysLeft = decreaseRemainingDays(node.details.explorationDaysLeft);
       continue;
     }
 

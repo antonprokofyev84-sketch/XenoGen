@@ -3,13 +3,12 @@
  * bootstrapNewGame после сброса генератора случайных чисел. Все части мира
  * создаются в одной транзакции до первого показа карты.
  */
-import { START_CELL_ID } from '@/data/initial/cells';
 import { FACTION_DEFINITIONS } from '@/data/initial/factions';
 import { NPC_DEFINITIONS } from '@/data/initial/npcs';
-import { REGION_MAP_DEFINITIONS } from '@/data/initial/regions';
 import { factionsDraft } from '@/state/gameSlices/factions';
 import { npcDraft } from '@/state/gameSlices/npc';
 import { occupancyDraft } from '@/state/gameSlices/occupancy';
+import { initialPartyTravel } from '@/state/gameSlices/party';
 import { poiDraft } from '@/state/gameSlices/poi';
 import { questDraft } from '@/state/gameSlices/quest';
 import type { StoreState } from '@/state/useGameState';
@@ -38,12 +37,9 @@ export function bootstrapNewGame(state: StoreState): void {
   npcDraft.initializeNpcs(state, NPC_DEFINITIONS);
   questDraft.initializeQuests(state);
 
-  state.party.currentPartyPosition = START_CELL_ID;
-
-  // У стартовой клетки 0-0 определена карта в REGION_MAP_DEFINITIONS.
-  const startMap = REGION_MAP_DEFINITIONS[START_CELL_ID]!;
+  Object.assign(state.party, initialPartyTravel());
   state.world.regions = {
-    [START_CELL_ID]: createRegionRuntime(startMap.startPosition, state.world.currentTime),
+    [state.party.currentPartyPosition]: createRegionRuntime(state.world.currentTime),
   };
 
   occupancyDraft.refreshOccupancy(state);

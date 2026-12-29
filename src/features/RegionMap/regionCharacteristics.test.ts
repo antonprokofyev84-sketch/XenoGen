@@ -301,7 +301,7 @@ describe('Player test settings', () => {
   it('updates the live snapshot without a new observation, reroll or lost route', () => {
     update((draft) => {
       // Bootstrap creates the regional runtime.
-      draft.world.regions['0-0']!.movementTarget = { type: 'point', position: { x: 1000, y: 832 } };
+      draft.party.regionActivity = { type: 'point', position: { x: 1000, y: 832 } };
       const poi = draft.poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode;
       // Bootstrap создал память; запись после завершившегося поиска ещё действует.
       poi.group!.awareness.observations.$player = {

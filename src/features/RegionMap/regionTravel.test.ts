@@ -123,7 +123,7 @@ describe('Regional travel state and transactions', () => {
     const controller = new RegionController(sim, synchronizeRegion);
     controller.moveToPoint({ x: 1000, y: 832 });
     controller.advance(0.4);
-    const target = sim.movementTarget;
+    const target = sim.partyActivity;
     controller.setTravelMode('stealth');
     expect(controller.hud.getState()).toMatchObject({ travelMode: 'stealth', target });
     expect(sim.currentTime).toBe(state().world.currentTime + 60_000);

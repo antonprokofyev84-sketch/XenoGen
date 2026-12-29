@@ -102,7 +102,8 @@ encounter может появляться случайно либо быть п�
 | `currentPoi`    | Завершить NPC-контекст и открыть root текущего POI без travel |
 | `parentPoi`     | Перейти к родителю текущего POI                               |
 | `poi`           | Сделать один обычный шаг к указанному `poiId`                 |
-| `relocateToPoi` | Перенести отряд на любое расстояние в клетку с региональной картой или один из её POI |
+| `relocateToPoi` | Перенести отряд на любое расстояние в конкретный POI на игровой карте |
+| `enterRegion` | Открыть карту назначения `cellId` и поставить партию у въезда `entry` |
 | `trade`         | Открыть торговую модалку в текущем Frame                      |
 | `combat`        | Точка интеграции [боевого сценария](ideas.md#interaction-и-изображения) |
 
@@ -110,8 +111,13 @@ encounter может появляться случайно либо быть п�
 подчиняется [контракту времени](interaction-runtime-state-design.md#время-перехода).
 Из POI-контекста `currentPoi` также возвращает в его root; нового посещения
 и обычного travel не происходит. Переходы `poi` и `parentPoi` используют обычный
-маршрут и расходуют дорожную stamina. Для `relocateToPoi` автор задаёт цену в `cost`
+маршрут и расходуют дорожную stamina. Для `relocateToPoi` и `enterRegion` автор задаёт цену в `cost`
 самого Action. При новом входе действуют [правила доступа к POI](tension-force-exit-and-poi-entry.md#вход-в-poi).
+
+Для `enterRegion` используйте ту же константу [точки въезда](region-map-concept.md#переход-между-регионами),
+что и в `exits` карты назначения. Например, `{ type: 'enterRegion', cellId: '0-0', entry: VALLEY_SOUTH_GATE }`
+переносит партию к южному въезду в долину. При обычном возврате из POI через
+`parentPoi` партия сохраняет точку контакта.
 
 Quest effects указывают `questId` явно. Структурные effects с `poiId` принимают
 конкретный ID или `$currentPoi`; `markCurrentPoiForRemoval` адресует текущий POI.

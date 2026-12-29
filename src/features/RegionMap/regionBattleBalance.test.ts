@@ -150,10 +150,10 @@ function approach(initial: RegionSimulation, seed: number, a: number, b: number,
     ...initial,
     ...encounter(seed, a, b, 1, 1, start),
     partyPosition: { x: center.x - distance, y: center.y },
-    movementTarget: { type: 'point', position: center },
+    partyActivity: { type: 'point', position: center },
   };
   let detected = false;
-  while (sim.movementTarget) {
+  while (sim.partyActivity) {
     stepRegion(sim, SCOUT_INTERVAL_GAME_MINUTES);
     if (sim.activeBattles.some((battle) => battle.discoveryState !== 'hidden')) detected = true;
   }
@@ -166,6 +166,8 @@ function approach(initial: RegionSimulation, seed: number, a: number, b: number,
 
 it('measures how often the party sees the diamond and reaches the smoke before the final volley', () => {
   const initial = startingRegion();
+  // В сравнении длительности боёв используем один и тот же профиль разведчика.
+  initial.scout = { perception: 50, scouting: 50 };
   const runs = benchmark ? 1000 : 50;
   for (const [a, b] of [
     [3, 2],

@@ -10,6 +10,12 @@ export type TimeAdvanceResult = {
 
 const MINUTE_MS = 60 * 1000;
 
+/** Команда должна продвинуть часы хотя бы на миллисекунду в пределах календаря. */
+export function isValidTimeAdvance(currentTime: number, minutes: number): boolean {
+  const delta = minutesToMs(minutes);
+  return delta > 0 && Number.isFinite(new Date(currentTime + delta).getTime());
+}
+
 export function advanceWorldTime(oldTime: number, minutes: number): TimeAdvanceResult {
   const safeMinutes = Number.isFinite(minutes) ? minutes : 0;
   const deltaMs = Math.round(safeMinutes * MINUTE_MS);

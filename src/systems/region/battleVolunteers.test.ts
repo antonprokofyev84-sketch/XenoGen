@@ -10,7 +10,7 @@ import {
   orderBattleAssist,
   startGroupBattles,
 } from '@/systems/region/groupContacts';
-import { createGroupGoal } from '@/systems/region/groupPatrol';
+import { createGroupGoal } from '@/systems/region/groupGoal';
 import * as reactions from '@/systems/region/groupReaction';
 import { planGroupStep } from '@/systems/region/groupStep';
 import {
@@ -34,7 +34,7 @@ function squad(faction: string, headcount = 1, x = 600) {
     ...createTestGroup({
       faction,
       headcount,
-      windows: { attack: { max: 100 }, help: { max: 100 } },
+      groupReactionRules: { attack: { max: 100 }, help: { max: 100 } },
     }),
     position: { x, y: 600 },
     discoveryState: 'hidden',
@@ -92,7 +92,7 @@ describe('Readiness on arrival', () => {
           escortTargetId: 'caravan',
           followDistance: 74,
         };
-        if (poiId === 'c' && !ready) guard.group.windows = {};
+        if (poiId === 'c' && !ready) guard.group.groupReactionRules = {};
         sim.pois[poiId] = guard;
         orderBattleAssist(sim, poiId, battle, testVolunteerOrder(1));
         return { poiId, battleId: battleKey(battle) };
@@ -120,7 +120,7 @@ describe('Readiness on arrival', () => {
       const { sim, battle } = scene();
       const c = squad('independents');
       sim.pois.c = c;
-      c.group.windows = { help: { max: pNow } };
+      c.group.groupReactionRules = { help: { max: pNow } };
       orderBattleAssist(sim, 'c', battle, { ...testVolunteerOrder(1), pStart: 70 });
       // 85,1014% — между 59/70 и 60/70.
       seed(41);
@@ -154,7 +154,7 @@ describe('Readiness on arrival', () => {
       for (const id of reverse ? ['d', 'c'] : ['c', 'd']) {
         const poi = squad('independents', 10);
         // До пополнения W0 = 6,24%. После любой десятки W0 = 49,97%, помощь закрылась бы.
-        poi.group.windows = { help: { max: 100, to: 20, slope: 5 } };
+        poi.group.groupReactionRules = { help: { max: 100, to: 20, slope: 5 } };
         sim.pois[id] = poi;
         orderBattleAssist(sim, id, battle, testVolunteerOrder(1));
       }
@@ -174,7 +174,7 @@ describe('Readiness on arrival', () => {
       const { sim, battle } = scene();
       const arrivals = ['c', 'd'].map((poiId) => {
         const poi = squad('independents');
-        poi.group.windows = { help: { max: 50 } };
+        poi.group.groupReactionRules = { help: { max: 50 } };
         sim.pois[poiId] = poi;
         orderBattleAssist(sim, poiId, battle, testVolunteerOrder(1));
         return { poiId, battleId: battleKey(battle) };
@@ -234,7 +234,7 @@ describe('Changes while a volunteer is on the way', () => {
     const { sim, battle } = scene(20, 10);
     const first = squad('independents', 10);
     const later = squad('independents', 10, 650);
-    later.group.windows = { help: { max: 100, to: 20, slope: 5 } };
+    later.group.groupReactionRules = { help: { max: 100, to: 20, slope: 5 } };
     Object.assign(sim.pois, { first, later });
     orderBattleAssist(sim, 'later', battle, testVolunteerOrder(1));
     orderBattleAssist(sim, 'first', battle, testVolunteerOrder(1));

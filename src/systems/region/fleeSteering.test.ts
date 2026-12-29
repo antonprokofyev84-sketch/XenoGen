@@ -156,7 +156,7 @@ describe('Boundary steering', () => {
             }),
           },
           24,
-          { activeBattles: [] },
+          { pois: {}, activeBattles: [] },
         );
         const next = chooseFleeTarget(position, size, [threat], maneuver);
         expect((next.y - position.y) * sign).toBeGreaterThan(0);
@@ -226,7 +226,7 @@ describe('Boundary steering', () => {
       discoveryDifficulty: 0,
       ...createTestGroup({
         faction: 'independents',
-        windows: { avoid: { max: 100 } },
+        groupReactionRules: { avoid: { max: 100 } },
         awareness,
       }),
     };
@@ -244,7 +244,7 @@ describe('Boundary steering', () => {
           }),
         },
         24,
-        { activeBattles: [] },
+        { pois: {}, activeBattles: [] },
       );
     }
     catchUpGroups(testRegionSnapshot({ poi }, size, 11 * 60000), 3);

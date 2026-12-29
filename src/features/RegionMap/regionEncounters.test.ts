@@ -82,7 +82,7 @@ function enter() {
 function contact() {
   update((draft) => {
     // Bootstrap created this region; place the party in contact for pause-only entry.
-    draft.world.regions['0-0']!.partyPosition = { x: 600, y: 800 };
+    draft.party.regionPosition = { x: 600, y: 800 };
     (draft.poiSlice.pois[id] as NonCellPoiNode).details.discoveryState = 'revealed';
   });
 }
@@ -98,7 +98,7 @@ beforeEach(() => {
     group.group!.stamina = 20;
     group.details.discoveryState = 'hidden';
     // Starting runtime is initialized by bootstrap.
-    draft.world.regions['0-0']!.partyPosition = { x: 700, y: 800 };
+    draft.party.regionPosition = { x: 700, y: 800 };
     draft.characters.byId.protagonist.stamina = 20;
     (draft.poiSlice.pois.fixtureStealthGroup as NonCellPoiNode).regionPosition = {
       x: 1500,
@@ -120,7 +120,7 @@ describe('Player interception and shared entry', () => {
         draft.world.currentTime = boundary - 6000;
         if (kind === 'camp') {
           // В стартовом регионе осталось шесть секунд до конца часового отдыха.
-          draft.world.regions['0-0']!.camp = { type: 'rest', until: boundary };
+          draft.party.regionActivity = { type: 'rest', until: boundary };
         }
         const hunter = draft.poiSlice.pois[id] as NonCellPoiNode;
         // Изолируем завершение пути или отдыха от автопаузы разведки в полдень.
@@ -282,18 +282,17 @@ describe('Player interception and shared entry', () => {
       record.lastKnownPosition = { x: 650, y: 800 };
       if (moving) {
         sim.pois.fixtureHub.position = { x: contactX, y: 800 };
-        sim.movementTarget = { type: 'poi', poiId: 'fixtureHub' };
-      } else sim.camp = { type: 'rest', until: end };
+        sim.partyActivity = { type: 'poi', poiId: 'fixtureHub' };
+      } else sim.partyActivity = { type: 'rest', until: end };
       expect(stepRegion(sim, 1).pauseReason?.type).toBe(kind);
-      expect(sim.movementTarget).toBeNull();
-      if (!moving) expect(sim.camp).toEqual({ type: 'idle' });
+      expect(sim.partyActivity).toEqual(moving ? null : { type: 'idle' });
       expect(stepRegion(sim, 0.1).minutes).toBeCloseTo(0.1);
     },
   );
   it('detects an unseen player, then intercepts without an extra discovery pause', () => {
     configureGameRng({ mode: 'seeded', seed: 1 });
     const sim = createRegionSimulation(state());
-    sim.scout = { strength: 0, innerRadius: 1, outerRadius: 1 };
+    sim.scout = { perception: 0, scouting: 0 };
     const instance = new RegionController(sim, synchronizeRegion);
     instance.togglePause();
     instance.advance(10);
@@ -319,10 +318,7 @@ describe('Player interception and shared entry', () => {
     expect(frame()).toBe(`${id}:attack`);
     expect(poi().details.discoveryState).toBe('revealed');
     expect(state().world.currentTime).toBeGreaterThan(start);
-    expect(state().world.regions['0-0']).toMatchObject({
-      movementTarget: null,
-      camp: null,
-    });
+    expect(entered[0].party.regionActivity).toBeNull();
     expect(actions()).not.toContain('fixture:partWays');
     expect(resolveInteractionOptions(state()).navigation.poiTransitions).toEqual([]);
   });
@@ -337,9 +333,8 @@ describe('Player interception and shared entry', () => {
       instance.advance(10 / speed);
       read();
       expect(frame()).toBe(`${id}:attack`);
-      const runtime = state().world.regions['0-0'];
       // The active map and this mobile group have guaranteed positions at contact.
-      expect(regionDistance(runtime!.partyPosition, poi().regionPosition!)).toBeCloseTo(
+      expect(regionDistance(state().party.regionPosition, poi().regionPosition!)).toBeCloseTo(
         REGION_POI_CONTACT_DISTANCE,
       );
       expect(state().world.currentTime - start).toBe(
@@ -376,7 +371,7 @@ describe('Player interception and shared entry', () => {
       4,
     );
     expect(frame()).toBe(`${id}:attack`);
-    expect(state().world.regions['0-0']?.camp).toBeNull();
+    expect(state().party.regionActivity).toBeNull();
   });
   it('starts the NPC battle before a simultaneous interception of the player', () => {
     remember('aggressive');
@@ -389,8 +384,7 @@ describe('Player interception and shared entry', () => {
       // Контакт между двумя последовательными проверками наблюдения.
       const time = 3;
       // Bootstrap создал карту до размещения участников встречи.
-      draft.world.regions['0-0']!.partyPosition.x =
-        600 + REGION_POI_CONTACT_DISTANCE + weakSpeed * time;
+      draft.party.regionPosition.x = 600 + REGION_POI_CONTACT_DISTANCE + weakSpeed * time;
       const strong = createPoiNode(
         {
           id: 'strong',
@@ -422,9 +416,9 @@ describe('Player interception and shared entry', () => {
     });
     const sim = createRegionSimulation(state());
     // This deterministic crossing isolates contacts from new observations before the meeting.
-    sim.pois[id].group!.scout = { strength: 1, innerRadius: 1, outerRadius: 1 };
+    delete sim.pois[id].group!.scout;
     // createPoiNode initialized the second detector, replaced only on this private simulation.
-    sim.pois.strong.group!.scout = { strength: 1, innerRadius: 1, outerRadius: 1 };
+    delete sim.pois.strong.group!.scout;
     stepRegion(sim, 2);
     const result = stepRegion(sim, 2);
     expect(result.minutes).toBeCloseTo(1);
@@ -527,7 +521,7 @@ describe('Encounter choices and pairwise truce', () => {
       targetId: PLAYER_REGION_ACTOR_ID,
     });
     expect(memory.observations.fixtureStealthGroup).toEqual(npcMemory);
-    expect(state().world.regions['0-0']?.movementTarget).toBeNull();
+    expect(state().party.regionActivity).toBeNull();
     const reopened = controller();
     const position = reopened.getSimulation().partyPosition;
     reopened.togglePause();
@@ -764,7 +758,7 @@ describe('Pursuer at a city exit', () => {
       update((draft) => {
         const hub = draft.poiSlice.pois.fixtureHub as NonCellPoiNode;
         // The hub has its initial region position; bootstrap created the region runtime.
-        draft.world.regions['0-0']!.partyPosition = { ...hub.regionPosition! };
+        draft.party.regionPosition = { ...hub.regionPosition! };
         const hunter = draft.poiSlice.pois[id] as NonCellPoiNode;
         hunter.regionPosition = { x: hub.regionPosition!.x - 40, y: hub.regionPosition!.y };
         // remember() installed this observation; the current visit begins at the hub.

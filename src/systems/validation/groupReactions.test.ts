@@ -28,19 +28,19 @@ function withGroupBase(id: string, shelterId: string) {
   };
 }
 
-describe('Faction action windows', () => {
-  function withWindows(windows: ReactionWindows) {
+describe('Faction rules for group reactions', () => {
+  function withReactionRules(groupReactionRules: ReactionWindows) {
     const bundle = createInitialDataBundle();
     return {
       ...bundle,
-      factions: { ...bundle.factions, raiders: { ...bundle.factions.raiders, windows } },
+      factions: { ...bundle.factions, raiders: { ...bundle.factions.raiders, groupReactionRules } },
     };
   }
 
   it('accepts disabled actions, overlapping plateaus, a point, zero slope and fractional values', () => {
-    assertValidInitialData(withWindows({}));
+    assertValidInitialData(withReactionRules({}));
     assertValidInitialData(
-      withWindows({
+      withReactionRules({
         attack: { max: 100, from: 0, to: 100, slope: 0 },
         avoid: { max: 90.5, from: 0, to: 50, slope: 1.5 },
         help: { max: 0, from: 50, to: 50, minDelta: 100 },
@@ -49,13 +49,13 @@ describe('Faction action windows', () => {
   });
 
   it.each([
-    { windows: null, path: 'windows' },
-    { windows: [], path: 'windows' },
-    { windows: { help: 'always' }, path: 'windows.help' },
-    { windows: { avoid: { to: 0 } }, path: 'windows.avoid.max' },
-  ])('reports malformed reaction data at $path', ({ windows, path }) => {
-    const bundle = withWindows({});
-    Object.assign(bundle.factions.raiders, { windows });
+    { groupReactionRules: null, path: 'groupReactionRules' },
+    { groupReactionRules: [], path: 'groupReactionRules' },
+    { groupReactionRules: { help: 'always' }, path: 'groupReactionRules.help' },
+    { groupReactionRules: { avoid: { to: 0 } }, path: 'groupReactionRules.avoid.max' },
+  ])('reports malformed reaction data at $path', ({ groupReactionRules, path }) => {
+    const bundle = withReactionRules({});
+    Object.assign(bundle.factions.raiders, { groupReactionRules });
     expect(validateInitialData(bundle)).toContainEqual({
       path: `FACTION_DEFINITIONS.raiders.${path}`,
       message: expect.any(String),
@@ -64,7 +64,7 @@ describe('Faction action windows', () => {
 
   it.each([-0.01, 100.01, NaN, Infinity, -Infinity])('rejects invalid percentage %s', (value) => {
     const issues = validateInitialData(
-      withWindows({
+      withReactionRules({
         attack: { max: value, from: value },
         avoid: { max: 80, to: value },
         help: { max: 10, minDelta: value },
@@ -72,12 +72,12 @@ describe('Faction action windows', () => {
     );
     const paths = issues.map(({ path }) => path);
     for (const field of ['attack.max', 'attack.from', 'avoid.to', 'help.minDelta'])
-      expect(paths).toContain(`FACTION_DEFINITIONS.raiders.windows.${field}`);
+      expect(paths).toContain(`FACTION_DEFINITIONS.raiders.groupReactionRules.${field}`);
   });
 
   it.each([-1, NaN, Infinity, -Infinity])('rejects invalid slope %s', (slope) => {
-    expect(validateInitialData(withWindows({ help: { max: 80, slope } }))).toContainEqual({
-      path: 'FACTION_DEFINITIONS.raiders.windows.help.slope',
+    expect(validateInitialData(withReactionRules({ help: { max: 80, slope } }))).toContainEqual({
+      path: 'FACTION_DEFINITIONS.raiders.groupReactionRules.help.slope',
       message: expect.any(String),
     });
   });
@@ -85,14 +85,14 @@ describe('Faction action windows', () => {
   it('checks both boundaries of each window and reserves minDelta for help', () => {
     const window = { max: 40, from: 40, to: 0, minDelta: 0 };
     const issues = validateInitialData(
-      withWindows({ attack: window, avoid: window, help: window }),
+      withReactionRules({ attack: window, avoid: window, help: window }),
     );
     expect(issues.map(({ path }) => path)).toEqual([
-      'FACTION_DEFINITIONS.raiders.windows.attack.to',
-      'FACTION_DEFINITIONS.raiders.windows.attack.minDelta',
-      'FACTION_DEFINITIONS.raiders.windows.avoid.to',
-      'FACTION_DEFINITIONS.raiders.windows.avoid.minDelta',
-      'FACTION_DEFINITIONS.raiders.windows.help.to',
+      'FACTION_DEFINITIONS.raiders.groupReactionRules.attack.to',
+      'FACTION_DEFINITIONS.raiders.groupReactionRules.attack.minDelta',
+      'FACTION_DEFINITIONS.raiders.groupReactionRules.avoid.to',
+      'FACTION_DEFINITIONS.raiders.groupReactionRules.avoid.minDelta',
+      'FACTION_DEFINITIONS.raiders.groupReactionRules.help.to',
     ]);
   });
 });
@@ -198,7 +198,7 @@ describe('Reaction initial data', () => {
       message: expect.stringContaining('зарезервирован'),
     });
   });
-  it('requires every directed pair of placed mobile factions, including the same faction', () => {
+  it('requires relations in both directions for group factions, including self-relations', () => {
     const bundle = createInitialDataBundle();
     const issues = validateInitialData({
       ...bundle,
@@ -259,11 +259,11 @@ describe('Reaction initial data', () => {
     ])
       expect(issues).toContainEqual({ path, message: expect.any(String) });
   });
-  it('validates canonical references, windows and faction definitions', () => {
+  it('validates canonical references, reaction rules and faction definitions', () => {
     expect(() => assertValidInitialData(createInitialDataBundle())).not.toThrow();
   });
   it.each([
-    { faction: 'testNeutral', message: 'окон' },
+    { faction: 'testNeutral', message: 'groupReactionRules' },
     { faction: 'mercenarys', message: 'нанимателя' },
     { faction: 'mercenaryGuards', message: 'нанимателя' },
   ])('checks the resolved patrol faction $faction', ({ faction, message }) => {
@@ -282,18 +282,18 @@ describe('Reaction initial data', () => {
       message: expect.stringContaining(message),
     });
   });
-  it('requires faction windows even when the group has no automatic detection', () => {
+  it('requires reaction rules even when the group has no automatic detection', () => {
     const bundle = createInitialDataBundle();
     const issues = validateInitialData({
       ...bundle,
       factions: {
         ...bundle.factions,
-        independents: { ...bundle.factions.independents, windows: undefined },
+        independents: { ...bundle.factions.independents, groupReactionRules: undefined },
       },
     });
     expect(issues).toContainEqual({
       path: 'INITIAL_POIS_BY_CELL.0-0.fixtureStealthGroup',
-      message: expect.stringContaining('окон'),
+      message: expect.stringContaining('groupReactionRules'),
     });
   });
   it.each([-101, 101, NaN, Infinity])(
@@ -314,23 +314,26 @@ describe('Reaction initial data', () => {
       });
     },
   );
-  it.each(['scouting', 'stealth', 'maxStamina'] as const)('validates archetype %s', (key) => {
-    const bundle = createInitialDataBundle();
-    for (const value of [-1, NaN, Infinity]) {
-      expect(
-        validateInitialData({
-          ...bundle,
-          groupArchetypes: {
-            ...bundle.groupArchetypes,
-            patrol: { ...bundle.groupArchetypes.patrol, [key]: { min: value, max: 100 } },
-          },
-        }),
-      ).toContainEqual({
-        path: `GROUP_ARCHETYPE_PROFILES.patrol.${key}`,
-        message: expect.any(String),
-      });
-    }
-  });
+  it.each(['perception', 'scouting', 'stealth', 'maxStamina'] as const)(
+    'validates archetype %s',
+    (key) => {
+      const bundle = createInitialDataBundle();
+      for (const value of [-1, NaN, Infinity]) {
+        expect(
+          validateInitialData({
+            ...bundle,
+            groupArchetypes: {
+              ...bundle.groupArchetypes,
+              patrol: { ...bundle.groupArchetypes.patrol, [key]: { min: value, max: 100 } },
+            },
+          }),
+        ).toContainEqual({
+          path: `GROUP_ARCHETYPE_PROFILES.patrol.${key}`,
+          message: expect.any(String),
+        });
+      }
+    },
+  );
   it('rejects autoDetect on a static template', () => {
     const bundle = createInitialDataBundle();
     expect(

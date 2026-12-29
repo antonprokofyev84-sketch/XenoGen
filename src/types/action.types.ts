@@ -4,7 +4,7 @@ import type { ActionCondition, QuestVarValue } from './condition.types';
 import type { Effect } from './gameEffect.types';
 import type { ActionId, FrameId, ItemId, NpcId, PoiId, QuestId, SlotId } from './ids.types';
 import type { NarrativeBlock } from './narrativeBlock.types';
-import type { ResolvedRegionLevels } from './region.types';
+import type { RegionEntryCommand, ResolvedRegionLevels } from './region.types';
 
 /**
  * Контракт авторских Actions.
@@ -96,6 +96,7 @@ export type ActionTransition = (
   | { type: 'parentPoi' }
   | { type: 'poi'; poiId: PoiId }
   | { type: 'relocateToPoi'; poiId: PoiId }
+  | RegionEntryCommand
   | { type: 'trade' }
   | { type: 'combat' }
 ) & {

@@ -16,7 +16,6 @@ import { RegionController } from './RegionController';
 function simulation(): RegionSimulation {
   return testRegionSimulation({
     currentTime: new Date('2069-05-10T08:00:00').getTime(),
-    scout: { strength: 50, innerRadius: 180, outerRadius: 240 },
     pois: {
       hub: {
         templateId: 'fixtureHub',
@@ -149,7 +148,7 @@ describe('Region movement and fixed steps', () => {
   it('moves diagonally by speed × game minutes in uncompressed coordinates', () => {
     const snapshot = simulation();
     const start = { ...snapshot.partyPosition };
-    snapshot.movementTarget = { type: 'point', position: { x: 1000, y: 1000 } };
+    snapshot.partyActivity = { type: 'point', position: { x: 1000, y: 1000 } };
     stepRegion(snapshot, 2);
     expect(regionDistance(start, snapshot.partyPosition)).toBeCloseTo(PLAYER_REGION_SPEED * 2);
     expect(snapshot.partyPosition.x).toBeCloseTo(snapshot.partyPosition.y);
@@ -158,7 +157,7 @@ describe('Region movement and fixed steps', () => {
   it('reports the first POI contact inside a step and consumes only the time to contact', () => {
     const snapshot = simulation();
     snapshot.partyPosition = { x: 900, y: 1000 };
-    snapshot.movementTarget = { type: 'poi', poiId: 'hub' };
+    snapshot.partyActivity = { type: 'poi', poiId: 'hub' };
     const time = snapshot.currentTime;
     const result = stepRegion(snapshot, 5);
     expect(snapshot.partyPosition).toEqual({ x: 1000 - REGION_POI_CONTACT_DISTANCE, y: 1000 });

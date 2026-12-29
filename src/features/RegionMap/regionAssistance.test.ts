@@ -12,10 +12,14 @@ import { markFixturePoiForRemoval } from '@/systems/world/testRegionEntry';
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('Faction assistance in a synchronized region', () => {
-  it('uses faction windows for both traders and raiders', () => {
+  it('uses the reaction rules of traders and raiders', () => {
     const { pois } = startingRegion();
-    expect(pois.fixtureCaravan.group?.windows).toBe(FACTION_DEFINITIONS.traders.windows);
-    expect(pois.fixturePatrol.group?.windows).toBe(FACTION_DEFINITIONS.raiders.windows);
+    expect(pois.fixtureCaravan.group?.groupReactionRules).toBe(
+      FACTION_DEFINITIONS.traders.groupReactionRules,
+    );
+    expect(pois.fixturePatrol.group?.groupReactionRules).toBe(
+      FACTION_DEFINITIONS.raiders.groupReactionRules,
+    );
   });
 
   it.each([

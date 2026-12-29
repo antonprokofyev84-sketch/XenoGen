@@ -10,7 +10,6 @@ import { assertValidInitialData, validateInitialData } from './validateInitialDa
 const regionMap: RegionMapDefinition = {
   size: { width: 1600, height: 1600 },
   background: 'region.png',
-  startPosition: { x: 688, y: 832 },
 };
 
 function bundleWithMap(overrides: Partial<RegionMapDefinition> = {}) {
@@ -146,10 +145,8 @@ describe('Region map initial data', () => {
     const bundle = createInitialDataBundle();
 
     expect(() => assertValidInitialData(bundle)).not.toThrow();
-    expect(bundle.regionMaps['0-0']).toMatchObject({
-      size: { width: 1600, height: 1600 },
-      startPosition: { x: 688, y: 832 },
-    });
+    expect(bundle.initialPartyPosition).toEqual({ cellId: '0-0', position: { x: 688, y: 832 } });
+    expect(bundle.regionMaps['0-0']?.size).toEqual({ width: 1600, height: 1600 });
     expect(bundle.regionMaps['0-0']?.background).toBeTruthy();
     expect(bundle.regionMaps['1-0']).toBeUndefined();
     expect(bundle.poisByCell['0-0']?.find((poi) => poi.id === 'fixtureHub')).toMatchObject({
@@ -170,11 +167,16 @@ describe('Region map initial data', () => {
     for (const [id, pois] of Object.entries(poisByCell))
       poisByCell[id] = pois?.filter((poi) => !bundle.poiTemplates[poi.templateId].movement);
     expect(validateInitialData({ ...bundle, poisByCell, regionMaps: {} })).toContainEqual({
-      path: 'REGION_MAP_DEFINITIONS.0-0',
+      path: 'INITIAL_PARTY_POSITION.cellId',
       message: expect.stringContaining('Стартовой'),
     });
-    expect(validateInitialData({ ...bundle, startCellId: '1-0' })).toContainEqual({
-      path: 'REGION_MAP_DEFINITIONS.1-0',
+    expect(
+      validateInitialData({
+        ...bundle,
+        initialPartyPosition: { ...bundle.initialPartyPosition, cellId: '1-0' },
+      }),
+    ).toContainEqual({
+      path: 'INITIAL_PARTY_POSITION.cellId',
       message: expect.stringContaining('Стартовой'),
     });
   });
@@ -215,8 +217,11 @@ describe('Region map initial data', () => {
   describe.each([
     {
       name: 'start',
-      withPosition: (startPosition: RegionPoint) => bundleWithMap({ startPosition }),
-      path: 'REGION_MAP_DEFINITIONS.0-0.startPosition',
+      withPosition: (position: RegionPoint) => ({
+        ...bundleWithMap(),
+        initialPartyPosition: { cellId: '0-0', position },
+      }),
+      path: 'INITIAL_PARTY_POSITION.position',
     },
     {
       name: 'POI',
@@ -244,15 +249,11 @@ describe('Region map initial data', () => {
 
   it('checks each axis against its own map dimension', () => {
     expect(
-      validateInitialData(
-        bundleWithMap({
-          size: { width: 1600, height: 1920 },
-          startPosition: { x: 1601, y: 1760 },
-        }),
-      ),
-    ).toEqual([
-      { path: 'REGION_MAP_DEFINITIONS.0-0.startPosition.x', message: expect.any(String) },
-    ]);
+      validateInitialData({
+        ...bundleWithMap({ size: { width: 1600, height: 1920 } }),
+        initialPartyPosition: { cellId: '0-0', position: { x: 1601, y: 1760 } },
+      }),
+    ).toEqual([{ path: 'INITIAL_PARTY_POSITION.position.x', message: expect.any(String) }]);
   });
 
   it.each([

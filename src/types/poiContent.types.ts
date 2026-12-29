@@ -84,6 +84,9 @@ export interface InitialPoi {
   /** POI, к которому приписан отряд. Задаётся независимо от цели патруля. */
   shelterId?: PoiId;
 
+  /** Варианты наёмной охраны для escort. При создании выбирается одна фракция. */
+  mercenaryFactions?: readonly FactionId[];
+
   details: InitialPoiDetails;
 }
 
@@ -171,6 +174,8 @@ export interface PoiPopulationDefinition {
 
 export interface GroupTemplateDefinition extends PoiTemplateBase {
   movement: PoiMovementDefinition;
+  /** Включает автоматическое наблюдение за мобильными акторами и активными боями. */
+  autoDetect?: true;
   archetypeId: string;
   population: PoiPopulationDefinition;
   medallionSize?: never;
@@ -196,6 +201,7 @@ interface StaticPoiTemplateDefinition extends PoiTemplateBase {
   /** Основное игровое назначение места. По умолчанию — general. */
   category?: PoiCategory;
   movement?: never;
+  autoDetect?: never;
   archetypeId?: never;
   population?: PoiPopulationDefinition & { headcount: number };
   medallionSize?: 'small' | 'medium' | 'large';
@@ -212,9 +218,6 @@ interface PoiTemplateBase {
   details?: PoiTemplateDetails;
   /** Оформление на карте региона. Видимость эффекта не меняет разведку POI. */
   mapEffect?: RegionMapEffect;
-
-  /** Наличие включает автоматическое наблюдение мобильных акторов и активных боёв. */
-  detection?: true;
 
   /** Отсутствие означает, что POI открыт всегда. */
   schedule?: PoiSchedule;

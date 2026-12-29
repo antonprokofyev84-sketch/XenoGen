@@ -3,10 +3,12 @@
  * отношения в игре. Для встречи двух NPC используется FactionRelations. Для встречи
  * с игроком текущую репутацию и статус возвращает state/gameSlices/factions.ts.
  */
-import type { TargetPriorityWeights } from '@/types/groupReaction.types';
-import type { FactionId, ReactionProfileId } from '@/types/ids.types';
+import type { ReactionWindows, TargetPriorityWeights } from '@/types/groupReaction.types';
+import type { FactionId } from '@/types/ids.types';
 
 export interface FactionDefinition {
+  /** Наёмная охрана использует отношения нанимателя, сохраняя собственную тактику. */
+  isMercenary?: boolean;
   /**
    * Относительные веса преимущества, богатства цели и вражды. Архетип меняет их
    * перед сравнением нескольких потенциальных целей.
@@ -15,18 +17,16 @@ export interface FactionDefinition {
   /** Начальная репутация игрока у фракции. При создании мира копируется в reputationById. */
   initialReputation: number;
   /**
-   * Шанс добровольно помочь своим при равных силах в процентах. К силе защиты
-   * уже прибавлен сам доброволец. При перевесе шанс меняется по GROUP_ASSISTANCE
-   * из region.rules.ts. Ноль полностью отключает добровольную помощь.
+   * Правила определяют, как прогноз победы влияет на шансы атаки, обхода цели и помощи в бою.
+   * Поле обязательно для фракций с отрядами на карте региона.
+   * Если для действия нет правила, его шанс равен 0%.
    */
-  assistance: number;
-  /** Ключ в REACTION_PROFILES. Нужен каждой фракции с мобильными отрядами на карте. */
-  reactionProfileId?: ReactionProfileId;
+  groupReactionRules?: ReactionWindows;
 }
 
 export type FactionDefinitionMap = Readonly<Record<FactionId, FactionDefinition>>;
 
-/** Отношение фракции наблюдателя к фракции цели; строки мобильных фракций полны. */
+/** Для каждой пары фракций отрядов задаётся отношение наблюдателя к цели. */
 export type FactionRelations = Readonly<Record<FactionId, Readonly<Record<FactionId, number>>>>;
 
 export type FactionStatus = 'enemy' | 'neutral' | 'ally' | 'player';

@@ -10,7 +10,6 @@ import type { StoreState } from '@/state/useGameState';
 import { useGameState } from '@/state/useGameState';
 import { useMapInteractionStore } from '@/state/useMapInteractionStore';
 import { performTestFrameAction } from '@/systems/interaction/testFrameAction';
-import { scoutProfile } from '@/systems/region/groupCharacteristics';
 import * as groupProfiles from '@/systems/region/groupProfile';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { regionDistance } from '@/systems/region/movement';
@@ -72,7 +71,7 @@ describe('The first regional journey', () => {
     ({ id, regionPosition }) => {
       update((draft) => {
         // Bootstrap создаёт стартовый регион, все ориентиры размещены на его карте.
-        draft.world.regions['0-0']!.partyPosition = { ...regionPosition! };
+        draft.party.regionPosition = { ...regionPosition! };
       });
       arriveAt(id).confirmEntry();
       read();
@@ -89,6 +88,9 @@ describe('The first regional journey', () => {
   }) => {
     // В обоих боях остаются места сражений, а патруль при встрече выбирает агрессию.
     configureGameRng({ mode: 'seeded', seed: 193 });
+    const hero = state().characters.protagonistId;
+    state().characters.actions.setMainStat(hero, 'per', 50);
+    state().characters.actions.setSkill(hero, 'scouting', 50);
     // Для двух боёв на одном маршруте часовые должны видеть даже разведчика со скрытностью 100.
     const resolve = groupProfiles.resolveGroupProfile;
     const sentries = vi
@@ -96,7 +98,7 @@ describe('The first regional journey', () => {
       .mockImplementation((state, poi) => {
         const profile = resolve(state, poi);
         if (poi.id === 'fixtureAggressiveGroup' || poi.id === 'fixtureCowardlyGroup')
-          profile.scout = scoutProfile(340);
+          profile.scout = { perception: 340, scouting: 340 };
         return profile;
       });
     onTestFinished(() => sentries.mockRestore());
@@ -124,7 +126,7 @@ describe('The first regional journey', () => {
     trip.advance(100);
     read();
     expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe('fixturePatrol:attack');
-    expect(state().world.regions['0-0']?.movementTarget).toBeNull();
+    expect(state().party.regionActivity).toBeNull();
     for (const id of ['fixtureCaravan', 'fixtureStealthGroup']) {
       expect(trip.getSimulation().defeatedPoiIds).toContain(id);
       expect(state().poiSlice.pois[id]).toBeUndefined();
@@ -158,7 +160,7 @@ describe('The first regional journey', () => {
     read();
     expect(state().interactionSlice.currentInteraction?.activeFrameId).toBe('fixturePatrol:attack');
     expect(state().world.currentTime).toBeGreaterThanOrEqual(ignoreUntil);
-    expect(state().world.regions['0-0']?.camp).toBeNull();
+    expect(state().party.regionActivity).toBeNull();
     expect(state().world.regions['0-0']?.nextDynamicPoiSequence).toBe(3);
     expect(state().poiSlice.pois['0-0'].childPoiIds).toEqual(expect.arrayContaining(sites));
   });
@@ -223,7 +225,7 @@ describe('The first regional journey', () => {
     state().world.actions.startNewGame();
     enterFixtureHub();
     read();
-    const position = state().world.regions['0-0']?.partyPosition;
+    const position = state().party.regionPosition;
     state().world.actions.changeTime(60);
     const before = state().world.currentTime;
     const poiId = 'fixtureCowardlyGroup';
@@ -239,7 +241,7 @@ describe('The first regional journey', () => {
     ).toContain(poiId);
     expect(state().ui.currentScreen).toBe('regionMap');
     expect(state().party.currentPartyPosition).toBe('0-0');
-    expect(region?.partyPosition).toEqual(position);
+    expect(state().party.regionPosition).toEqual(position);
     expect(state().interactionSlice.currentInteraction).toBeNull();
     expect(state().world.currentTime).toBe(before + 60_000);
   });
@@ -261,7 +263,7 @@ describe('The first regional journey', () => {
       hunter.regionPosition,
     );
     state().interactionSlice.actions.performAction('fixture:partWays');
-    expect(state().world.regions['0-0']?.partyPosition).toEqual(hunter.regionPosition);
+    expect(state().party.regionPosition).toEqual(hunter.regionPosition);
   });
 
   it('disallows entering a remote region child via the navigation command', () => {
@@ -288,9 +290,7 @@ describe('The first regional journey', () => {
     expect(state().party.currentPartyPosition).toBe('fixtureHub');
     expect(state().ui.currentScreen).toBe('poiView');
     expect(state().world.currentTime).toBe(arrivalTime);
-    expect(state().world.regions['0-0']).toMatchObject({
-      movementTarget: null,
-    });
+    expect(state().party.regionActivity).toBeNull();
     expect(state().occupancySlice.resolvedPoiIds.fixtureHub).toBe(true);
     read();
 
@@ -311,10 +311,7 @@ describe('The first regional journey', () => {
     );
     expect(state().ui.currentScreen).toBe('regionMap');
     expect(state().interactionSlice.currentInteraction).toBeNull();
-    expect(state().world.regions['0-0']).toMatchObject({
-      partyPosition: contact,
-      movementTarget: null,
-    });
+    expect(state().party).toMatchObject({ regionPosition: contact, regionActivity: null });
     expect(state().poiSlice.pois['0-0'].details).not.toHaveProperty('explorationLevel');
     const reopened = controller();
     expect(reopened.hud.getState()).toMatchObject({ paused: true, target: null });
@@ -346,7 +343,7 @@ describe('The first regional journey', () => {
           change === 'opens' ? '2069-05-10T07:59:00' : '2069-05-10T19:59:00',
         ).getTime();
         // Bootstrap создал карту стартового региона; тест задаёт позицию в 100 единицах от входа.
-        draft.world.regions['0-0']!.partyPosition = { x: 1036, y: 1104 };
+        draft.party.regionPosition = { x: 1036, y: 1104 };
         const hub = draft.poiSlice.pois.fixtureHub as NonCellPoiNode;
         // Расписание fixtureHub полностью задано template.
         hub.schedule!.early_morning = 'closed';
@@ -388,10 +385,7 @@ describe('The first regional journey', () => {
       expect(state().characters.byId.protagonist.stamina).toBe(
         before.characters.byId.protagonist.stamina,
       );
-      expect(state().world.regions['0-0']).toMatchObject({
-        partyPosition: contact,
-        movementTarget: null,
-      });
+      expect(state().party).toMatchObject({ regionPosition: contact, regionActivity: null });
       expect(state().poiSlice.pois['0-0'].details).not.toHaveProperty('explorationLevel');
     },
   );
@@ -410,10 +404,7 @@ describe('The first regional journey', () => {
     const before = state().world.currentTime;
     state().world.actions.travelToPoi('0-0');
     expect(state().world.currentTime).toBe(before);
-    expect(state().world.regions['0-0']).toMatchObject({
-      partyPosition: contact,
-      movementTarget: null,
-    });
+    expect(state().party).toMatchObject({ regionPosition: contact, regionActivity: null });
     expect(state().ui.currentScreen).toBe('regionMap');
   });
 
@@ -429,7 +420,7 @@ describe('The first regional journey', () => {
     );
     state().interactionSlice.actions.performAction('fixture:forcedLeaveWithBan');
     expect(state().ui.currentScreen).toBe('regionMap');
-    expect(state().world.regions['0-0']?.partyPosition).toEqual(contact);
+    expect(state().party.regionPosition).toEqual(contact);
     const next = controller();
     next.moveToPoi('fixtureHub');
     next.confirmEntry();
@@ -444,7 +435,7 @@ describe('Overview and inventory navigation', () => {
     instance.moveToPoint({ x: 1400, y: 1300 });
     instance.advance(2);
     instance.navigate('strategicMap');
-    const position = state().world.regions['0-0']?.partyPosition;
+    const position = state().party.regionPosition;
     const time = state().world.currentTime;
     const target = instance.hud.getState().target;
     expect(TravelManager.computeTravel(state(), '1-0').canTravel).toBe(false);
@@ -484,8 +475,8 @@ describe('Overview and inventory navigation', () => {
     read();
     expect(state().party.currentPartyPosition).toBe('fixtureHub');
     // Bootstrap и всё посещение сохраняют снимок стартовой клетки.
-    expect(
-      regionDistance(state().world.regions['0-0']!.partyPosition, { x: 1136, y: 1104 }),
-    ).toBeCloseTo(REGION_POI_CONTACT_DISTANCE);
+    expect(regionDistance(state().party.regionPosition, { x: 1136, y: 1104 })).toBeCloseTo(
+      REGION_POI_CONTACT_DISTANCE,
+    );
   });
 });

@@ -3,8 +3,8 @@
  * Здесь исчезнувшее место сразу перестаёт быть целью отрядов. Удаление самих
  * записей из стора выполняет sweepPendingRemovals в state/gameSlices/poi.ts.
  */
-import { forgetObservation } from '@/systems/region/groupManeuver';
-import { releaseGroupTarget } from '@/systems/region/groupPatrol';
+import { releaseGroupTarget } from '@/systems/region/groupGoal';
+import { forgetBattleAlarm, forgetObservation } from '@/systems/region/groupManeuver';
 import type { RemainingDays } from '@/types/common.types';
 import type { PoiId } from '@/types/ids.types';
 import type { NonCellPoiNode, WorldNodesById } from '@/types/worldNode.types';
@@ -78,7 +78,10 @@ function removeGroupReferences(nodesById: WorldNodesById, node: NonCellPoiNode, 
     if (observer.group.shelterId === node.id) delete observer.group.shelterId;
     // У каждой размещённой мобильной группы есть позиция на карте региона.
     releaseGroupTarget(observer.group, node.id, observer.regionPosition!, node.rootCellId);
-    if (node.group) forgetObservation(observer.group.awareness, node.id, time);
+    if (node.group) {
+      forgetBattleAlarm(observer.group.awareness, node.id, time);
+      forgetObservation(observer.group.awareness, node.id, time);
+    }
   }
 }
 

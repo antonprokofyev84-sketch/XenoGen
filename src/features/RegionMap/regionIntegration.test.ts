@@ -106,7 +106,7 @@ describe('Regional integration across frame rates and time speeds', () => {
       expect(expected.checkpoints[3].members[0].stamina).toBeGreaterThan(
         expected.checkpoints[2].members[0].stamina,
       );
-      expect(expected.checkpoints[3].camp).toEqual({ type: 'idle' });
+      expect(expected.checkpoints[3].partyActivity).toEqual({ type: 'idle' });
       const timings = [];
       for (const fps of [30, 60, 120, 144, 'variable'] as const) {
         for (const speed of [1, 2, 4] as const) {

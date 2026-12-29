@@ -37,7 +37,7 @@ beforeEach(() => {
     produce(state(), (draft) => {
       const poi = draft.poiSlice.pois.fixtureCaravan as NonCellPoiNode;
       // Bootstrap создал runtime стартового региона.
-      const position = draft.world.regions['0-0']!.partyPosition;
+      const position = draft.party.regionPosition;
       poi.regionPosition = { x: position.x + 20, y: position.y };
       // InitialWorldFactory создал awareness каравана из template с autoDetect.
       poi.group!.awareness.observations[PLAYER_REGION_ACTOR_ID] = {
@@ -70,7 +70,7 @@ describe('Caught fleeing groups', () => {
         const poi = draft.poiSlice.pois.fixtureCowardlyGroup as NonCellPoiNode;
         poi.regionPosition = { x: 600, y: 800 };
         // Bootstrap создал регион размещения отряда.
-        draft.world.regions[poi.rootCellId]!.partyPosition = { x: 620, y: 800 };
+        draft.party.regionPosition = { x: 620, y: 800 };
         if (known) noticePlayerByGroup(draft, poi);
         noticePlayerByGroup(draft, poi, 'cowardly');
       });
@@ -79,7 +79,7 @@ describe('Caught fleeing groups', () => {
       sim.pois = { fixtureCowardlyGroup: npc };
       // fixtureCowardlyGroup — мобильный отряд стартового региона.
       const group = npc.group!;
-      group.scout = { strength: 1000, innerRadius: 400, outerRadius: 500 };
+      group.scout = { perception: 250, scouting: 1000 };
       const { observations } = group.awareness;
       expect(observations.$player.intent).toBe(known ? 'neutral' : null);
       advance(sim, 2);
@@ -173,7 +173,7 @@ describe('Caught fleeing groups', () => {
       expect(caravan().group?.awareness.observations[PLAYER_REGION_ACTOR_ID]).toMatchObject({
         action: 'neutral',
         until: state().world.currentTime + 60 * 60_000,
-        lastKnownPosition: prior?.lastKnownPosition ?? state().world.regions['0-0']?.partyPosition,
+        lastKnownPosition: prior?.lastKnownPosition ?? state().party.regionPosition,
       });
       expect(caravan().group?.awareness.observations.fixturePatrol).toEqual(npcMemory);
       const reopened = controller();
@@ -241,7 +241,7 @@ describe('Caught fleeing groups', () => {
       produce(state(), (draft) => {
         const poi = draft.poiSlice.pois.fixtureCaravan as NonCellPoiNode;
         // Bootstrap создал карту, а placement прямого ребёнка — позицию каравана.
-        const party = draft.world.regions['0-0']!.partyPosition;
+        const party = draft.party.regionPosition;
         poi.regionPosition = { x: party.x + 150, y: party.y };
         // beforeEach places this mobile group in flight.
         poi.group!.awareness.maneuver = { type: 'flee', task: 'evade', direction: { x: 1, y: 0 } };
@@ -315,8 +315,8 @@ describe('Caught fleeing groups', () => {
       const group = expectMobilePoi(sim, 'fixtureCaravan');
       if (!talk) {
         expect(group.position.x).toBeGreaterThan(position.x);
-        expect(groupDestination(group, sim.activeBattles)).toEqual(waypoint);
-      } else expect(groupDestination(group, sim.activeBattles)).not.toEqual(waypoint);
+        expect(groupDestination(group, sim)).toEqual(waypoint);
+      } else expect(groupDestination(group, sim)).not.toEqual(waypoint);
     },
   );
 });

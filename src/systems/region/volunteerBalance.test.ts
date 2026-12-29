@@ -4,10 +4,11 @@ import { FACTION_DEFINITIONS } from '@/data/initial/factions';
 import { SCOUT_INTERVAL_GAME_MINUTES } from '@/data/region.rules';
 import * as volunteers from '@/systems/region/battleVolunteers';
 import { battleOf } from '@/systems/region/groupBattle';
-import { resolveGroupCharacteristics, scoutProfile } from '@/systems/region/groupCharacteristics';
+import { resolveGroupCharacteristics } from '@/systems/region/groupCharacteristics';
 import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
 import * as reactions from '@/systems/region/groupReaction';
 import { planGroupStep } from '@/systems/region/groupStep';
+import { scoutRadii } from '@/systems/region/scouting';
 import { createTestGroup, testRegionSnapshot } from '@/systems/region/testGroup';
 import * as rng from '@/systems/rolls/rng';
 import type { ReactionWindows } from '@/types/groupReaction.types';
@@ -16,8 +17,8 @@ import type { RegionBattle, RegionPoi, RegionPoiSnapshot } from '@/types/region.
 const extended = process.env.REGION_ACCEPTANCE === '1';
 const runs = extended ? 30_000 : 100;
 const profiles: Record<string, ReactionWindows> = {
-  // Мобильная фракция наёмников проходит проверку наличия окон в initial-валидаторе.
-  mercenarys: FACTION_DEFINITIONS.mercenarys.windows!,
+  // Валидатор требует правила реакции для каждой фракции, доступной при найме охраны.
+  mercenarys: FACTION_DEFINITIONS.mercenarys.groupReactionRules!,
   militia: {
     attack: { max: 15, from: 50 },
     avoid: { max: 70, to: 10 },
@@ -30,7 +31,8 @@ const stats = resolveGroupCharacteristics('patrol', {
   prosperity: 0,
   contamination: 0,
 });
-const scout = scoutProfile(stats.scouting);
+const scout = { perception: stats.perception, scouting: stats.scouting };
+const { outerRadius } = scoutRadii(scout.perception);
 
 function squad(faction: string, headcount: number) {
   return {
@@ -43,7 +45,7 @@ function squad(faction: string, headcount: number) {
   } satisfies RegionPoi;
 }
 
-function simulate(enemies: number, windows: ReactionWindows) {
+function simulate(enemies: number, groupReactionRules: ReactionWindows) {
   const counts = {
     noticed: 0,
     chosen: 0,
@@ -115,9 +117,9 @@ function simulate(enemies: number, windows: ReactionWindows) {
     rng.configureGameRng({ mode: 'seeded', seed });
     const patrol = squad('independents', 10);
     patrol.group.scout = scout;
-    patrol.group.windows = windows;
+    patrol.group.groupReactionRules = groupReactionRules;
     // Равномерная точка в круге и независимая фаза первого поиска относительно начала боя.
-    const distance = Math.sqrt(rng.gameRng()) * scout.outerRadius;
+    const distance = Math.sqrt(rng.gameRng()) * outerRadius;
     const angle = rng.gameRng() * Math.PI * 2;
     patrol.position.x += distance * Math.cos(angle);
     patrol.position.y += distance * Math.sin(angle);
@@ -163,9 +165,10 @@ afterEach(() => {
 it.each([20, 30])(
   'measures reinforcement arrivals and defense wins against %i',
   (enemies) => {
-    expect(scout).toMatchObject({ strength: 45, outerRadius: 197.5 });
-    const patrols = Object.entries(profiles).map(([name, windows]) => {
-      const counts = simulate(enemies, windows);
+    expect(scout).toEqual({ perception: 45, scouting: 45 });
+    expect(outerRadius).toBe(197.5);
+    const patrols = Object.entries(profiles).map(([name, groupReactionRules]) => {
+      const counts = simulate(enemies, groupReactionRules);
       if (extended)
         console.info({
           enemies,

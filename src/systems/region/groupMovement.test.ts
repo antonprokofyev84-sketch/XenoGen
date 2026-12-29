@@ -9,8 +9,8 @@ import {
 } from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
+import { createGroupGoal } from '@/systems/region/groupGoal';
 import { groupDestination } from '@/systems/region/groupMovement';
-import { createGroupGoal } from '@/systems/region/groupPatrol';
 import { firstContactTime, regionDistance } from '@/systems/region/movement';
 import { stepRegion } from '@/systems/region/stepRegion';
 import {
@@ -26,7 +26,7 @@ const caravanSpeed = 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE;
 
 function group(
   overrides: Partial<RegionPoi> & {
-    movement?: Exclude<PoiMovementDefinition, { behavior: 'route' }> & { speed: number };
+    movement?: Exclude<PoiMovementDefinition, { behavior: 'tradeRoute' }> & { speed: number };
     waypoint?: RegionPoi['position'];
   } = {},
 ): RegionPoi {
@@ -54,7 +54,6 @@ function group(
 function simulation(pois: RegionSimulation['pois'] = { caravan: group() }): RegionSimulation {
   return testRegionSimulation({
     currentTime: new Date('2069-05-10T08:00:00').getTime(),
-    scout: { strength: 50, innerRadius: 180, outerRadius: 240 },
     pois,
   });
 }
@@ -76,7 +75,7 @@ describe('Mobile POI movement and contact', () => {
     const caravan = expectMobilePoi(snapshot, 'caravan');
     expect(caravan.position.x).toBeCloseTo(823.04);
     expect(caravan.discoveryState).toBe('hidden');
-    expect(groupDestination(caravan, snapshot.activeBattles)).toEqual({
+    expect(groupDestination(caravan, snapshot)).toEqual({
       x: 1200,
       y: 800,
     });
@@ -97,9 +96,9 @@ describe('Mobile POI movement and contact', () => {
     expect(first.minutes).toBeCloseTo(1 / caravanSpeed);
     const caravan = expectMobilePoi(snapshot, 'caravan');
     expect(caravan.position).toEqual({ x: 801, y: 800 });
-    expect(groupDestination(caravan, snapshot.activeBattles)).toBeUndefined();
+    expect(groupDestination(caravan, snapshot)).toBeUndefined();
     stepRegion(snapshot, 0.1);
-    expect(groupDestination(caravan, snapshot.activeBattles)).toEqual(expected);
+    expect(groupDestination(caravan, snapshot)).toEqual(expected);
     expect(gameRng()).toBe(reference());
   });
 
@@ -125,7 +124,7 @@ describe('Mobile POI movement and contact', () => {
       }),
       other: group({ waypoint: { x: 1600, y: 800 } }),
     });
-    snapshot.movementTarget = { type: 'poi', poiId: 'caravan' };
+    snapshot.partyActivity = { type: 'poi', poiId: 'caravan' };
     const result = stepRegion(snapshot, 1);
     const elapsed =
       (200 - REGION_POI_CONTACT_DISTANCE) /
@@ -140,7 +139,7 @@ describe('Mobile POI movement and contact', () => {
     );
     expect(snapshot.pois.other.position.x).toBeCloseTo(800 + elapsed * caravanSpeed);
     expect(snapshot.pois.caravan.discoveryState).toBe('revealed');
-    expect(snapshot.movementTarget).toBeNull();
+    expect(snapshot.partyActivity).toBeNull();
   });
 
   it('keeps an unselected unknown group unknown during a close pass', () => {
@@ -151,7 +150,7 @@ describe('Mobile POI movement and contact', () => {
         discoveryState: 'unknown',
       }),
     });
-    snapshot.movementTarget = { type: 'point', position: { x: 900, y: 100 } };
+    snapshot.partyActivity = { type: 'point', position: { x: 900, y: 100 } };
     expect(stepRegion(snapshot, 1).pauseReason).toBeNull();
     expect(snapshot.pois.caravan.discoveryState).toBe('unknown');
   });
@@ -306,11 +305,11 @@ describe('Group discovery auto pause', () => {
         }),
       });
       snapshot.currentTime -= 6000;
-      snapshot.movementTarget = { type: 'point', position: { x: 900, y: 100 } };
+      snapshot.partyActivity = { type: 'point', position: { x: 900, y: 100 } };
       const result = stepRegion(snapshot, 1, { autoPause: { firstDetection, identification } });
       expect(result.pauseReason?.type).toBe(pauseReason);
       expect(snapshot.pois.caravan.discoveryState).toBe('revealed');
-      expect(snapshot.movementTarget).not.toBeNull();
+      expect(snapshot.partyActivity).not.toBeNull();
       expect(
         stepRegion(snapshot, 0.1, { autoPause: { firstDetection: true, identification: true } })
           .pauseReason,
@@ -337,8 +336,8 @@ describe('Movement while the region is closed', () => {
     );
     const open = active.getSimulation();
     for (const id of ['a', 'b']) {
-      expect(groupDestination(expectMobilePoi(closed, id), closed.activeBattles)).toEqual(
-        groupDestination(expectMobilePoi(open, id), open.activeBattles),
+      expect(groupDestination(expectMobilePoi(closed, id), closed)).toEqual(
+        groupDestination(expectMobilePoi(open, id), open),
       );
       expect(regionDistance(closed.pois[id].position, open.pois[id].position)).toBeLessThan(1e-7);
     }
@@ -369,10 +368,7 @@ describe('Movement while the region is closed', () => {
         MIN_GROUP_WALK_SPEED * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * minutes + 1e-8,
       );
       if (minutes > 1440) expect(pois.a.group?.awareness.maneuver).toEqual({ type: 'ordinary' });
-      else
-        expect(
-          groupDestination(expectMobilePoi(snapshot, 'a'), snapshot.activeBattles),
-        ).toBeDefined();
+      else expect(groupDestination(expectMobilePoi(snapshot, 'a'), snapshot)).toBeDefined();
     },
   );
 });

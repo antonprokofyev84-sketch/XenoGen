@@ -9,7 +9,6 @@ export const FIXTURE_REGION_MAPS: RegionMapDefinitionMap = {
   '0-0': {
     size: { width: 1600, height: 1600 },
     background: valleyBackground,
-    startPosition: { x: 688, y: 832 },
     exits: [VALLEY_SOUTH_GATE, VALLEY_EAST_GATE],
   },
 };

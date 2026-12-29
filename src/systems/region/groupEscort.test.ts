@@ -12,8 +12,8 @@ import { battleKey } from '@/systems/region/battleParticipants';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { advanceGroupAwareness } from '@/systems/region/groupAwareness';
 import { battleContact, startGroupBattles } from '@/systems/region/groupContacts';
+import { createGroupGoal } from '@/systems/region/groupGoal';
 import { fleeBattle, threatPositions } from '@/systems/region/groupManeuver';
-import { createGroupGoal } from '@/systems/region/groupPatrol';
 import { regionPoiPresentation } from '@/systems/region/groupPresentation';
 import { scriptedDecision } from '@/systems/region/groupReaction';
 import { planGroupStep } from '@/systems/region/groupStep';
@@ -81,9 +81,9 @@ afterEach(() => configureGameRng({ mode: 'random' }));
 describe('Known caravan strength', () => {
   function convoy() {
     const a = party(500, 'raiders');
-    a.group.scout = { strength: 100, innerRadius: 400, outerRadius: 400 };
+    a.group.scout = { perception: 180, scouting: 100 };
     // В одиночку рейдер нападает на одного бойца, но не на двух.
-    a.group.windows = { attack: { max: 100, from: 35, slope: 10 } };
+    a.group.groupReactionRules = { attack: { max: 100, from: 35, slope: 10 } };
     const b = party(600, 'traders');
     const c = guard(680);
     const sim = snapshot({ a, b, c });
@@ -236,7 +236,7 @@ describe('Escort orders', () => {
   it('allows a waiting mercenary to discover its duty beyond 200', () => {
     const { sim, d, a } = raid();
     d.position.x = 805;
-    d.group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
+    d.group.scout = { perception: 120, scouting: 1000 };
     pursue(d, 'a', a);
     sim.currentTime = 4.5 * 60_000;
     planGroupStep(sim).finish(0);
@@ -250,7 +250,7 @@ describe('Escort orders', () => {
 
   it('leaves a guard in conversation out of scouting and protection until released', () => {
     const { sim, d } = raid();
-    d.group.scout = { strength: 100, innerRadius: 600, outerRadius: 600 };
+    d.group.scout = { perception: 320, scouting: 100 };
     sim.currentTime = 4.5 * 60_000;
     const before = structuredClone(d.group.awareness);
     advanceClosed(sim, 0.5, 'd');
@@ -271,7 +271,7 @@ describe('Escort orders', () => {
     enemy.group.faction = 'raiders';
     for (const { group } of [c, d]) {
       group.fighterPower = 2;
-      group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
+      group.scout = { perception: 120, scouting: 1000 };
     }
     const sim = testRegionSnapshot({ b, c, d, enemy }, size, 6 * 60_000);
     advanceGroupAwareness(sim, 5, 5 * 60_000);
@@ -290,7 +290,7 @@ describe('Escort orders', () => {
   it('resumes the same chase beyond the signal radius on reaching the last sighting', () => {
     const b = party(600);
     const c = guard(790);
-    c.group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
+    c.group.scout = { perception: 120, scouting: 1000 };
     const { awareness } = c.group;
     awareness.observations.$player = {
       ...testObservation(c.position, { intent: 'hostile', action: 'attack' }),
@@ -397,7 +397,11 @@ describe('Escort orders', () => {
     expect(sim.pois.b).toBeUndefined();
     expect(sim.activeBattles[0].sides[1].map(({ poiId }) => poiId)).toEqual(['c']);
     expect(c.group.longTermGoal).toEqual({ type: 'wander' });
-    expect(d.group.longTermGoal).toEqual({ type: 'route', stops: [], exit: VALLEY_SOUTH_GATE });
+    expect(d.group.longTermGoal).toEqual({
+      type: 'route',
+      stops: [],
+      finish: { type: 'point', position: VALLEY_SOUTH_GATE },
+    });
     expect(d.group.employerFactionId).toBe('independents');
     expect(d.group.awareness.maneuver.type).toBe('ordinary');
   });
@@ -411,7 +415,11 @@ describe('Escort orders', () => {
     advanceClosed(sim, 5);
     expect(sim.pois.b).toBeUndefined();
     expect(sim.activeBattles[0].sides[1].map(({ poiId }) => poiId)).toEqual(['c']);
-    expect(hired.group.longTermGoal).toEqual({ type: 'route', stops: [], exit: VALLEY_SOUTH_GATE });
+    expect(hired.group.longTermGoal).toEqual({
+      type: 'route',
+      stops: [],
+      finish: { type: 'point', position: VALLEY_SOUTH_GATE },
+    });
     const position = { ...hired.position };
     advanceClosed(sim, 1);
     expect(hired.position).toEqual(position);
@@ -449,7 +457,7 @@ describe('Escort orders', () => {
   it('keeps the first encounter when a guard calls for help and the raider is seen again', () => {
     configureGameRng({ mode: 'seeded', seed: 22 });
     const caravan = party(690, 'traders');
-    caravan.group.scout = { strength: 100, innerRadius: 400, outerRadius: 500 };
+    caravan.group.scout = { perception: 250, scouting: 100 };
     const raider = party(600, 'raiders');
     raider.group.headcount = 10;
     raider.group.fighterPower = 2;
@@ -514,7 +522,7 @@ describe('Escort orders', () => {
     expect(threatPositions(awareness, sim.currentTime)).toEqual([b.position]);
     expect(awareness.maneuver).toMatchObject({ type: 'flee', task: 'evade' });
     expect(awareness.observations).toEqual({});
-    caravan.group.scout = { strength: 100, innerRadius: 400, outerRadius: 500 };
+    caravan.group.scout = { perception: 250, scouting: 100 };
     advanceClosed(sim, 2);
     expect(awareness.battleAlarms).toBeUndefined();
     expect(awareness.observations.a.intent).toBe('hostile');
@@ -574,8 +582,13 @@ describe('Escort travel', () => {
     const b = party(600);
     b.group.longTermGoal = {
       type: 'route',
-      stops: [{ poiId: 'site', position: { ...b.position }, minutesLeft: 10 }],
-      exit: { x: 1500, y: 800 },
+      stops: [
+        {
+          target: { type: 'poi', poiId: 'site', position: { ...b.position } },
+          durationMinutes: 10,
+        },
+      ],
+      finish: { type: 'point', position: { x: 1500, y: 800 } },
     };
     const site: RegionPoi = {
       templateId: 'fixtureHub',
@@ -604,7 +617,11 @@ describe('Escort travel', () => {
       expect(sim.pois.b).toBeUndefined();
       expect(sim.activeBattles).toEqual([]);
       expect(c.group.employerFactionId).toBe('independents');
-      expect(c.group.longTermGoal).toEqual({ type: 'route', stops: [], exit: VALLEY_SOUTH_GATE });
+      expect(c.group.longTermGoal).toEqual({
+        type: 'route',
+        stops: [],
+        finish: { type: 'point', position: VALLEY_SOUTH_GATE },
+      });
       if (minutes === 5) {
         expect(c.position.x).toBeCloseTo(840 - 5 * speed);
         expect(sim.departedPoiIds).toEqual([]);
@@ -721,8 +738,8 @@ describe('Escort travel', () => {
     const c = guard(650);
     const d = guard(550);
     for (const poi of [b, c, d]) {
-      poi.group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
-      poi.group.windows = poi === b ? { avoid: { max: 100 } } : { attack: { max: 100 } };
+      poi.group.scout = { perception: 120, scouting: 1000 };
+      poi.group.groupReactionRules = poi === b ? { avoid: { max: 100 } } : { attack: { max: 100 } };
     }
     advanceClosed(testRegionSnapshot({ b, c, d }, size, 0), 15);
     for (const poi of [b, c, d]) expect(poi.group.awareness.observations).toEqual({});
@@ -733,8 +750,8 @@ describe('Escort travel', () => {
     const b = party(600);
     b.group.longTermGoal = { type: 'wander', waypoint: { x: 0, y: 800 } };
     const c = guard(899);
-    c.group.windows = { attack: { max: 100 } };
-    c.group.scout = { strength: 1000, innerRadius: 300, outerRadius: 300 };
+    c.group.groupReactionRules = { attack: { max: 100 } };
+    c.group.scout = { perception: 120, scouting: 1000 };
     const bait = party(1100);
     pursue(c, 'bait', bait);
     const sim = testRegionSnapshot({ b, c, bait }, size, 0);
@@ -743,7 +760,7 @@ describe('Escort travel', () => {
     step.finish(step.minutes);
     sim.currentTime = step.minutes * 60_000;
     expect(c.position.x - b.position.x).toBeCloseTo(300);
-    const { medallions } = regionPoiPresentation(sim.pois, sim.activeBattles);
+    const { medallions } = regionPoiPresentation(sim);
     expect(medallions.find(({ id }) => id === 'c')?.hint).toBe('Returning to formation');
     advanceClosed(sim, 3);
     expect(c.group.awareness.observations.bait.lastSeenAt).toBeGreaterThan(0);

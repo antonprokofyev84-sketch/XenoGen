@@ -36,7 +36,7 @@ import type { RegionPoi, RegionSimulation } from '@/types/region.types';
 
 const size = { width: 1600, height: 1600 };
 const minute = 60_000;
-const sight = { strength: 100, innerRadius: 400, outerRadius: 500 };
+const sight = { perception: 250, scouting: 100 };
 
 function unit(x: number, overrides: Partial<RegionGroupSimulation> = {}) {
   return {
@@ -72,7 +72,6 @@ function scene(npc: ReturnType<typeof unit>, playerX: number): RegionSimulation 
     size,
     partyBaseSpeed: 100,
     partyPosition: { x: playerX, y: 800 },
-    scout: { strength: 1, innerRadius: 1, outerRadius: 1 },
   });
 }
 
@@ -94,7 +93,9 @@ describe('Response to pursuit', () => {
   it.each(['neutral', 'hostile'] as const)(
     'uses raw avoidance for neutral action with %s intent, once',
     (intent) => {
-      const { group } = unit(800, { windows: { attack: { max: 100 }, avoid: { max: 100 } } });
+      const { group } = unit(800, {
+        groupReactionRules: { attack: { max: 100 }, avoid: { max: 100 } },
+      });
       const record = seen(680, 'neutral', intent);
       configureGameRng({ mode: 'seeded', seed: 9 });
       // 85% проходит по исходному окну 100%, но не по половине пересечения.
@@ -114,7 +115,7 @@ describe('Response to pursuit', () => {
 
   it('keeps the stay result after sympathy on the second roll', () => {
     configureGameRng({ mode: 'seeded', seed: 4 });
-    const { group } = unit(800, { windows: { avoid: { max: 100 } } });
+    const { group } = unit(800, { groupReactionRules: { avoid: { max: 100 } } });
     const record = seen(680, 'neutral', 'neutral');
     expect(checkChase(group, record, 0)).toBe(false);
     expect(checkChase(group, record, -100)).toBe(false);
@@ -163,7 +164,7 @@ describe('Visible NPC pursuit', () => {
       a.group.awareness.observations.c = seen(620);
       b.group.awareness.observations.a = seen(800, 'neutral', 'neutral');
       b.group.faction = 'independents';
-      b.group.windows = { avoid: { max: 100 } };
+      b.group.groupReactionRules = { avoid: { max: 100 } };
       configureGameRng({ mode: 'seeded', seed: 12 });
       const pois = reverse ? { c, b, a } : { a, b, c };
       const snapshot = testRegionSnapshot(pois, size, 0);
@@ -313,7 +314,7 @@ describe('Player proximity', () => {
       const record = seen(sim.partyPosition.x);
       awareness.observations.$player = record;
       if (event === 'expired memory') record.until = 2 * minute;
-      if (event === 'lost sight') npc.group.scout = { ...sight, strength: 0 };
+      if (event === 'lost sight') npc.group.scout = { ...sight, scouting: 0 };
       const { minutes, crossings } = nextChaseBoundary(prepareGroupMovement(sim), {
         position: sim.partyPosition,
         velocity: { x: -10, y: 0 },
@@ -348,7 +349,11 @@ describe('Player proximity', () => {
   });
 
   it('runs on close detection, stops at the outward crossing and resumes without another draw', () => {
-    const npc = unit(800, { scout: sight, reputation: -100, windows: { avoid: { max: 100 } } });
+    const npc = unit(800, {
+      scout: sight,
+      reputation: -100,
+      groupReactionRules: { avoid: { max: 100 } },
+    });
     npc.group.awareness.observations.$player = seen(730, 'neutral', 'neutral');
     const sim = scene(npc, 730);
     sim.currentTime = 2 * minute;
@@ -356,7 +361,7 @@ describe('Player proximity', () => {
     advanceGroupAwareness(sim, 2, sim.currentTime, { player: sim });
     const { awareness } = npc.group;
     expect(awareness.maneuver.type).toBe('flee');
-    sim.movementTarget = { type: 'point', position: { x: 100, y: 800 } };
+    sim.partyActivity = { type: 'point', position: { x: 100, y: 800 } };
     const result = stepRegion(sim, 1);
     expect(result.minutes).toBeCloseTo(30 / (100 + 24 * 0.384 * 1.5));
     expect(awareness.maneuver.type).toBe('ordinary');
@@ -364,7 +369,7 @@ describe('Player proximity', () => {
     expect(awareness.observations.$player.threat).toBeUndefined();
     // Уходим и возвращаемся до следующей границы восстановления выносливости.
     const away = stepRegion(sim, 0.05).minutes;
-    sim.movementTarget = { type: 'point', position: { x: 1300, y: 800 } };
+    sim.partyActivity = { type: 'point', position: { x: 1300, y: 800 } };
     expect(stepRegion(sim, 1).minutes).toBeCloseTo(away);
     expect(awareness.maneuver.type).toBe('flee');
     const next = createSeededRng(7);
@@ -379,7 +384,7 @@ describe('Player proximity', () => {
       longTermGoal: { type: 'wander', waypoint },
       scout: sight,
       reputation: -100,
-      windows: { avoid: { max: 100 } },
+      groupReactionRules: { avoid: { max: 100 } },
     });
     const sim = scene(npc, 695);
     sim.currentTime = 4.99 * minute;
@@ -400,7 +405,11 @@ describe('Player proximity', () => {
       faction: 'traders',
       scout: sight,
       reputation: -100,
-      longTermGoal: { type: 'route', stops: [], exit: { x: 0, y: 800 } },
+      longTermGoal: {
+        type: 'route',
+        stops: [],
+        finish: { type: 'point', position: { x: 0, y: 800 } },
+      },
     });
     const sim = scene(npc, 690);
     sim.currentTime = 5 * minute;
@@ -418,18 +427,18 @@ describe('Player proximity', () => {
 
   it('notices a player walking past without a POI click, with the same result for small steps', () => {
     function run(slice: number) {
-      const a = unit(800, { reputation: -100, windows: { avoid: { max: 100 } } });
+      const a = unit(800, { reputation: -100, groupReactionRules: { avoid: { max: 100 } } });
       const { awareness } = a.group;
       awareness.observations.$player = seen(650, 'neutral', 'neutral');
       const sim = scene(a, 650);
-      sim.movementTarget = { type: 'point', position: { x: 1400, y: 800 } };
+      sim.partyActivity = { type: 'point', position: { x: 1400, y: 800 } };
       configureGameRng({ mode: 'seeded', seed: 1 });
       for (let i = 0; i < 200 && !awareness.observations.$player.threat; i++)
         stepRegion(sim, slice);
       expect(awareness.maneuver.type).toBe('flee');
       expect(sim.currentTime).toBeCloseTo(0.5 * minute);
       expect(sim.partyPosition.x).toBeCloseTo(700);
-      expect(sim.movementTarget?.type).toBe('point');
+      expect(sim.partyActivity?.type).toBe('point');
       return gameRng();
     }
     expect(run(1)).toBe(run(0.007));
@@ -467,7 +476,7 @@ describe('Player proximity', () => {
     const npc = unit(800, {
       baseWalkSpeed: 30,
       reputation: -100,
-      windows: { avoid: { max: 100 } },
+      groupReactionRules: { avoid: { max: 100 } },
       longTermGoal: { type: 'wander', waypoint: { x: 400, y: 800 } },
     });
     const { awareness } = npc.group;
@@ -486,11 +495,11 @@ describe('Player proximity', () => {
   });
 
   it.each(['lost', 'truce', 'unseen'])('does not give away a %s player', (kind) => {
-    const npc = unit(800, { scout: { ...sight, strength: 0 } });
+    const npc = unit(800, { scout: { ...sight, scouting: 0 } });
     const { awareness } = npc.group;
     const sim = scene(npc, 650);
     sim.travelMode = 'stealth';
-    sim.movementTarget = { type: 'point', position: { x: 1200, y: 800 } };
+    sim.partyActivity = { type: 'point', position: { x: 1200, y: 800 } };
     if (kind !== 'unseen') awareness.observations.$player = seen(650);
     if (kind === 'truce') awareness.observations.$player.ignoreUntil = 10 * minute;
     configureGameRng({ mode: 'seeded', seed: 812 });

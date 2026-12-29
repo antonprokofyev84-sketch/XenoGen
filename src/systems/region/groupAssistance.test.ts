@@ -6,13 +6,12 @@ import { createGroupActor } from '@/systems/region/actors';
 import { battleKey, createParticipant } from '@/systems/region/battleParticipants';
 import { observeBattles } from '@/systems/region/groupAssistance';
 import { withdrawBattleGroup } from '@/systems/region/groupBattle';
-import { scoutProfile } from '@/systems/region/groupCharacteristics';
 import {
   battleContact,
   orderBattleAssist,
   startGroupBattles,
 } from '@/systems/region/groupContacts';
-import { createGroupGoal } from '@/systems/region/groupPatrol';
+import { createGroupGoal } from '@/systems/region/groupGoal';
 import * as reactions from '@/systems/region/groupReaction';
 import { intentChances, scriptedDecision } from '@/systems/region/groupReaction';
 import {
@@ -28,7 +27,7 @@ import type { RegionGroupSimulation } from '@/types/groupReaction.types';
 import type { RegionBattle, RegionPoi } from '@/types/region.types';
 
 const size = { width: 1600, height: 1600 };
-const scouting = { strength: 100, innerRadius: 300, outerRadius: 400 };
+const patrolScout = { perception: 180, scouting: 100 };
 const escort = ESCORT_TEMPLATES.fixturePatrol.movement;
 const seed = (value: number) => configureGameRng({ mode: 'seeded', seed: value });
 beforeEach(() => seed(13));
@@ -40,7 +39,7 @@ afterEach(() => {
 function party(
   x: number,
   faction = 'independents',
-  options: Partial<RegionGroupSimulation> = { windows: {} },
+  options: Partial<RegionGroupSimulation> = { groupReactionRules: {} },
 ) {
   return {
     templateId: 'fixturePatrol',
@@ -58,8 +57,8 @@ function scene(mutual = false, defenders = 1) {
   b.group.headcount = defenders;
   const patrol = party(680);
   const group = patrol.group;
-  group.windows = { help: { max: 100 } };
-  group.scout = scouting;
+  group.groupReactionRules = { help: { max: 100 } };
+  group.scout = patrolScout;
   // Первый поиск в 00:05, первый залп в 00:10.
   const sim = testRegionSnapshot({ a, b, patrol }, size, 4.5 * 60_000);
   startGroupBattles(
@@ -88,7 +87,7 @@ describe('Volunteer intentions', () => {
           const { a, b, patrol, group, battle, sim } = scene();
           a.group.faction = 'traders';
           b.group.faction = 'scavengers';
-          group.windows = { attack: { max: 100 }, help: { max: 100 } };
+          group.groupReactionRules = { attack: { max: 100 }, help: { max: 100 } };
           roll
             .mockReset()
             .mockReturnValueOnce(first)
@@ -181,7 +180,7 @@ describe('Volunteer intentions', () => {
     Object.assign(sim.pois, { guard, escort, ally });
     for (const id of ['escort', 'guard', 'ally'])
       battle.sides[1].push(createParticipant(id, sim.pois[id]));
-    group.windows = { help: { max: 100, from: 100 } };
+    group.groupReactionRules = { help: { max: 100, from: 100 } };
     seed(13);
     const intents = vi.spyOn(reactions, 'rollIntent');
     observeBattles(sim, createGroupActor('patrol', patrol), group);
@@ -210,7 +209,7 @@ describe('Volunteer intentions', () => {
     battle.sides[0].push(createParticipant('enemy', enemy));
     withdrawBattleGroup(sim.activeBattles, 'a', a.group.headcount, a.regionLevelOverrides);
     delete sim.pois.a;
-    group.windows = { help: { max: 100, from: 100 } };
+    group.groupReactionRules = { help: { max: 100, from: 100 } };
     seed(13);
     observeBattles(sim, createGroupActor('patrol', patrol), group);
     expect(activeOrder(group, battle)).toMatchObject({
@@ -257,14 +256,14 @@ describe('NPC discovery and battle decisions', () => {
   it('makes no assistance roll before successful detection even if the player sees the battle', () => {
     const { sim, battle, group } = scene();
     battle.discoveryState = 'revealed';
-    group.scout = { ...scouting, strength: 29 };
+    group.scout = { ...patrolScout, scouting: 29 };
     seed(5);
     advanceClosed(sim, 0.5);
     expect(battle.consideredBy).toEqual({});
     const rng = createSeededRng(5);
     rng();
     expect(gameRng()).toBe(rng());
-    group.scout = scouting;
+    group.scout = patrolScout;
     seed(102);
     advanceClosed(sim, 5);
     expect(activeOrder(group, battle)).toMatchObject({ type: 'volunteer', side: 1 });
@@ -285,14 +284,14 @@ describe('NPC discovery and battle decisions', () => {
   });
   it('attacks a busy enemy even without a help window', () => {
     const { sim, group, battle } = scene();
-    group.windows = { attack: { max: 100 } };
+    group.groupReactionRules = { attack: { max: 100 } };
     advanceClosed(sim, 0.5);
     expect(activeOrder(group, battle)).toMatchObject({ type: 'volunteer', side: 1, pStart: 100 });
     expect(group.awareness.maneuver.type).toBe('assist');
   });
   it('continues its task when refusing assistance even with a guaranteed avoid window', () => {
     const { sim, group, battle } = scene();
-    group.windows = { avoid: { max: 100 } };
+    group.groupReactionRules = { avoid: { max: 100 } };
     seed(5);
     advanceClosed(sim, 1);
     // Обнаружение, оба намерения и один бросок при нулевом шансе приказа.
@@ -346,7 +345,7 @@ describe('NPC discovery and battle decisions', () => {
     sim.pois.c = party(740);
     sim.pois.d = party(740, 'raiders');
     startGroupBattles(sim.pois, sim.activeBattles, [battleContact('d', 'c')], sim.currentTime);
-    group.windows = { help: { max: 50 } };
+    group.groupReactionRules = { help: { max: 50 } };
     // Первый бой дальше, но его бросок 23,4% проходит. Второй получает 97,4%.
     seed(4);
     advanceClosed(sim, 0.5);
@@ -356,7 +355,7 @@ describe('NPC discovery and battle decisions', () => {
   });
   it('preserves a refusal across ten further searches without consuming another roll', () => {
     const { sim, group, battle } = scene();
-    group.windows = { help: { max: 50 } };
+    group.groupReactionRules = { help: { max: 50 } };
     seed(10);
     advanceClosed(sim, 0.5);
     expect(battle.consideredBy.patrol).toBe(true);
@@ -383,7 +382,7 @@ describe('NPC discovery and battle decisions', () => {
       const enemy = party(800, 'raiders');
       enemy.discoveryDifficulty = 0;
       sim.pois.enemy = enemy;
-      group.windows = evade ? { avoid: { max: 100 } } : {};
+      group.groupReactionRules = evade ? { avoid: { max: 100 } } : {};
       enemy.group.awareness.maneuver = {
         type: 'pursue',
         targetId: 'patrol',
@@ -441,7 +440,7 @@ describe('Escort priority', () => {
           employerFactionId,
           headcount: 2,
           baseWalkSpeed: 32,
-          scout: scoutProfile(45),
+          scout: { perception: 45, scouting: 45 },
           longTermGoal: {
             type: 'escort',
             escortTargetId: 'caravan',

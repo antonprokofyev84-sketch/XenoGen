@@ -1,9 +1,11 @@
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { VALLEY_EAST_GATE, VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
+import { INITIAL_PARTY_POSITION } from '@/data/initial/party';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { INITIAL_POIS_BY_CELL } from '@/data/initial/pois';
-import { REGION_MAP_DEFINITIONS } from '@/data/initial/regions';
+import * as regions from '@/data/initial/regions';
 import { poiDraft } from '@/state/gameSlices/poi';
 import { worldDraft } from '@/state/gameSlices/world';
 import type { StoreState } from '@/state/useGameState';
@@ -34,7 +36,7 @@ function arrival(minutes: number): RegionSimulation {
   const sim = createRegionSimulation(state());
   sim.currentTime += minutes * 60_000;
   sim.partyPosition = contact;
-  sim.movementTarget = { type: 'poi', poiId: 'fixtureHub' };
+  sim.partyActivity = { type: 'poi', poiId: 'fixtureHub' };
   return sim;
 }
 
@@ -85,6 +87,41 @@ describe('World dispatch and map synchronization', () => {
     };
     state().world.actions.startNewGame();
     setFixtureRegionTime(midnight - 60_000);
+  });
+
+  it('starts a remote region on dispatch without creating another player position', ({
+    onTestFinished,
+  }) => {
+    const placements = INITIAL_POIS_BY_CELL['1-0'];
+    onTestFinished(() => {
+      INITIAL_POIS_BY_CELL['1-0'] = placements;
+    });
+    const basePosition = { x: 550, y: 440 };
+    INITIAL_POIS_BY_CELL['1-0'] = [
+      {
+        id: 'remoteBase',
+        templateId: 'fixtureHub',
+        parentId: '1-0',
+        details: { discoveryState: 'hidden' },
+        regionPosition: basePosition,
+      },
+    ];
+    vi.spyOn(regions, 'REGION_MAP_DEFINITIONS', 'get').mockReturnValue({
+      ...regions.REGION_MAP_DEFINITIONS,
+      '1-0': { size: { width: 1600, height: 1600 }, background: 'ruins.png' },
+    });
+    state().world.actions.startNewGame();
+    const start = state().party.regionPosition;
+    expect(state().world.regions['1-0']).toBeUndefined();
+    state().world.actions.changeTime(1);
+    expect(state().world.regions['1-0']).toEqual({
+      nextDynamicPoiSequence: 3,
+      activeBattles: [],
+      lastSimulatedTime: midnight,
+    });
+    expect(state().poiSlice.pois['dynamic:1-0:1']).toMatchObject({ regionPosition: basePosition });
+    expect(state().party.currentPartyPosition).toBe('0-0');
+    expect(state().party.regionPosition).toEqual(start);
   });
 
   it('shares the place counter and keeps individual thresholds across losses and reopening', () => {
@@ -161,17 +198,19 @@ describe('Region runtime and world draft integration', () => {
     expect(region()).toEqual({
       nextDynamicPoiSequence: 1,
       activeBattles: [],
-      travelMode: 'normal',
-      partyPosition: { x: 688, y: 832 },
-      movementTarget: null,
       lastSimulatedTime: state().world.currentTime,
-      camp: null,
+    });
+    expect(state().party).toMatchObject({
+      currentPartyPosition: '0-0',
+      regionPosition: { x: 688, y: 832 },
+      travelMode: 'normal',
+      regionActivity: null,
     });
     expect(state().poiSlice.pois.fixtureHub).toMatchObject({
       rootCellId: '0-0',
       regionPosition: { x: 1136, y: 1104 },
     });
-    expect(region().partyPosition).not.toBe(REGION_MAP_DEFINITIONS['0-0']?.startPosition);
+    expect(state().party.regionPosition).not.toBe(INITIAL_PARTY_POSITION.position);
     expect((state().poiSlice.pois.fixtureHub as NonCellPoiNode).regionPosition).not.toBe(
       INITIAL_POIS_BY_CELL['0-0']?.find((poi) => poi.id === 'fixtureHub')?.regionPosition,
     );
@@ -181,30 +220,81 @@ describe('Region runtime and world draft integration', () => {
     expect(state().party.currentPartyPosition).toBe('0-0');
     expect(state().ui.currentScreen).toBe('regionMap');
 
+    const trip = arrival(10);
+    trip.travelMode = 'stealth';
     update((draft) => {
-      worldDraft.commitRegion(draft, arrival(10));
+      worldDraft.commitRegion(draft, trip);
       worldDraft.enterPoiFromRegion(draft, 'fixtureHub');
       const hub = draft.poiSlice.pois.fixtureHub as NonCellPoiNode;
       hub.regionPosition = { x: 500, y: 600 };
     });
     const time = state().world.currentTime;
+    expect(state().party.travelMode).toBe('stealth');
     state().world.actions.startNewGame();
 
     expect(region()).toEqual({
       nextDynamicPoiSequence: 1,
       activeBattles: [],
-      travelMode: 'normal',
-      partyPosition: { x: 688, y: 832 },
-      movementTarget: null,
       lastSimulatedTime: time,
-      camp: null,
+    });
+    expect(state().party).toMatchObject({
+      currentPartyPosition: '0-0',
+      regionPosition: { x: 688, y: 832 },
+      travelMode: 'normal',
+      regionActivity: null,
     });
     expect(JSON.parse(JSON.stringify(state().world.regions))).toEqual(state().world.regions);
-    expect(REGION_MAP_DEFINITIONS['0-0']?.startPosition).toEqual({ x: 688, y: 832 });
+    expect(INITIAL_PARTY_POSITION.position).toEqual({ x: 688, y: 832 });
     expect(
       INITIAL_POIS_BY_CELL['0-0']?.find((poi) => poi.id === 'fixtureHub')?.regionPosition,
     ).toEqual({ x: 1136, y: 1104 });
     expect(state().poiSlice.pois.fixtureHub).toHaveProperty('regionPosition', { x: 1136, y: 1104 });
+  });
+
+  it('uses the selected gate on first entry and re-entry, preserving the party travel mode', () => {
+    const east = { x: 1540, y: 220 };
+    const west = { x: 60, y: 1200 };
+    vi.spyOn(regions, 'REGION_MAP_DEFINITIONS', 'get').mockReturnValue({
+      ...regions.REGION_MAP_DEFINITIONS,
+      '1-0': { size: { width: 1600, height: 1600 }, background: 'ruins.png', exits: [east, west] },
+    });
+    update((draft) => {
+      const site = draft.poiSlice.pois.fixtureDecaySite as NonCellPoiNode;
+      site.regionPosition = { x: 400, y: 500 };
+    });
+    const first = createRegionSimulation(state());
+    first.travelMode = 'stealth';
+    const enter = { type: 'enterRegion', cellId: '1-0', entry: west } as const;
+    expect(state().world.actions.synchronizeRegion(first, enter)).toBe('synced');
+    expect(state().party.currentPartyPosition).toBe('0-0');
+
+    first.partyPosition = { ...VALLEY_EAST_GATE };
+    expect(
+      state().world.actions.synchronizeRegion(first, { ...enter, entry: { x: west.x, y: east.y } }),
+    ).toBe('synced');
+    expect(state().world.regions['1-0']).toBeUndefined();
+    expect(state().world.actions.synchronizeRegion(first, enter)).toBe('leftMap');
+    const visited = createRegionSimulation(state());
+    expect(visited).toMatchObject({
+      cellId: '1-0',
+      partyPosition: west,
+      partyActivity: null,
+      travelMode: 'stealth',
+    });
+    visited.pois.fixtureDecaySite.discoveryState = 'unknown';
+    visited.partyPosition = { ...west };
+    state().world.actions.synchronizeRegion(visited, {
+      type: 'enterRegion',
+      cellId: '0-0',
+      entry: VALLEY_SOUTH_GATE,
+    });
+    const home = createRegionSimulation(state());
+    expect(home.partyPosition).toEqual(VALLEY_SOUTH_GATE);
+    state().world.actions.synchronizeRegion(home, { ...enter, entry: east });
+    const back = createRegionSimulation(state());
+    expect(back.partyPosition).toEqual(east);
+    expect(back.pois.fixtureDecaySite.discoveryState).toBe('unknown');
+    expect(back.currentTime).toBe(first.currentTime);
   });
 
   it('commits positions, route and elapsed time atomically without keeping simulation references', () => {
@@ -213,7 +303,7 @@ describe('Region runtime and world draft integration', () => {
     const poiPosition = { x: 1150, y: 1110 };
     const sim = arrival(15);
     sim.partyPosition = position;
-    sim.movementTarget = { type: 'point', position: targetPosition };
+    sim.partyActivity = { type: 'point', position: targetPosition };
     sim.pois.fixtureHub.position = poiPosition;
     const time = state().world.currentTime;
     const observations: StoreState[] = [];
@@ -224,10 +314,10 @@ describe('Region runtime and world draft integration', () => {
 
     expect(observations).toHaveLength(1);
     expect(observations[0].world.currentTime).toBe(time + 15 * 60_000);
-    expect(region()).toMatchObject({
-      partyPosition: position,
-      movementTarget: { type: 'point', position: targetPosition },
-      lastSimulatedTime: time + 15 * 60_000,
+    expect(region().lastSimulatedTime).toBe(time + 15 * 60_000);
+    expect(observations[0].party).toMatchObject({
+      regionPosition: position,
+      regionActivity: { type: 'point', position: targetPosition },
     });
     expect(state().poiSlice.pois.fixtureHub).toHaveProperty('regionPosition', poiPosition);
     expect(state().party.currentPartyPosition).toBe('0-0');
@@ -235,8 +325,8 @@ describe('Region runtime and world draft integration', () => {
     position.x = 1;
     targetPosition.y = 2;
     poiPosition.x = 3;
-    expect(region().partyPosition).toEqual({ x: 900, y: 900 });
-    expect(region().movementTarget).toEqual({ type: 'point', position: { x: 1200, y: 1300 } });
+    expect(state().party.regionPosition).toEqual({ x: 900, y: 900 });
+    expect(state().party.regionActivity).toEqual({ type: 'point', position: { x: 1200, y: 1300 } });
     expect(state().poiSlice.pois.fixtureHub).toHaveProperty('regionPosition', { x: 1150, y: 1110 });
   });
 
@@ -253,9 +343,9 @@ describe('Region runtime and world draft integration', () => {
     expect(entered).toBe(true);
     expect(state().world.currentTime).toBe(time + 12 * 60_000);
     expect(state().characters.byId.protagonist.stamina).toBe(stamina);
-    expect(region()).toMatchObject({
-      partyPosition: contact,
-      movementTarget: null,
+    expect(state().party).toMatchObject({
+      regionPosition: contact,
+      regionActivity: null,
     });
     expect(state().party.currentPartyPosition).toBe('fixtureHub');
     expect(state().interactionSlice.currentInteraction?.poiId).toBe('fixtureHub');
@@ -280,7 +370,7 @@ describe('Region runtime and world draft integration', () => {
 
     expect(entered).toBe(false);
     expect(state().world.currentTime).toBe(arrivalTime);
-    expect(region().partyPosition).toEqual(contact);
+    expect(state().party.regionPosition).toEqual(contact);
     expect(state().party.currentPartyPosition).toBe('0-0');
     expect(state().interactionSlice.currentInteraction).toBeNull();
   });
@@ -439,11 +529,12 @@ describe('Region runtime and world draft integration', () => {
         // Общий счётчик расходуют поле боя и стая у логова.
         nextDynamicPoiSequence: 3,
         activeBattles: [],
-        travelMode: 'normal',
-        partyPosition: contact,
-        movementTarget: null,
         lastSimulatedTime: time,
-        camp: null,
+      });
+      expect(state().party).toMatchObject({
+        travelMode: 'normal',
+        regionPosition: contact,
+        regionActivity: null,
       });
     },
   );
@@ -468,8 +559,8 @@ describe('Region runtime and world draft integration', () => {
     });
     update((draft) => worldDraft.returnToRegion(draft));
 
-    expect(region().partyPosition).toEqual({ x: 400, y: 500 });
-    expect(region().movementTarget).toBeNull();
+    expect(state().party.regionPosition).toEqual({ x: 400, y: 500 });
+    expect(state().party.regionActivity).toBeNull();
     expect(state().party.currentPartyPosition).toBe('0-0');
   });
 });
