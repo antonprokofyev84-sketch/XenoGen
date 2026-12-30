@@ -81,10 +81,10 @@ function validateArchetypes(bundle: InitialDataBundle, issues: ValidationIssue[]
   for (const [id, archetype] of Object.entries(bundle.groupArchetypes)) {
     const path = `GROUP_ARCHETYPE_PROFILES.${id}`;
     validatePriorityWeights(archetype.priorityBias, `${path}.priorityBias`, issues, 'bias');
-    if (!Number.isFinite(archetype.baseWalkSpeed) || archetype.baseWalkSpeed < 0)
+    if (!Number.isFinite(archetype.baseWalkSpeed) || archetype.baseWalkSpeed <= 0)
       issues.push({
         path: `${path}.baseWalkSpeed`,
-        message: 'Скорость должна быть конечной и неотрицательной',
+        message: 'Скорость должна быть конечной и положительной',
       });
     for (const stat of statRanges) {
       if (!isValidStatRange(archetype[stat], stat))
@@ -264,11 +264,6 @@ function validateGroupComposition(
       issues.push({
         path: `${path}.archetypeId`,
         message: 'Мобильной группе нужен существующий архетип',
-      });
-    if (archetype && template.movement.behavior !== 'stationary' && archetype.baseWalkSpeed <= 0)
-      issues.push({
-        path: `${path}.movement`,
-        message: 'Для блуждания, патруля и сопровождения нужна положительная скорость архетипа',
       });
   } else if (template.archetypeId !== undefined)
     issues.push({

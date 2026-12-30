@@ -47,8 +47,8 @@ export interface InitialPoiDetails {
   discoveryDifficulty?: number;
 
   /**
-   * Отсутствие означает значение template, иначе `null` — постоянный POI.
-   * В авторских данных допустимы только `null` либо положительное целое.
+   * Число смен дня до ухода отряда к выходу или удаления статичного места.
+   * Положительное целое или `null` без срока. По умолчанию берётся значение template.
    */
   lifetimeDaysLeft?: RemainingDays;
 

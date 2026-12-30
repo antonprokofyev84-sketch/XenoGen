@@ -338,7 +338,6 @@ describe('Search limits and threat freshness', () => {
     delete other.scout;
     other.awareness.observations = {};
     other.awareness.maneuver = { type: 'ordinary' };
-    other.baseWalkSpeed = 0;
     other.longTermGoal = { type: 'stationary' };
     currentAlert(poi).lastSeenAt = -60000;
     awareness.observations.b = alert('cowardly', b.position);
@@ -359,7 +358,6 @@ describe('Search limits and threat freshness', () => {
           time: 180000,
         }),
       },
-      24,
       sim,
     );
     expect(awareness.maneuver).toMatchObject({ task: 'withdraw', until: 300000 });
@@ -405,7 +403,6 @@ describe('Search limits and threat freshness', () => {
           time: 180000,
         }),
       },
-      24,
       sim,
     );
     expect(awareness.maneuver).toMatchObject({ task: 'evade' });

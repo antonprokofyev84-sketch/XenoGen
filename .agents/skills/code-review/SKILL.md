@@ -47,6 +47,7 @@ Can another engineer (or agent) understand this code without the author explaini
 - Are there any "clever" tricks that should be simplified?
 - **Could this be done in fewer lines?** (1000 lines where 100 suffice is a failure)
 - Does each abstraction simplify a concrete scenario or enforce a real boundary?
+- Which gameplay outcome needs the extra precision? If a [simpler approximation](../../../AGENTS.md#достаточная-точность) removes substantial complexity, show a reachable difference and what code it eliminates. Present any proposed change to the agreed tolerance as an optional design decision.
 - **Delete complexity instead of rearranging it ("Code Judo"):** Look for opportunities to reframe the design so that whole branches, helpers, modes, or layers disappear entirely. Prefer solutions that make the code feel inevitable in hindsight.
 - **Direct, boring code over magic & thin indirection:** Flag thin wrappers, pass-through helpers, or identity abstractions that add indirection without buying clarity. Be skeptical of generic mechanisms that obscure simple data shapes.
 - Would comments help clarify non-obvious intent? (But don't comment obvious code.)

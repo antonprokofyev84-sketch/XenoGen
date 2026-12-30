@@ -5,6 +5,7 @@ import { RegionController } from '@/features/RegionMap/RegionController';
 import { createRegionActors, resolveActorRelation } from '@/systems/region/actors';
 import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { advanceGroupAwareness, nextGroupAwarenessEvent } from '@/systems/region/groupAwareness';
+import { sendGroupToFinish } from '@/systems/region/groupGoal';
 import { groupDestination } from '@/systems/region/groupMovement';
 import { observeContact } from '@/systems/region/groupObservation';
 import * as reactions from '@/systems/region/groupReaction';
@@ -45,7 +46,6 @@ function target({
     ...createTestGroup({
       faction: 'independents',
       fighterPower,
-      baseWalkSpeed: 0,
     }),
     ...overrides,
   };
@@ -59,7 +59,6 @@ function snapshot(): RegionSimulation {
       patrol: target({
         discoveryState: 'revealed',
         ...createTestGroup({
-          baseWalkSpeed: 0,
           scout: patrolScout,
           reputation: -50,
         }),
@@ -155,7 +154,6 @@ describe('Window decisions in the shared scouting step', () => {
   it('finishes detection for all pairs before choosing actions and pursues only the best attack', () => {
     const sim = snapshot();
     const patrol = group(sim.pois.patrol);
-    patrol.baseWalkSpeed = 24;
     patrol.reputation = -100;
     patrol.groupReactionRules = { attack: { max: 100 } };
     sim.pois.caravan = target(
@@ -286,11 +284,25 @@ describe('Pairwise observation and independent intervals', () => {
     expect(seen.caravan.action).toBe(previous.action);
   });
 
+  it('can start a new pursuit on the way out without losing the exit', () => {
+    const sim = snapshot();
+    reliable(sim);
+    const patrol = expectMobilePoi(sim, 'patrol');
+    const finish = { type: 'point', position: { x: 100, y: 1200 } } as const;
+    sendGroupToFinish(patrol.group, finish);
+    expect(groupDestination(patrol, sim)).toEqual(finish.position);
+    sim.pois.npc = target({ discoveryDifficulty: 0, position: { x: 210, y: 100 } });
+    tick(sim, 5, null);
+    expect(patrol.group.awareness.maneuver).toMatchObject({ type: 'pursue', targetId: 'npc' });
+    expect(groupDestination(patrol, sim)).toEqual(sim.pois.npc.position);
+    expect(patrol.group.longTermGoal).toEqual({ type: 'route', stops: [], finish });
+  });
+
   it('matches active and background observations between clock marks', () => {
     const sim = snapshot();
     sim.currentTime = now + 4 * 60_000 + 37_123;
     sim.partyPosition = { x: 1500, y: 1500 };
-    sim.pois.npc = target({ discoveryDifficulty: 0 });
+    sim.pois.npc = target({ discoveryDifficulty: 0, position: { x: 210, y: 100 } });
     const closed = structuredClone(sim);
     reliable(sim);
     const observations = group(sim.pois.patrol).awareness.observations;
@@ -312,7 +324,6 @@ describe('Pairwise observation and independent intervals', () => {
 
   it('keeps the complete movement, player scouting and NPC observation step deterministic across source order', () => {
     const a = snapshot();
-    group(a.pois.patrol).baseWalkSpeed = 24;
     group(a.pois.patrol).longTermGoal = { type: 'wander' };
     a.pois.second = structuredClone(a.pois.patrol);
     a.pois.second.position = { x: 120, y: 120 };
@@ -342,6 +353,7 @@ describe('Pairwise observation and independent intervals', () => {
   });
   it('searches at 08:05, then rechecks the player at 08:06 without pausing', () => {
     const sim = snapshot();
+    sim.partyPosition = { x: 210, y: 100 };
     reliable(sim);
     const synchronize = vi.fn((value) => ({ simulation: structuredClone(value) }));
     const instance = new RegionController(sim, synchronize);
@@ -356,7 +368,9 @@ describe('Pairwise observation and independent intervals', () => {
     ];
     expect(first.until).toBe(now + 65 * 60_000);
     expect(group(instance.getSimulation().pois.patrol).awareness.maneuver).toEqual({
-      type: 'ordinary',
+      type: 'pursue',
+      targetId: PLAYER_REGION_ACTOR_ID,
+      task: 'moveToLastKnown',
     });
     instance.advance(0.9 / GAME_MINUTES_PER_REAL_SECOND);
     expect(
@@ -617,7 +631,6 @@ describe('Pairwise observation and independent intervals', () => {
     const sim = snapshot();
     reliable(sim);
     sim.pois.npc = target({ position: { x: 200, y: 100 } });
-    group(sim.pois.patrol).baseWalkSpeed = 24;
     group(sim.pois.patrol).longTermGoal = { type: 'wander', waypoint: { x: 1000, y: 100 } };
     tick(sim, 5, null);
     expect(group(sim.pois.patrol).awareness.observations[PLAYER_REGION_ACTOR_ID]).toBeUndefined();

@@ -262,21 +262,6 @@ describe('Mobile POI initial data', () => {
       ),
     ).toEqual([]);
   });
-  it('requires a guard that can move', () => {
-    const bundle = withMovement({ ...escort, escortTargetId: 'fixturePatrol' });
-    expect(
-      validateInitialData({
-        ...bundle,
-        groupArchetypes: {
-          ...bundle.groupArchetypes,
-          caravan: { ...bundle.groupArchetypes.caravan, baseWalkSpeed: 0 },
-        },
-      }),
-    ).toContainEqual({
-      path: 'POI_TEMPLATES.fixtureCaravan.movement',
-      message: expect.stringContaining('скорость'),
-    });
-  });
   it.each([0, 100])(
     'accepts a patrol with radius %i anchored to a point, site or mobile group',
     (radius) => {
@@ -374,10 +359,7 @@ describe('Mobile POI initial data', () => {
         },
       }),
     ).toContainEqual({
-      path:
-        speed === 0
-          ? 'POI_TEMPLATES.fixtureCaravan.movement'
-          : 'GROUP_ARCHETYPE_PROFILES.caravan.baseWalkSpeed',
+      path: 'GROUP_ARCHETYPE_PROFILES.caravan.baseWalkSpeed',
       message: expect.any(String),
     });
   });

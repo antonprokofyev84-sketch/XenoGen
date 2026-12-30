@@ -12,8 +12,10 @@ Start from [the project rules](../../../AGENTS.md) and the agreed observable con
 ## Check the model before preserving it
 
 - Separate user decisions, documented rules, actual outcomes and implementation choices.
-  A passing test may preserve an assumption. If the simplest model changes the rule,
-  identify that difference and keep it outside a behavior-preserving refactor.
+  A passing test may preserve an assumption. Before restructuring a complex calculation,
+  consider a [simpler approximation](../../../AGENTS.md#достаточная-точность). If it removes
+  substantial complexity, propose it with the gameplay impact. Keep any change to the
+  agreed behavior separate from the refactor until the user accepts it.
 - Trace existing decisions across systems with the [architecture workflow](../code-review/references/architecture.md).
   Check which actor made the choice, for which target, when it expires and what permits
   another roll. Check for duplicate decisions even when the types and names differ.

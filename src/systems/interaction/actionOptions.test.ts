@@ -95,6 +95,44 @@ describe('Action options and explanations', () => {
     expect(resolved?.disabledReasons).toEqual(['Required: Quest requirement']);
   });
 
+  it('only counts victories after accepting the quest when reporting back', () => {
+    const { recordDefeat } = state().statsSlice.actions;
+    const { performAction, continueInteraction } = state().interactionSlice.actions;
+    recordDefeat('youngScavenger', 3);
+    install(ACTION_DEFINITIONS['fixture:acceptQuest']);
+    performAction(actionId);
+    continueInteraction();
+    install(ACTION_DEFINITIONS['fixture:askKeeperAboutSite']);
+    performAction(actionId);
+    install(ACTION_DEFINITIONS['fixture:reportQuest']);
+
+    recordDefeat('youngScavenger');
+    expect(option()).toMatchObject({ isDisabled: true });
+    recordDefeat('youngScavenger');
+    expect(option()).toMatchObject({ isDisabled: false });
+    performAction(actionId);
+    expect(state().questSlice.questsById.fixtureQuest.status).toBe('completed');
+  });
+
+  it('requires both keeper affection and player trade skill to show a barter offer', () => {
+    install({
+      label: 'Barter',
+      conditions: [
+        { type: 'affection', npcId: 'fixtureKeeper', min: 10 },
+        { type: 'timesMet', npcId: 'fixtureKeeper', exact: 0 },
+        { type: 'skill', skillId: 'trade', min: 20 },
+        { type: 'item', itemId: 'scrap', min: 5 },
+      ],
+      result: {},
+    });
+    state().characters.actions.setSkill('protagonist', 'trade', 19);
+    expect(option()).toBeUndefined();
+    state().characters.actions.setSkill('protagonist', 'trade', 20);
+    expect(option()).toMatchObject({ isDisabled: false });
+    state().npcSlice.actions.setNpcAffection('fixtureKeeper', 9);
+    expect(option()).toBeUndefined();
+  });
+
   it.each(['conditions', 'appearanceChance'] as const)(
     'hides an Action rejected by %s before evaluating its cost',
     (reason) => {

@@ -119,7 +119,6 @@ describe('Selecting and retaining a pursuit target', () => {
       {
         b: testObservation({ x: 810, y: 800 }, scriptedDecision('aggressive'), { time: 60000 }),
       },
-      24,
       { pois: {}, activeBattles: [] },
     );
     expect(state.maneuver).toEqual(search);
@@ -135,7 +134,6 @@ describe('Selecting and retaining a pursuit target', () => {
           time: 540000,
         }),
       },
-      24,
       { pois: {}, activeBattles: [] },
     );
     expect(state.maneuver).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'b' });
@@ -171,13 +169,11 @@ describe('Selecting and retaining a pursuit target', () => {
       { awareness: state, longTermGoal: { type: 'wander' } },
       center,
       { danger: observe(center, 'neutral') },
-      24,
       { pois: {}, activeBattles: [] },
     );
     prepareGroupMovement(testRegionSnapshot({ hunter: poi }, size, 0));
     expect(state.maneuver).toMatchObject({ type: 'flee', task: 'withdraw' });
     const stationary = hunter(memory({ n: observe({ x: 900, y: 800 }, 'neutral') }));
-    stationary.group.baseWalkSpeed = 24;
     stationary.group.longTermGoal = { type: 'stationary' };
     expect(prepareGroupMovement(testRegionSnapshot({ stationary }, size, 0)).minutes).toBe(
       Infinity,
@@ -361,7 +357,6 @@ describe('Multi-threat steering', () => {
       { awareness: state, longTermGoal: { type: 'wander' } },
       center,
       { b: observe({ x: 1000, y: 800 }, 'cowardly') },
-      24,
       snapshot,
     );
     prepareGroupMovement(snapshot);

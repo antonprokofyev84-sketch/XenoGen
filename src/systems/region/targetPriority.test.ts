@@ -138,13 +138,10 @@ describe('Choosing and switching pursuit targets', () => {
     ])('$scenario', ({ updates }) => {
       const state = memory(maneuver());
       state.observations.b.priorityScore = 1;
-      applyObservations(
-        { awareness: state, longTermGoal: { type: 'wander' } },
-        position,
-        updates,
-        24,
-        { pois: {}, activeBattles: [] },
-      );
+      applyObservations({ awareness: state, longTermGoal: { type: 'wander' } }, position, updates, {
+        pois: {},
+        activeBattles: [],
+      });
       expect(state.maneuver).toEqual({ type: 'pursue', task: 'moveToLastKnown', targetId: 'a' });
     });
     it('keeps hidden changes out of scores until a successful observation', () => {

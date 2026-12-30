@@ -40,6 +40,27 @@ describe('Group dispatch authoring', () => {
     expect(validateInitialData(scenario())).toEqual([]);
   });
 
+  it('requires an exit for scripted departure but allows a temporary patrol without one', () => {
+    const bundle = scenario({
+      ...pack,
+      details: { ...pack.details, lifetimeDaysLeft: 2 },
+      actionIds: ['sendAway'],
+    });
+    // fixtureHub расположен на стартовой карте долины.
+    const valley = bundle.regionMaps['0-0']!;
+    const issues = validateInitialData({
+      ...bundle,
+      actions: {
+        ...bundle.actions,
+        sendAway: { label: 'Send away', result: { effects: [{ type: 'leaveRegion' }] } },
+      },
+      regionMaps: { ...bundle.regionMaps, '0-0': { ...valley, exits: [] } },
+    });
+    expect(issues).toEqual([
+      { path: 'ACTION_DEFINITIONS.sendAway', message: expect.stringContaining('выход') },
+    ]);
+  });
+
   it('requires reaction rules for the faction of a pack dispatched only by its base', () => {
     const bundle = scenario();
     const raiders = { ...bundle.factions.raiders, groupReactionRules: undefined };

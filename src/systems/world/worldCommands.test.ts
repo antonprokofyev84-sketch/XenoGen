@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { partySelectors } from '@/state/gameSlices/party';
 import { useGameState } from '@/state/useGameState';
 import { restingStaminaRecovery } from '@/systems/characters/stamina';
 import { resolvePlayerRegionProfile } from '@/systems/region/playerProfile';
@@ -38,6 +39,13 @@ describe('World time and party commands', () => {
     const before = state();
     before.party.actions.changeStamina(delta);
     expect(state()).toBe(before);
+  });
+
+  it('only includes the protagonist in the roster after character creation', () => {
+    expect(partySelectors.selectAllPartyMembers(useGameState.getInitialState())).toEqual([]);
+    expect(partySelectors.selectAllPartyMembers(state())).toEqual([
+      state().characters.byId.protagonist,
+    ]);
   });
 
   it('keeps at least one real fighter in the active party', () => {

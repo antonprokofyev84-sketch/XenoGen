@@ -18,7 +18,7 @@ interface Source {
   definition: Pick<PoiTemplateDefinition, 'actionIds' | 'interceptorIds'> | undefined;
 }
 
-interface StaticSources {
+interface Executables {
   actions: Set<string>;
   interceptors: Set<string>;
 }
@@ -66,15 +66,17 @@ function hasSourceConflict(refs: ExecutableSourceRef[]): boolean {
  */
 export function validateExecutableSources(
   bundle: InitialDataBundle,
+  groupsByBase: ReadonlyMap<string, ReadonlySet<string>>,
   issues: ValidationIssue[],
 ): void {
   const questInterceptors = collectQuestExecutablesByTarget(bundle, 'interceptorIdsByTarget');
   const questActions = collectQuestExecutablesByTarget(bundle, 'actionIdsByTarget');
-  const mapSites: StaticSources = { actions: new Set(), interceptors: new Set() };
-  const interiors: StaticSources = { actions: new Set(), interceptors: new Set() };
+  const mapSites: Executables = { actions: new Set(), interceptors: new Set() };
+  const interiors: Executables = { actions: new Set(), interceptors: new Set() };
+  const groupsWithoutExits: Executables = { actions: new Set(), interceptors: new Set() };
 
   function validateContext(
-    site: StaticSources | undefined,
+    site: Executables | undefined,
     path: string,
     targetId: string | undefined,
     sources: Source[],
@@ -105,10 +107,9 @@ export function validateExecutableSources(
     }
   }
 
-  function validateTemplate(templateId: string, sources: StaticSources, poiId?: string) {
+  function validateTemplate(templateId: string, site: Executables | undefined, poiId?: string) {
     const template = bundle.poiTemplates[templateId];
     if (!template) return; // Неизвестный templateId диагностируется при проверке размещения.
-    const site = template.movement ? undefined : sources;
     const templatePath = 'POI_TEMPLATES.' + templateId;
     const label = poiId === undefined ? templatePath : `POI-контекст "${poiId}"`;
     validateContext(site, label, poiId, [
@@ -141,35 +142,50 @@ export function validateExecutableSources(
   }
 
   const unplaced = new Set(Object.keys(bundle.poiTemplates));
-  for (const pois of Object.values(bundle.poisByCell)) {
+  const spawnedWithoutExits = new Set<string>();
+  for (const [cellId, pois] of Object.entries(bundle.poisByCell)) {
+    const groupSite = bundle.regionMaps[cellId]?.exits?.length ? undefined : groupsWithoutExits;
     for (const poi of pois ?? []) {
       unplaced.delete(poi.templateId);
-      validateTemplate(poi.templateId, poi.regionPosition ? mapSites : interiors, poi.id);
+      const place = poi.regionPosition ? mapSites : interiors;
+      const site = bundle.poiTemplates[poi.templateId]?.movement ? groupSite : place;
+      validateTemplate(poi.templateId, site, poi.id);
+      if (groupSite)
+        for (const id of groupsByBase.get(poi.templateId) ?? []) spawnedWithoutExits.add(id);
     }
   }
   // Динамическое место (например, поле боя) не имеет начального PoiId для квестовых привязок.
-  for (const templateId of unplaced) validateTemplate(templateId, mapSites);
-  validateStaticEffects(bundle, issues, mapSites, true);
-  validateStaticEffects(bundle, issues, interiors, false);
+  for (const id of spawnedWithoutExits) {
+    unplaced.delete(id);
+    validateTemplate(id, groupsWithoutExits);
+  }
+  for (const id of unplaced)
+    validateTemplate(id, bundle.poiTemplates[id].movement ? undefined : mapSites);
+  validateSiteEffects(bundle, issues, mapSites, 'mapSite');
+  validateSiteEffects(bundle, issues, interiors, 'interior');
+  validateSiteEffects(bundle, issues, groupsWithoutExits, 'groupWithoutExit');
 }
 
-/**
- * Проходит по действиям, доступным в статичном месте, включая переходы во внутренние
- * сцены. Например, действие в комнате не может приказать мобильной группе заметить
- * игрока, даже если его собственное описание корректно.
- */
-function validateStaticEffects(
+/** Проверяет эффекты в контексте встречи, включая переходы во внутренние сцены. */
+function validateSiteEffects(
   bundle: InitialDataBundle,
   issues: ValidationIssue[],
-  { actions, interceptors }: StaticSources,
-  onMap: boolean,
+  { actions, interceptors }: Executables,
+  site: 'mapSite' | 'interior' | 'groupWithoutExit',
 ): void {
   function checkGroupEffect({ type }: GroupEffect, path: string) {
+    if (site === 'groupWithoutExit') {
+      if (type === 'leaveRegion')
+        issues.push({ path, message: 'Для leaveRegion нужен выход из региона' });
+      return;
+    }
     switch (type) {
       case 'startGroupBattle':
       case 'groupReprieve':
-        if (!onMap) issues.push({ path, message: type + ' требует объект на карте региона' });
+        if (site === 'interior')
+          issues.push({ path, message: type + ' требует объект на карте региона' });
         break;
+      case 'leaveRegion':
       case 'noticePlayer':
       case 'setGroupReaction':
         issues.push({ path, message: type + ' доступен только в контексте мобильной группы' });

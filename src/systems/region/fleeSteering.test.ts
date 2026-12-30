@@ -155,7 +155,6 @@ describe('Boundary steering', () => {
               time: i * 60000,
             }),
           },
-          24,
           { pois: {}, activeBattles: [] },
         );
         const next = chooseFleeTarget(position, size, [threat], maneuver);
@@ -243,7 +242,6 @@ describe('Boundary steering', () => {
             time: minute * 60000,
           }),
         },
-        24,
         { pois: {}, activeBattles: [] },
       );
     }

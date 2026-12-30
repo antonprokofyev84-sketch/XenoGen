@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { FIXTURE_CELLS } from '@/data/initial/fixtures/cells.fixture';
 import { FIXTURE_POI_TEMPLATES } from '@/data/initial/fixtures/poiTemplates.fixture';
+import { VALLEY_EAST_GATE, VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { runPoiDayPass } from '@/systems/world/dayPass';
 import { createInitialWorld } from '@/systems/world/initialWorldFactory';
@@ -219,6 +220,30 @@ describe('Group dispatch at midnight', () => {
       details: { lifetimeDaysLeft: 1 },
     });
     expect(cell.details.regionParameters.threat).toBe(411);
+  });
+
+  it('orders a two-day patrol to the nearest exit only once and keeps its place at the base', () => {
+    const { night, mobile, nodes } = valley({
+      maxGroups: 1,
+      group: { ...pack, details: { ...pack.details, lifetimeDaysLeft: 2 } },
+    });
+    night();
+    night();
+    expect(mobile(a).details.lifetimeDaysLeft).toBe(1);
+    expect(mobile(a).group.longTermGoal.type).toBe('patrol');
+    night();
+    const route = {
+      type: 'route',
+      stops: [],
+      finish: { type: 'point', position: VALLEY_EAST_GATE },
+    };
+    expect(mobile(a).details.lifetimeDaysLeft).toBeNull();
+    expect(mobile(a).group.longTermGoal).toEqual(route);
+    expect(mobile(a).pendingRemoval).toBeFalsy();
+    mobile(a).regionPosition = { x: VALLEY_SOUTH_GATE.x, y: VALLEY_SOUTH_GATE.y - 20 };
+    night();
+    expect(mobile(a).group.longTermGoal).toEqual(route);
+    expect(nodes[b]).toBeUndefined();
   });
 
   it('resolves source separately for two bases and detaches only the destroyed base’s patrol', () => {

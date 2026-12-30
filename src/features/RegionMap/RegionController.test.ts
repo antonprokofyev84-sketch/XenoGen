@@ -394,12 +394,26 @@ describe('Region movement and fixed steps', () => {
     tick(0);
     tick(150);
     instance.pause();
+    render.mockClear();
     const time = instance.getSimulation().currentTime;
     tick(500_000);
+    expect(render).not.toHaveBeenCalled();
     expect(instance.getSimulation().currentTime).toBe(time);
     instance.togglePause();
     tick(500_016);
+    expect(render).toHaveBeenCalledTimes(1);
     expect(instance.getSimulation().currentTime).toBe(time);
+
+    // Автопауза наступает внутри кадра. Последний кадр пути должен попасть на карту.
+    const destination = { x: 130, y: 100 };
+    instance.moveToPoint(destination);
+    tick(501_016);
+    expect(render).toHaveBeenLastCalledWith(
+      expect.objectContaining({ partyPosition: destination, target: null }),
+    );
+    render.mockClear();
+    tick(502_016);
+    expect(render).not.toHaveBeenCalled();
     expect(callbacks.size).toBe(1);
     instance.stop();
     expect(callbacks.size).toBe(0);

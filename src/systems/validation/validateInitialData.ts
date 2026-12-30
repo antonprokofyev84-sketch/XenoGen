@@ -464,7 +464,7 @@ export function validateInitialData(bundle: InitialDataBundle): ValidationIssue[
   validateFrames(bundle, issues);
   validateActionsAndInterceptors(bundle, issues);
   validateQuests(bundle, issues);
-  validateExecutableSources(bundle, issues);
+  validateExecutableSources(bundle, groupsByBase, issues);
 
   return issues;
 }

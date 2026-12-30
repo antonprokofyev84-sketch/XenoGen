@@ -195,7 +195,7 @@ describe('Reinforcements on the way to an active battle', () => {
     escort.scout = { perception: 30, scouting: 50 };
     escort.faction = 'traders';
     escort.groupReactionRules = { attack: { max: 100 } };
-    sim.pois.d = group(c.position.x - runSpeed, 1, 0);
+    sim.pois.d = group(c.position.x - runSpeed);
     sim.pois.d.discoveryDifficulty = 20;
     advance(sim, 1);
     expect(escort.awareness.observations.d.action).toBe('attack');

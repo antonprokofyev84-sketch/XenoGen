@@ -367,7 +367,7 @@ describe('Player proximity', () => {
     expect(awareness.maneuver.type).toBe('ordinary');
     expect(awareness.observations.$player.chaseResponse).toBe('flee');
     expect(awareness.observations.$player.threat).toBeUndefined();
-    // Уходим и возвращаемся до следующей границы восстановления выносливости.
+    // Уходим и возвращаемся, пока отряд восстанавливает потраченную на бег выносливость.
     const away = stepRegion(sim, 0.05).minutes;
     sim.partyActivity = { type: 'point', position: { x: 1300, y: 800 } };
     expect(stepRegion(sim, 1).minutes).toBeCloseTo(away);
@@ -472,7 +472,7 @@ describe('Player proximity', () => {
     });
   });
 
-  it('reacts to a stationary player on the route and lets an immobile observer stay put', () => {
+  it('reacts to a stationary player on the route', () => {
     const npc = unit(800, {
       baseWalkSpeed: 30,
       reputation: -100,
@@ -486,12 +486,15 @@ describe('Player proximity', () => {
     const expected = 10 / groupSpeed(npc);
     expect(stepRegion(sim, 1).minutes).toBeCloseTo(expected);
     expect(awareness.maneuver.type).toBe('flee');
-    const fixed = unit(800, { baseWalkSpeed: 0, scout: sight });
+  });
+
+  it('lets a stationary observer flee from the player', () => {
+    const fixed = unit(800, { scout: sight });
     fixed.group.awareness.observations.$player = seen(780);
     const stationary = scene(fixed, 780);
     advanceGroupAwareness(stationary, 2, 2 * minute, { player: stationary });
     expect(fixed.group.awareness.observations.$player.threat).toBe('proximity');
-    expect(fixed.group.awareness.maneuver.type).toBe('ordinary');
+    expect(fixed.group.awareness.maneuver.type).toBe('flee');
   });
 
   it.each(['lost', 'truce', 'unseen'])('does not give away a %s player', (kind) => {

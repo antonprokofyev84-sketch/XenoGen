@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE,
   PLAYER_REGION_SPEED,
+  REGION_EXACT_CATCH_UP_MINUTES,
   REGION_POI_CONTACT_DISTANCE,
 } from '@/data/region.rules';
 import { createRegionActors } from '@/systems/region/actors';
@@ -10,7 +11,6 @@ import { catchUpGroups } from '@/systems/region/catchUpGroups';
 import { headcountWalkSpeed } from '@/systems/region/groupCharacteristics';
 import { groupSpeed } from '@/systems/region/groupMovement';
 import { scriptedDecision } from '@/systems/region/groupReaction';
-import { approximateGroupTravel } from '@/systems/region/groupStamina';
 import { planGroupStep } from '@/systems/region/groupStep';
 import { stepRegion } from '@/systems/region/stepRegion';
 import {
@@ -56,6 +56,11 @@ function group(x = 100, speed = 24, stamina = 100): RegionPoi & { group: RegionG
     }),
   };
 }
+function stationary(x: number, stamina = 100) {
+  const poi = group(x, 24, stamina);
+  poi.group.longTermGoal = { type: 'stationary' };
+  return poi;
+}
 function pursue(poi: ReturnType<typeof group>, targetId = 'b', target = { x: 10000, y: 800 }) {
   poi.group.awareness.observations[targetId] = testObservation(
     target,
@@ -67,11 +72,10 @@ function pursue(poi: ReturnType<typeof group>, targetId = 'b', target = { x: 100
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('Player travel pace', () => {
-  it('subtracts headcount before multipliers, limits the base, and preserves zero NPC speed', () => {
+  it('subtracts headcount before multipliers and limits the base', () => {
     expect(headcountWalkSpeed(40, 1, 0.5)).toBe(40);
     expect(headcountWalkSpeed(40, 5, 0.5)).toBe(38);
     expect(headcountWalkSpeed(40, 1000, 0.5)).toBe(5);
-    expect(headcountWalkSpeed(0, 1000, 0.5)).toBe(0);
   });
   it.each([
     { mode: 'normal' as const, speed: 1, difficulty: 25 },
@@ -97,62 +101,58 @@ describe('Player travel pace', () => {
 });
 
 describe('NPC stamina and pace boundaries', () => {
-  it('splits pursuit at 20% and keeps normal pace stable without recovery', () => {
-    const poi = group(100, 24, 20.5);
+  it('finishes the running tick at 20% and walks from the next tick without recovery', () => {
+    const poi = group(100, 24, 20.05);
     pursue(poi);
-    const pois = { a: poi, b: group(10000, 0) };
-    const first = planGroupStep(testRegionSnapshot(pois, size, 0));
-    expect(first.minutes).toBeCloseTo(0.5);
-    first.finish(0.5);
+    const sim = testRegionSimulation({ pois: { a: poi, b: stationary(10000) }, size });
+    expect(stepRegion(sim, 0.1).minutes).toBe(0.1);
     expect(poi.group.stamina).toBe(20);
     expect(npcPace(poi.group)).toBe('normal');
-    for (let i = 0; i < 10; i++)
-      planGroupStep(testRegionSnapshot(pois, size, (0.5 + i) * 60000)).finish(1);
+    for (let i = 0; i < 10; i++) stepRegion(sim, 0.1);
     expect(poi.group.stamina).toBe(20);
     expect(poi.position.x).toBeCloseTo(
-      100 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * (0.5 * 1.5 + 10),
+      100 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * (0.1 * 1.5 + 1),
     );
   });
   it('runs evasion to zero, then walks without negative NPC stamina', () => {
-    const poi = group(100, 24, 0.5);
+    const poi = group(100, 24, 0.05);
     poi.group.awareness.observations.b = testObservation(
       { x: 0, y: 800 },
       scriptedDecision('cowardly'),
     );
     poi.group.awareness.maneuver = { type: 'flee', task: 'evade', waypoint: { x: 10000, y: 800 } };
-    const pois = { a: poi, b: group(0, 0) };
-    expect(planGroupStep(testRegionSnapshot(pois, size, 0)).minutes).toBeCloseTo(0.5);
-    planGroupStep(testRegionSnapshot(pois, size, 0)).finish(0.5);
+    const sim = testRegionSimulation({ pois: { a: poi, b: stationary(0) }, size });
+    expect(stepRegion(sim, 0.1).minutes).toBe(0.1);
     expect(poi.group.stamina).toBe(0);
-    planGroupStep(testRegionSnapshot(pois, size, 30000)).finish(1);
+    stepRegion(sim, 0.1);
     expect(poi.group.stamina).toBe(0);
     expect(poi.position.x).toBeCloseTo(
-      100 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * (0.5 * 1.5 + 1),
+      100 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * (0.1 * 1.5 + 0.1),
     );
   });
   it('recovers in slow movement to full, then stays at full while walking', () => {
-    const poi = group(100, 24, 99.75),
-      pois = { a: poi };
-    expect(planGroupStep(testRegionSnapshot(pois, size, 0)).minutes).toBeCloseTo(0.5);
-    planGroupStep(testRegionSnapshot(pois, size, 0)).finish(0.5);
+    const poi = group(100, 24, 99.975);
+    const sim = testRegionSimulation({ pois: { a: poi }, size });
+    expect(stepRegion(sim, 0.1).minutes).toBe(0.1);
     expect(poi.group.stamina).toBe(100);
-    planGroupStep(testRegionSnapshot(pois, size, 30000)).finish(1);
+    stepRegion(sim, 0.1);
     expect(poi.group.stamina).toBe(100);
     expect(poi.position.x).toBeCloseTo(
-      100 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * (0.5 * 0.65 + 1),
+      100 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * (0.1 * 0.65 + 0.1),
     );
   });
   it('uses the starting pace for the last section before arrival clears its waypoint', () => {
     const poi = group(100, 24, 99);
     poi.group.longTermGoal = {
       type: 'wander',
-      waypoint: { x: 100 + 24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * 0.65 * 0.5, y: 800 },
+      waypoint: { x: 100 + groupSpeed(poi) * 0.05, y: 800 },
     };
-    planGroupStep(testRegionSnapshot({ a: poi }, size, 0)).finish(0.5);
-    expect(poi.group.stamina).toBe(99.25);
+    const sim = testRegionSimulation({ pois: { a: poi }, size });
+    expect(stepRegion(sim, 0.1).minutes).toBeCloseTo(0.05);
+    expect(poi.group.stamina).toBeCloseTo(99.025, 9);
   });
   it.each([false, true])('recovers stationary or held groups without moving (held=%s)', (held) => {
-    const poi = group(100, held ? 24 : 0, 50),
+    const poi = held ? group(100, 24, 50) : stationary(100, 50),
       pois = { a: poi };
     const step = planGroupStep(testRegionSnapshot(pois, size, 0), held ? 'a' : undefined);
     step.finish(1);
@@ -160,8 +160,8 @@ describe('NPC stamina and pace boundaries', () => {
     expect(poi.group.stamina).toBe(51);
   });
   it('recomputes a crossing contact after the run-to-walk threshold on both maps', () => {
-    const a = group(100, 10 / MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE, 20.5),
-      b = group(100 + 25 + REGION_POI_CONTACT_DISTANCE, 0);
+    const a = group(100, 10 / MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE, 20.45),
+      b = stationary(100 + 25 + REGION_POI_CONTACT_DISTANCE);
     b.group.fighterPower = 1;
     pursue(a, 'b', b.position);
     const sim = simulation();
@@ -184,16 +184,37 @@ describe('NPC stamina and pace boundaries', () => {
     expect(closed.a.group?.stamina).toBeCloseTo(sim.pois.a.group?.stamina ?? 0);
     expect(gameRng()).toBe(next);
   });
-  it('integrates slow recovery and then normal distance in an approximate remainder', () => {
-    const poi = group(100, 24, 99);
-    expect(approximateGroupTravel(poi.group, 4, true)).toBeCloseTo(
-      24 * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * (2 * 0.65 + 2),
-    );
-    expect(poi.group.stamina).toBe(100);
-    poi.group.stamina = 99;
-    expect(approximateGroupTravel(poi.group, 4, false)).toBe(0);
-    expect(poi.group.stamina).toBe(100);
-    poi.group.baseWalkSpeed = 0;
-    expect(groupSpeed(poi)).toBe(0);
+  it('refills all groups past one day and resumes stamina costs on the open map', () => {
+    configureGameRng({ mode: 'seeded', seed: 812 });
+    const route = group(100, 24, 40);
+    route.group.maxStamina = 83.5;
+    route.group.longTermGoal = {
+      type: 'route',
+      stops: [],
+      finish: { type: 'point', position: { x: 10000, y: 800 } },
+    };
+    const held = group(500, 24, 15);
+    const post = stationary(800, 30);
+    const sim = testRegionSimulation({
+      pois: { route, held, post },
+      size,
+      currentTime: REGION_EXACT_CATCH_UP_MINUTES * 60_000,
+    });
+    catchUpGroups(sim, 0.1, 'held', 0);
+    expect(route.group.stamina).toBeCloseTo(40.05);
+    expect(held.group.stamina).toBeCloseTo(15.1);
+    expect(post.group.stamina).toBeCloseTo(30.1);
+
+    const start = route.position.x;
+    sim.currentTime += 1;
+    catchUpGroups(sim, 1 / 60_000, 'held', 0);
+    for (const { group } of [route, held, post]) expect(group.stamina).toBe(group.maxStamina);
+    expect(route.position.x).toBeCloseTo(start + groupSpeed(route, 'normal') / 60_000, 9);
+    expect(held.position.x).toBe(500);
+    expect(post.position.x).toBe(800);
+
+    pursue(route, 'post', post.position);
+    stepRegion(sim, 0.1);
+    expect(route.group.stamina).toBeCloseTo(83.4);
   });
 });

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import { LANDMARK_PLACEMENTS } from '@/data/initial/fixtures/regionLandmarks.fixture';
+import { VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
 import { REGION_POI_CONTACT_DISTANCE } from '@/data/region.rules';
 import { INNER_SCENE_MOVE } from '@/data/travel.rules';
 import { questDraft } from '@/state/gameSlices/quest';
@@ -192,20 +193,23 @@ describe('The first regional journey', () => {
     expect(state().poiSlice.pois.fixtureTempSite.details).toMatchObject({ lifetimeDaysLeft: 1 });
   });
 
-  it('ends evasion when a day tick removes the last threat before catch-up', () => {
+  it('ends evasion only after the last threat actually leaves during catch-up', () => {
     for (const id of ['fixtureCaravan', 'fixturePatrol', 'fixtureStealthGroup'])
       markFixturePoiForRemoval(id);
     update((draft) => {
-      draft.world.currentTime = new Date('2069-05-10T23:50:00').getTime();
+      draft.world.currentTime = new Date('2069-05-10T23:59:54').getTime();
       // Bootstrap creates the starting map and both mobile fixtures.
       draft.world.regions['0-0']!.lastSimulatedTime = draft.world.currentTime;
       const runner = draft.poiSlice.pois.fixtureCowardlyGroup as NonCellPoiNode;
       const hunter = draft.poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode;
       hunter.details.lifetimeDaysLeft = 1;
+      hunter.regionPosition = { x: VALLEY_SOUTH_GATE.x, y: VALLEY_SOUTH_GATE.y - 30 };
+      // Преследователь не видит беглеца и может идти прямо к выходу.
+      runner.regionPosition = { x: VALLEY_SOUTH_GATE.x, y: VALLEY_SOUTH_GATE.y - 300 };
       // Mobile placements have awareness and a map position.
       const awareness = runner.group!.awareness;
       awareness.observations[hunter.id] = testObservation(
-        hunter.regionPosition!,
+        hunter.regionPosition,
         scriptedDecision('cowardly'),
         { time: draft.world.currentTime, priorityScore: 0.5 },
       );
@@ -213,11 +217,64 @@ describe('The first regional journey', () => {
     });
     enterFixtureHub();
     read();
-    state().world.actions.changeTime(30);
+    state().world.actions.changeTime(0.1);
+    const departing = state().poiSlice.pois.fixtureAggressiveGroup as NonCellPoiNode;
+    expect(departing.group?.longTermGoal).toEqual({
+      type: 'route',
+      stops: [],
+      finish: { type: 'point', position: VALLEY_SOUTH_GATE },
+    });
+    const runner = state().poiSlice.pois.fixtureCowardlyGroup as NonCellPoiNode;
+    expect(runner.group?.awareness.maneuver.type).toBe('flee');
+    state().world.actions.changeTime(20);
     state().world.actions.travelToPoi('0-0');
     const sim = createRegionSimulation(state());
     expect(sim.pois.fixtureAggressiveGroup).toBeUndefined();
+    expect(
+      sim.pois.fixtureCowardlyGroup.group?.awareness.observations.fixtureAggressiveGroup,
+    ).toBeUndefined();
     expect(sim.pois.fixtureCowardlyGroup.group?.awareness.maneuver.type).toBe('ordinary');
+  });
+
+  it('sends the group in the current encounter to the nearest exit without ending the conversation', () => {
+    const id = 'fixtureAggressiveGroup';
+    const contact = { x: 900, y: 900 }; // Оба выхода равноудалены, южный идёт первым.
+    update((draft) => {
+      const target = draft.poiSlice.pois[id] as NonCellPoiNode;
+      target.regionPosition = contact;
+      target.details.lifetimeDaysLeft = 2;
+      target.details.discoveryState = 'revealed';
+      draft.party.regionPosition = contact;
+    });
+    const instance = controller();
+    instance.moveToPoi(id);
+    instance.confirmEntry();
+    read();
+    ACTION_DEFINITIONS[actionId] = {
+      label: 'Send away',
+      result: { effects: [{ type: 'leaveRegion' }] },
+    };
+    performTestFrameAction(actionId);
+    read();
+    expect(state().interactionSlice.currentInteraction?.poiId).toBe(id);
+    expect(state().poiSlice.pois[id]).toMatchObject({
+      details: { lifetimeDaysLeft: null },
+      group: {
+        longTermGoal: {
+          type: 'route',
+          stops: [],
+          finish: { type: 'point', position: VALLEY_SOUTH_GATE },
+        },
+      },
+    });
+    state().world.actions.changeTime(30);
+    ACTION_DEFINITIONS[actionId] = {
+      label: 'Leave',
+      result: { transition: { type: 'parentPoi', time: 0 } },
+    };
+    performTestFrameAction(actionId);
+    expect(state().ui.currentScreen).toBe('regionMap');
+    expect(createRegionSimulation(state()).pois[id].position).toEqual(contact);
   });
 
   it('returns to the original contact when the relocation target has entered battle', () => {

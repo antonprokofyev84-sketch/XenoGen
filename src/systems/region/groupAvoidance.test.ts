@@ -16,7 +16,7 @@ import {
 } from '@/systems/region/groupMovement';
 import { avoidancePositions } from '@/systems/region/groupReaction';
 import { advanceRoutes } from '@/systems/region/groupRoute';
-import { planGroupStamina } from '@/systems/region/groupStamina';
+import { advanceGroupStamina } from '@/systems/region/groupStamina';
 import { distanceToSegment, regionDistance } from '@/systems/region/movement';
 import {
   advanceClosed,
@@ -147,10 +147,11 @@ describe('Safe detours', () => {
     const turn = groupDestination(unit, sim);
     expect(turn).not.toEqual(end);
     expect(groupSpeed(unit)).toBe(speed);
-    const plan = planGroupStamina(movement);
+    advanceGroupStamina(movement, 0.1);
     moveRegionGroups(movement, 0.1);
-    plan.advance(0.1);
-    expect(unit.group.stamina).toBe(plan.minutes === Infinity ? 100 : 99.9);
+    const runs =
+      order.type === 'assist' || (order.type === 'pursue' && order.task === 'moveToLastKnown');
+    expect(unit.group.stamina).toBe(runs ? 99.9 : 100);
     const next = prepareGroupMovement(sim, pois, 6_000);
     expect(groupDestination(unit, sim)).toBe(turn);
     const arrivals = moveRegionGroups(next, movement.minutes - 0.1);
@@ -199,12 +200,12 @@ describe('Safe detours', () => {
     const sim = testRegionSnapshot({ unit }, size, 0);
     prepareGroupMovement(sim);
     const turn = groupDestination(unit, sim);
-    applyObservations(unit.group, start, { danger: avoid(center) }, 24, sim);
+    applyObservations(unit.group, start, { danger: avoid(center) }, sim);
     expect(groupDestination(unit, sim)).toBe(turn);
-    applyObservations(unit.group, start, { danger: avoid({ x: 550, y: 50 }) }, 24, sim);
+    applyObservations(unit.group, start, { danger: avoid({ x: 550, y: 50 }) }, sim);
     prepareGroupMovement(sim);
     expect(groupDestination(unit, sim)).toEqual(end);
-    applyObservations(unit.group, start, { danger: avoid(center) }, 24, sim);
+    applyObservations(unit.group, start, { danger: avoid(center) }, sim);
     prepareGroupMovement(sim);
     expect(groupDestination(unit, sim)).not.toEqual(end);
     forgetObservation(unit.group.awareness, 'danger', 0);
@@ -215,7 +216,7 @@ describe('Safe detours', () => {
     const unit = mover();
     const sim = testRegionSnapshot({ unit }, size, 0);
     const { awareness } = unit.group;
-    applyObservations(unit.group, start, { prey: awareness.observations.prey }, 24, sim);
+    applyObservations(unit.group, start, { prey: awareness.observations.prey }, sim);
     prepareGroupMovement(sim);
     expect(groupDestination(unit, { pois: {}, activeBattles: [] })).not.toEqual(end);
     expect(awareness.detour?.waypoint).toBeDefined();

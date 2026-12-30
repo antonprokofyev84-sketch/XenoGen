@@ -66,44 +66,19 @@ describe('Group archetype initial data', () => {
       }),
     ).toEqual([]);
   });
-  it.each(['wander', 'patrol'] as const)(
-    'requires positive archetype speed for %s but permits a stationary actor',
-    (behavior) => {
-      const bundle = createInitialDataBundle();
-      const groupArchetypes = {
-        ...bundle.groupArchetypes,
-        caravan: { ...bundle.groupArchetypes.caravan, baseWalkSpeed: 0 },
-      };
-      const movement =
-        behavior === 'patrol'
-          ? { behavior, radius: 0, anchor: { type: 'poi' as const, poiId: 'fixtureHub' } }
-          : { behavior };
-      expect(
-        validateInitialData({
-          ...bundle,
-          groupArchetypes,
-          poiTemplates: {
-            ...bundle.poiTemplates,
-            fixtureCaravan: { ...FIXTURE_POI_TEMPLATES.fixtureCaravan, movement },
-          },
-        }),
-      ).toContainEqual({
-        path: 'POI_TEMPLATES.fixtureCaravan.movement',
-        message: expect.any(String),
-      });
-      expect(
-        validateInitialData({
-          ...bundle,
-          groupArchetypes,
-          poiTemplates: {
-            ...bundle.poiTemplates,
-            fixtureCaravan: {
-              ...FIXTURE_POI_TEMPLATES.fixtureCaravan,
-              movement: { behavior: 'stationary' as const },
-            },
-          },
-        }),
-      ).toEqual([]);
-    },
-  );
+  it('requires positive walking speed even for a stationary group', () => {
+    const bundle = createInitialDataBundle();
+    expect(
+      validateInitialData({
+        ...bundle,
+        groupArchetypes: {
+          ...bundle.groupArchetypes,
+          fixtureStealth: { ...bundle.groupArchetypes.fixtureStealth, baseWalkSpeed: 0 },
+        },
+      }),
+    ).toContainEqual({
+      path: 'GROUP_ARCHETYPE_PROFILES.fixtureStealth.baseWalkSpeed',
+      message: expect.stringContaining('положительной'),
+    });
+  });
 });

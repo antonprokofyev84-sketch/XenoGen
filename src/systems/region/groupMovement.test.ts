@@ -104,7 +104,7 @@ describe('Mobile POI movement and contact', () => {
 
   it('keeps stationary mobile and static POIs still without consuming RNG', () => {
     const snapshot = simulation({
-      camp: group({ movement: { speed: 0, behavior: 'stationary' } }),
+      camp: group({ movement: { speed: 24, behavior: 'stationary' } }),
       hub: group({ movement: undefined }),
     });
     configureGameRng({ mode: 'seeded', seed: 22 });
@@ -268,7 +268,7 @@ describe('Group discovery auto pause', () => {
         position: { x: 100, y: 100 },
         discoveryState: 'hidden',
         discoveryDifficulty: 50,
-        movement: { speed: 0, behavior: 'stationary' },
+        movement: { speed: 24, behavior: 'stationary' },
       }),
     });
     snapshot.currentTime -= 60;
@@ -301,7 +301,7 @@ describe('Group discovery auto pause', () => {
           position: { x: 100, y: 100 },
           discoveryState,
           discoveryDifficulty: 0,
-          movement: { speed: 0, behavior: 'stationary' },
+          movement: { speed: 24, behavior: 'stationary' },
         }),
       });
       snapshot.currentTime -= 6000;

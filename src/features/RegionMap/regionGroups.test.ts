@@ -1,8 +1,12 @@
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { VALLEY_EAST_GATE } from '@/data/initial/fixtures/regions.fixture';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
-import { MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE } from '@/data/region.rules';
+import {
+  GAME_MINUTES_PER_REAL_SECOND,
+  MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE,
+} from '@/data/region.rules';
 import { RegionController } from '@/features/RegionMap/RegionController';
 import { synchronizeRegion } from '@/features/RegionMap/regionWorld';
 import type { StoreState } from '@/state/useGameState';
@@ -11,7 +15,11 @@ import { scriptedDecision } from '@/systems/region/groupReaction';
 import { createRegionSimulation } from '@/systems/region/snapshot';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
-import { markFixturePoiForRemoval, startRegionGame } from '@/systems/world/testRegionEntry';
+import {
+  markFixturePoiForRemoval,
+  setFixtureRegionTime,
+  startRegionGame,
+} from '@/systems/world/testRegionEntry';
 import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
 
 const state = () => useGameState.getState();
@@ -177,16 +185,38 @@ describe('Mobile encounters and world synchronization', () => {
     expect(state().world.regions['0-0']?.lastSimulatedTime).toBe(state().world.currentTime);
   });
 
-  it('pauses and clears pursuit when the selected mobile POI expires at midnight', () => {
+  it('keeps the selected group until it reaches the nearest exit after midnight', () => {
+    setFixtureRegionTime(new Date('2069-05-10T23:59:54').getTime());
     update((draft) => {
-      draft.world.currentTime = new Date('2069-05-10T23:59:59').getTime();
-      (draft.poiSlice.pois.fixtureCaravan as NonCellPoiNode).details.lifetimeDaysLeft = 1;
+      const poi = draft.poiSlice.pois.fixtureCaravan as NonCellPoiNode;
+      poi.details.lifetimeDaysLeft = 1;
+      poi.regionPosition = { x: VALLEY_EAST_GATE.x - 20, y: VALLEY_EAST_GATE.y };
+      // fixtureCaravan — мобильная группа. В этом сценарии она стоит до полуночи.
+      poi.group!.longTermGoal = { type: 'stationary' };
     });
     const instance = controller();
     instance.moveToPoi('fixtureCaravan');
-    instance.advance(1);
+    instance.advance(0.1 / GAME_MINUTES_PER_REAL_SECOND);
+    expect(caravan()).toMatchObject({
+      details: { lifetimeDaysLeft: null },
+      group: {
+        longTermGoal: {
+          type: 'route',
+          stops: [],
+          finish: { type: 'point', position: VALLEY_EAST_GATE },
+        },
+      },
+    });
+    expect(caravan().pendingRemoval).toBeUndefined();
+    expect(instance.hud.getState()).toMatchObject({
+      paused: false,
+      target: { poiId: 'fixtureCaravan' },
+    });
+    instance.advance(3 / GAME_MINUTES_PER_REAL_SECOND);
     expect(instance.hud.getState()).toMatchObject({ paused: true, targetLost: true, target: null });
-    expect(state().poiSlice.pois.fixtureCaravan).toBeUndefined();
+    expect(instance.getSimulation().departedPoiIds).toEqual(['fixtureCaravan']);
     expect(instance.getSimulation().pois.fixtureCaravan).toBeUndefined();
+    instance.navigate('strategicMap');
+    expect(state().poiSlice.pois.fixtureCaravan).toBeUndefined();
   });
 });

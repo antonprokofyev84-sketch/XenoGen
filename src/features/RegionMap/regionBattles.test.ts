@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
 import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import {
   GAME_MINUTES_PER_REAL_SECOND,
@@ -725,7 +726,9 @@ describe('NPC battle world transactions', () => {
     update((draft) => {
       // Same bootstrapped region; establish contact before opening the interaction.
       draft.party.regionPosition = { x: 700, y: 800 };
-      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.discoveryState = 'revealed';
+      const speaker = draft.poiSlice.pois[victim] as NonCellPoiNode;
+      speaker.details.discoveryState = 'revealed';
+      speaker.details.lifetimeDaysLeft = 1;
     });
     const instance = controller();
     instance.moveToPoi(victim);
@@ -744,23 +747,40 @@ describe('NPC battle world transactions', () => {
       activeBattles: [],
     });
     expect(state().poiSlice.pois[hunter]).toBeDefined();
-    expect((state().poiSlice.pois[victim] as NonCellPoiNode).regionPosition).toEqual(contact);
+    expect(state().poiSlice.pois[victim]).toMatchObject({
+      regionPosition: contact,
+      details: { lifetimeDaysLeft: null },
+      group: {
+        longTermGoal: {
+          type: 'route',
+          stops: [],
+          finish: { type: 'point', position: VALLEY_SOUTH_GATE },
+        },
+      },
+    });
     expect(state().ui.currentScreen).toBe('regionMap');
     expect(controller().hud.getState().paused).toBe(true);
   });
-  it('uses the post-day-tick composition and never restores a POI removed during absence', () => {
+  it('walks an expired stationary group to the gate during catch-up', () => {
+    isolatePair();
+    markFixturePoiForRemoval(hunter);
     update((draft) => {
-      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.lifetimeDaysLeft = 1;
+      const group = draft.poiSlice.pois[victim] as NonCellPoiNode;
+      group.details.lifetimeDaysLeft = 1;
+      group.regionPosition = { x: VALLEY_SOUTH_GATE.x, y: VALLEY_SOUTH_GATE.y - 20 };
     });
     enterFixtureHub();
     read();
     state().world.actions.changeTime(24 * 60);
-    expect(state().poiSlice.pois[victim]).toBeUndefined();
+    expect(state().poiSlice.pois[victim]).toMatchObject({
+      details: { lifetimeDaysLeft: null },
+      group: { longTermGoal: { type: 'route', finish: { position: VALLEY_SOUTH_GATE } } },
+    });
     state().world.actions.travelToPoi('0-0');
     expect(state().poiSlice.pois[victim]).toBeUndefined();
     expect(createRegionSimulation(state()).pois[victim]).toBeUndefined();
   });
-  it('discards a saved battle if a day tick removes a side while the player is inside the inn', () => {
+  it('keeps fighting after a group expires while the player is inside the inn', () => {
     const start = new Date('2069-05-10T23:57:00').getTime();
     prepareTimedBattle(start);
     update((draft) => {
@@ -774,39 +794,42 @@ describe('NPC battle world transactions', () => {
     read();
     expect(state().world.regions['0-0']?.activeBattles).toHaveLength(1);
     state().world.actions.changeTime(10);
-    expect(state().poiSlice.pois[victim]).toBeUndefined();
-    expect(state().world.regions['0-0']?.activeBattles).toEqual([]);
+    expect(state().poiSlice.pois[victim]).toMatchObject({
+      details: { lifetimeDaysLeft: null },
+      group: { longTermGoal: { type: 'route', finish: { position: VALLEY_SOUTH_GATE } } },
+    });
+    expect(state().world.regions['0-0']?.activeBattles).toHaveLength(1);
     state().world.actions.travelToPoi('0-0');
     expect(state().ui.currentScreen).toBe('regionMap');
-    expect(battleState(controller())).toEqual({
-      currentTime: start + 12 * 60000,
-      activeBattles: [],
-      defeatedPoiIds: [],
-      counts: [6, undefined],
-    });
+    const sim = createRegionSimulation(state());
+    expect(sim.currentTime).toBe(start + 12 * 60000);
+    expect(sim.activeBattles).toMatchObject([{ pair: [hunter, victim] }]);
+    expect(sim.pois[victim].group?.longTermGoal).toMatchObject({ type: 'route' });
   });
-  it('cancels the battle when a day tick removes a participant before the first volley', () => {
+  it('lets the winner head for the exit after its lifetime ended in battle', () => {
+    prepareBattlefield(new Date('2069-05-10T23:57:00').getTime());
     update((draft) => {
-      draft.world.currentTime = new Date('2069-05-10T23:55:00').getTime();
-      const poi = draft.poiSlice.pois[hunter] as NonCellPoiNode;
-      // prepare() задала агрессивное наблюдение за второй группой.
-      poi.group!.awareness.observations[victim].until = draft.world.currentTime + 60 * 60000;
-      (draft.poiSlice.pois[victim] as NonCellPoiNode).details.lifetimeDaysLeft = 1;
+      (draft.poiSlice.pois[hunter] as NonCellPoiNode).details.lifetimeDaysLeft = 1;
     });
     const instance = controller();
     instance.togglePause();
-    instance.advance(4.5 / GAME_MINUTES_PER_REAL_SECOND);
-    expect(instance.getSimulation().activeBattles).toHaveLength(1);
-    instance.advance(0.5 / GAME_MINUTES_PER_REAL_SECOND);
-    expect(state().world.regions['0-0']?.activeBattles).toEqual([]);
-    expect(state().poiSlice.pois[victim]).toBeUndefined();
+    instance.advance(3 / GAME_MINUTES_PER_REAL_SECOND);
     const sim = instance.getSimulation();
+    expect(sim.activeBattles).toHaveLength(1);
+    expect(sim.pois[hunter].group?.longTermGoal).toEqual({
+      type: 'route',
+      stops: [],
+      finish: { type: 'point', position: VALLEY_SOUTH_GATE },
+    });
+    const contact = { ...sim.pois[hunter].position };
+    // Бой начался в 23:57, поэтому первый залп возможен только в 00:05.
+    instance.advance(4 / GAME_MINUTES_PER_REAL_SECOND);
+    expect(sim.pois[hunter].position).toEqual(contact);
+    instance.advance(2 / GAME_MINUTES_PER_REAL_SECOND);
     expect(sim.activeBattles).toEqual([]);
-    expect(sim.defeatedPoiIds).toEqual([]);
-    expect(sim.pois[hunter].group?.headcount).toBe(3);
-    const position = sim.pois[hunter].position;
-    instance.advance(1 / GAME_MINUTES_PER_REAL_SECOND);
-    expect(sim.pois[hunter].position).not.toEqual(position);
+    expect(sim.pois[victim]).toBeUndefined();
+    expect(sim.pois[hunter].position.x).toBeLessThan(contact.x);
+    expect(sim.pois[hunter].position.y).toBeGreaterThan(contact.y);
   });
   it('keeps an active battle across midnight without replaying the world day', () => {
     update((draft) => {

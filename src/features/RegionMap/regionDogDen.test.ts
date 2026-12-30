@@ -43,11 +43,16 @@ function visit(sim: RegionSimulation, id: string) {
 
 const midnight = new Date('2069-05-11T00:00:00').getTime();
 
-// С учётом движения и разведки за последнюю минуту seed 3 даёт стаю из четырёх собак.
-function crossMidnight(seed = 3): RegionSimulation {
+function crossMidnight(dispatchSeed = 8): RegionSimulation {
   setFixtureRegionTime(midnight - 60_000);
-  configureGameRng({ mode: 'seeded', seed });
-  const controller = new RegionController(createRegionSimulation(state()), synchronizeRegion);
+  const controller = new RegionController(
+    createRegionSimulation(state()),
+    (simulation, command) => {
+      // Задаём seed перед полуночным расчётом, чтобы размер стаи не зависел от бросков разведки.
+      configureGameRng({ mode: 'seeded', seed: dispatchSeed });
+      return synchronizeRegion(simulation, command);
+    },
+  );
   controller.togglePause();
   controller.advance(1 / GAME_MINUTES_PER_REAL_SECOND);
   // Дальше сценарии меняют позиции в собственной копии снимка после синхронизации.
@@ -107,7 +112,7 @@ describe('Dog den in the trade route valley', () => {
   });
 
   it('keeps the nightly gain without creating a pack when the dispatch roll fails', () => {
-    const sim = crossMidnight(8);
+    const sim = crossMidnight(5);
     expect(state().poiSlice.pois[den]).toMatchObject({ population: { headcount: 11 } });
     expect(sim.nextDynamicPoiSequence).toBe(1);
     expect(sim.pois[pack]).toBeUndefined();

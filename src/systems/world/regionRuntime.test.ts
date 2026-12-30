@@ -398,6 +398,24 @@ describe('Region runtime and world draft integration', () => {
     expect(state().party.currentPartyPosition).toBe('0-0');
   });
 
+  it.each([{ exits: undefined }, { exits: [] }])(
+    'removes an expired patrol at midnight when the map has no exit ($exits)',
+    ({ exits }) => {
+      vi.spyOn(regions, 'REGION_MAP_DEFINITIONS', 'get').mockReturnValue({
+        '0-0': { size: { width: 1600, height: 1600 }, background: 'valley.png', exits },
+      });
+      setFixtureRegionTime(new Date('2069-05-10T23:59:00').getTime());
+      update((draft) => {
+        const patrol = draft.poiSlice.pois.fixturePatrol as NonCellPoiNode;
+        patrol.details.lifetimeDaysLeft = 1;
+      });
+      state().world.actions.changeTime(1);
+      const { pois } = state().poiSlice;
+      expect(pois.fixturePatrol).toBeUndefined();
+      expect(pois['0-0'].childPoiIds).not.toContain('fixturePatrol');
+    },
+  );
+
   it('synchronizes only at midnight while resting and catches up the morning on return', () => {
     const start = new Date('2069-05-10T18:00:00').getTime();
     setFixtureRegionTime(start);

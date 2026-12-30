@@ -1,11 +1,13 @@
 /**
  * Проводит ночное пополнение, дневные события мест и уменьшает сроки их жизни.
  * В gameSlices/world.ts сначала доводят все запущенные регионы до полуночи,
- * затем через poiDraft вызывают этот расчёт. Места, срок которых истёк,
- * помечаются здесь, а удаляются после обработки квестовых таймеров.
+ * затем через poiDraft вызывают этот расчёт. По истечении срока отряды
+ * уходят к выходу. На карте без выходов их помечаем на удаление, как статичные POI.
  */
+import { REGION_MAP_DEFINITIONS } from '@/data/initial/regions';
 import type { RegionParameterChange } from '@/systems/effects/regionEffects';
 import { applyRegionChange, prepareRegionChange } from '@/systems/effects/regionEffects';
+import { leaveRegion } from '@/systems/region/groupGoal';
 import { applyReinforcements, planReinforcements } from '@/systems/region/groupReinforcement';
 import type { GroupSpawn } from '@/systems/region/spawnGroup';
 import { applyGroupSpawn, prepareGroupSpawn } from '@/systems/region/spawnGroup';
@@ -97,8 +99,13 @@ export function runPoiDayPass(
     // К этому моменту мог истечь срок родителя, вместе с ним помечено всё поддерево.
     if (poi.pendingRemoval) continue;
     poi.details.lifetimeDaysLeft = decreaseRemainingDays(poi.details.lifetimeDaysLeft);
-    if (poi.details.lifetimeDaysLeft === 0 || poi.population?.headcount === 0)
+    if (poi.population?.headcount === 0) {
       markPoiForRemoval(nodesById, poi.id, time);
+      continue;
+    }
+    if (poi.details.lifetimeDaysLeft !== 0) continue;
+    if (poi.group && REGION_MAP_DEFINITIONS[poi.rootCellId]?.exits?.length) leaveRegion(poi);
+    else markPoiForRemoval(nodesById, poi.id, time);
   }
 }
 

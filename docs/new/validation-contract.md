@@ -59,9 +59,9 @@ Actions и Frames проверяются на совпадающие ID межд
 | [`changeRegionParameter`](RegionParameters.md#изменение-региона) | Известный `cellParam`, конечная `delta`, пороги в `0..999`, `min ≤ max` |
 | `weight` | Конечное неотрицательное число. Сумма весов конечна и положительна |
 | `executionLimit.perDay/total`, quest `timeLimit.days`, `disablePoiEntryForDays.days` | Положительные целые                                                          |
-| POI `lifetimeDaysLeft` в размещении и шаблоне, включая группы из `spawnGroup` | `null` или положительное целое. Ноль возникает только при истечении в runtime |
+| POI `lifetimeDaysLeft` в размещении и шаблоне, включая группы из `spawnGroup` | `null` или положительное целое. Срок жизни сам по себе не требует [выхода с карты](region-groups.md#уход-из-региона) |
 | POI `discoveryDifficulty` в placement и template                                     | Конечное неотрицательное число                                               |
-| Архетип `baseWalkSpeed` | Конечное неотрицательное число. Для всех занятий кроме `stationary` положительное |
+| Архетип `baseWalkSpeed` | Конечное положительное число для любого отряда, включая `stationary` |
 | Template `movement.radius` у патруля | Конечное неотрицательное число, включая 0 для поста |
 | Template `archetypeId` | Существующий архетип обязателен для мобильного шаблона и допустим только у него |
 | Template [`population`](poi-initial-data-design.md#численность-poi) | Обязателен у групп, опционален у статичных мест. Для размещения `headcount` — положительное целое. Явный `maxHeadcount` — положительное целое не ниже стартовой численности. Необязательные `nightlyRecovery` и `minGarrison` — целые неотрицательные числа |
@@ -154,8 +154,9 @@ NPC-контекст. В `onExpire` квестовых таймеров вали
 `markCurrentPoiForRemoval`, `changeRegionParameter` и `modifyTension`. Явные
 цели блокировки входа проверяются по ID экземпляров POI из initial-данных.
 `groupAlerted` и `groupIgnoringPlayer` требуют boolean `value`, `groupReaction`
-и `setGroupReaction` — одну из трёх реакций. `noticePlayer` и `setGroupReaction`
-допустимы только во встрече с мобильной группой. Для
+и `setGroupReaction` — одну из трёх реакций. `noticePlayer`, `setGroupReaction`
+и `leaveRegion` допустимы только во встрече с мобильной группой.
+Для `leaveRegion` на карте встречи нужен хотя бы один выход. Для
 [`startGroupBattle` и `groupReprieve`](region-encounters.md#защитники-при-нападении-игрока)
 подходит также статичное место с позицией на карте. Вложенные POI и места
 в клетках без карты не подходят. Проверка охватывает квестовые

@@ -35,14 +35,13 @@ describe('Group characteristics', () => {
     for (const headcount of [1, 3, 10])
       expect(groupPower({ ...stats, headcount })).toBe(headcount * perFighter);
   });
-  it('applies the speed floor to the current headcount and keeps immobile groups stationary', () => {
+  it('applies the speed floor to the current headcount', () => {
     const group = { baseWalkSpeed: 24, headcount: 50 };
     expect(groupWalkSpeed(group)).toBe(5);
     group.headcount = 3;
     expect(groupWalkSpeed(group)).toBe(23);
     group.headcount = 1;
     expect(groupWalkSpeed(group)).toBe(24);
-    expect(groupWalkSpeed({ baseWalkSpeed: 0, headcount: 3 })).toBe(0);
   });
   it.each(Object.keys(GROUP_ARCHETYPE_PROFILES))(
     'interpolates each range independently for archetype %s',

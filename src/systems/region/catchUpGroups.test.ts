@@ -19,7 +19,6 @@ import {
 } from '@/systems/region/groupContacts';
 import { groupSpeed } from '@/systems/region/groupMovement';
 import { scriptedDecision } from '@/systems/region/groupReaction';
-import { approximateGroupTravel } from '@/systems/region/groupStamina';
 import * as groupStep from '@/systems/region/groupStep';
 import { regionDistance } from '@/systems/region/movement';
 import {
@@ -98,7 +97,7 @@ afterEach(() => {
 });
 
 describe('Bounded exact catch-up', () => {
-  it.each([1440, 1442, 1444, 1445, 1446])(
+  it.each([1440, 1442, 1443, 1445, 1446])(
     'carries a scripted approach across the exact day and releases both winners (%i minutes)',
     (minutes) => {
       const start = new Date('2069-05-10T08:00:00').getTime();
@@ -107,7 +106,7 @@ describe('Bounded exact catch-up', () => {
       const run = speed * NPC_PACE_SPEED.run;
       const a = group(600);
       const b = group(600);
-      const c = group(600 + REGION_POI_CONTACT_DISTANCE + 2 * run + 3 * speed);
+      const c = group(600 + REGION_POI_CONTACT_DISTANCE + 4 * run);
       a.group.faction = 'raiders';
       c.group.groupReactionRules = { help: { max: 100 } };
       for (const poi of [a, b, c]) {
@@ -127,7 +126,8 @@ describe('Bounded exact catch-up', () => {
               radius: 0,
             };
           }
-          c.group.stamina = 22;
+          // На границе суток отряд добегает до резерва. Дальше он снова может бежать.
+          c.group.stamina = 21;
           orderBattleAssist(snapshot, 'c', snapshot.activeBattles[0], testVolunteerOrder(1));
         }
         return plan(snapshot, held, time);
@@ -136,15 +136,15 @@ describe('Bounded exact catch-up', () => {
       catchUpGroups(sim, minutes);
       const events = sim.defeatedPoiIds;
       const expected = createSeededRng(5);
-      if (minutes < 1444) {
+      expect(c.group.stamina).toBe(minutes === 1440 ? 20 : c.group.maxStamina);
+      if (minutes < 1443) {
         expect(events).toEqual([]);
         expect(c.group.awareness.maneuver.type).toBe('assist');
-        expect(c.group.stamina).toBeCloseTo(minutes === 1440 ? 21 : 20);
-        const remaining = minutes === 1440 ? run + 3 * speed : 2 * speed;
+        const remaining = (1443 - minutes) * run;
         expect(c.position.x).toBeCloseTo(600 + REGION_POI_CONTACT_DISTANCE + remaining, 6);
         expected();
-      } else if (minutes === 1444) {
-        // Подкрепление уже в бою. До первого общего залпа осталась минута.
+      } else if (minutes === 1443) {
+        // Подкрепление уже в бою. До первого общего залпа осталось две минуты.
         expect(events).toEqual([]);
         expect(sim.activeBattles[0].sides[1].map(({ poiId }) => poiId)).toEqual(['b', 'c']);
         expect(sim.activeBattles[0].queues).toBeNull();
@@ -157,8 +157,7 @@ describe('Bounded exact catch-up', () => {
         const free = minutes - 1445;
         expect(c.group.awareness.maneuver.type).toBe('ordinary');
         expect(b.position.x).toBeCloseTo(600 + speed * free);
-        expect(c.position.x).toBeCloseTo(600 + speed * NPC_PACE_SPEED.slow * free);
-        expect(c.group.stamina).toBeCloseTo(20 + 0.5 * free);
+        expect(c.position.x).toBeCloseTo(600 + speed * free);
         for (let i = 0; i < 6; i++) expected();
       }
       expect(gameRng()).toBe(expected());
@@ -328,7 +327,8 @@ describe('Bounded exact catch-up', () => {
     'keeps an early NPC battle in a %i-minute absence',
     (minutes) => {
       const a = group(600, 100);
-      const b = group(700, 0);
+      const b = group(700);
+      b.group.longTermGoal = { type: 'stationary' };
       a.group.fighterPower = 3;
       a.group.awareness.observations.b = testObservation(
         b.position,
@@ -371,8 +371,8 @@ describe('Bounded exact catch-up', () => {
         600 +
           REGION_POI_CONTACT_DISTANCE +
           MIN_GROUP_WALK_SPEED * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * 1440,
-        0,
       );
+      b.group.longTermGoal = { type: 'stationary' };
       const center = b.position.x - REGION_POI_CONTACT_DISTANCE / 2;
       b.group.fighterPower = 2;
       a.group.awareness.observations.b = testObservation(
@@ -385,7 +385,6 @@ describe('Bounded exact catch-up', () => {
       delete b.group.scout;
       const pois: Record<string, RegionPoi> = { a, b };
       const active: RegionSimulation['activeBattles'] = [];
-      const winner = structuredClone(a.group);
       const absent = testRegionSnapshot(
         pois,
         { width: 12000, height: 1600 },
@@ -424,9 +423,12 @@ describe('Bounded exact catch-up', () => {
         });
         expect(a.group.awareness.observations.b).toBeUndefined();
       }
-      const distance = approximateGroupTravel(winner, Math.max(0, minutes - 1450), true);
+      const distance =
+        MIN_GROUP_WALK_SPEED *
+        MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE *
+        Math.max(0, minutes - 1450);
       expect(pois.a.position.x).toBeCloseTo(center + distance);
-      expect(a.group.stamina).toBeCloseTo(winner.stamina);
+      expect(a.group.stamina).toBe(minutes === 1440 ? 20 : a.group.maxStamina);
     },
   );
 
@@ -437,7 +439,6 @@ describe('Bounded exact catch-up', () => {
       100 +
         REGION_POI_CONTACT_DISTANCE +
         MIN_GROUP_WALK_SPEED * MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE * 1442,
-      0,
     );
     a.group.longTermGoal = { type: 'stationary' };
     b.group.longTermGoal = { type: 'stationary' };
@@ -481,7 +482,8 @@ describe('Bounded exact catch-up', () => {
   it.each([1441, 4320])(
     'uses the same exact first day and only the remaining %i-minute distance, with no later battles',
     (minutes) => {
-      const initial = { a: group(600, MIN_GROUP_WALK_SPEED), b: group(900, 0) };
+      const initial = { a: group(600, MIN_GROUP_WALK_SPEED), b: group(900) };
+      initial.b.group.longTermGoal = { type: 'stationary' };
       const day = structuredClone(initial);
       const full = structuredClone(initial);
       const planner = vi.spyOn(groupStep, 'planGroupStep');
@@ -512,7 +514,8 @@ describe('Bounded exact catch-up', () => {
   );
 
   it('clears stale tactics, keeps active agreements and never relocates the held speaker', () => {
-    const a = group(600, 0);
+    const a = group(600);
+    a.group.longTermGoal = { type: 'stationary' };
     const held = group(900);
     a.group.awareness.maneuver = {
       type: 'flee',

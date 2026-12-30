@@ -3,9 +3,8 @@
  * сравниваем траектории, а после шага проверяем, кто действительно дошёл и всё
  * ещё преследует партию. Открытие встречи выполняет interceptDraft в gameSlices/world.ts.
  */
-import { REGION_POI_CONTACT_DISTANCE } from '@/data/region.rules';
 import type { GroupMovement } from '@/systems/region/groupMovement';
-import { firstContactTime, withinPoiContact } from '@/systems/region/movement';
+import { poiContactTime, withinPoiContact } from '@/systems/region/movement';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { RegionPoi, RegionPoint } from '@/types/region.types';
 
@@ -40,12 +39,7 @@ export function nextPlayerIntercept(
     if (!pursuesPlayer(poi)) continue;
     pursuers.push(id);
     if (poi.entryBlock) continue;
-    const other = paths[id].velocity;
-    const contact = firstContactTime(
-      { x: poi.position.x - position.x, y: poi.position.y - position.y },
-      { x: other.x - velocity.x, y: other.y - velocity.y },
-      REGION_POI_CONTACT_DISTANCE,
-    );
+    const contact = poiContactTime(position, velocity, poi.position, paths[id].velocity);
     minutes = Math.min(minutes, contact);
   }
   return { minutes, pursuers };

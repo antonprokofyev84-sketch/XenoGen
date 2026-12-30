@@ -9,6 +9,31 @@ describe('Group encounter initial data', () => {
   it('accepts all encounter Frames, Interceptors and Actions', () => {
     expect(validateInitialData(createInitialDataBundle())).toEqual([]);
   });
+  it('only allows leaveRegion during a group encounter on a map with exits', () => {
+    const bundle = createInitialDataBundle();
+    const actionId = 'fixture:groupSpeak';
+    bundle.actions = {
+      ...bundle.actions,
+      [actionId]: { label: 'Send away', result: { effects: [{ type: 'leaveRegion' }] } },
+    };
+    expect(validateInitialData(bundle)).toEqual([]);
+    const path = 'ACTION_DEFINITIONS.' + actionId;
+    const hub = { ...bundle.poiTemplates.fixtureHub, actionIds: [actionId] };
+    expect(
+      validateInitialData({
+        ...bundle,
+        poiTemplates: { ...bundle.poiTemplates, fixtureHub: hub },
+      }),
+    ).toContainEqual({ path, message: expect.stringContaining('мобильной группы') });
+    // В исходном наборе встречи происходят в долине.
+    const valley = bundle.regionMaps['0-0']!;
+    expect(
+      validateInitialData({
+        ...bundle,
+        regionMaps: { ...bundle.regionMaps, '0-0': { ...valley, exits: [] } },
+      }),
+    ).toContainEqual({ path, message: expect.stringContaining('выход') });
+  });
   it('checks the separate forceExit scene without mixing its Actions into the slot root', () => {
     const bundle = createInitialDataBundle();
     const slot = 'fixtureHub/keeper';
@@ -151,6 +176,7 @@ describe('Group encounter initial data', () => {
     { type: 'groupReprieve' },
     { type: 'startGroupBattle' },
     { type: 'noticePlayer' },
+    { type: 'leaveRegion' },
     { type: 'setGroupReaction', poiId: '$currentPoi', reaction: 'neutral' },
   ] as const)('rejects $type outside an encounter timer context', (effect) => {
     const bundle = createInitialDataBundle();

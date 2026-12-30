@@ -163,6 +163,7 @@ export type GroupEffect =
   | { type: 'noticePlayer' }
   | { type: 'startGroupBattle' }
   | { type: 'groupReprieve' }
+  | { type: 'leaveRegion' }
   | {
       type: 'setGroupReaction';
       poiId: typeof CURRENT_POI_TARGET;
@@ -197,6 +198,7 @@ export function isGroupEffect(effect: Effect): effect is GroupEffect {
     effect.type === 'noticePlayer' ||
     effect.type === 'startGroupBattle' ||
     effect.type === 'groupReprieve' ||
+    effect.type === 'leaveRegion' ||
     effect.type === 'setGroupReaction'
   );
 }

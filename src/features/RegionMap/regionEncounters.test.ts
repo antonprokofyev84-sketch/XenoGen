@@ -22,7 +22,11 @@ import { createRegionSimulation } from '@/systems/region/snapshot';
 import { stepRegion } from '@/systems/region/stepRegion';
 import { configureGameRng, createSeededRng, gameRng } from '@/systems/rolls/rng';
 import { createPoiNode } from '@/systems/world/initialWorldFactory';
-import { markFixturePoiForRemoval, startRegionGame } from '@/systems/world/testRegionEntry';
+import {
+  markFixturePoiForRemoval,
+  setFixtureRegionTime,
+  startRegionGame,
+} from '@/systems/world/testRegionEntry';
 import type { GroupReaction } from '@/types/groupReaction.types';
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import type { CellNode, NonCellPoiNode } from '@/types/worldNode.types';
@@ -112,6 +116,49 @@ afterEach(() => {
 });
 
 describe('Player interception and shared entry', () => {
+  it.each([-1, 0, 1])(
+    'resolves interception %i ms relative to arrival at an unknown POI',
+    (offset) => {
+      remember('aggressive');
+      const sim = createRegionSimulation(state());
+      const target = { type: 'poi', poiId: 'fixtureHub' } as const;
+      const site = sim.pois[target.poiId];
+      const arrival = 0.05;
+      const contact = arrival + offset / 60_000;
+      const edge = sim.partyPosition.x - REGION_POI_CONTACT_DISTANCE;
+      site.position = { x: edge - PLAYER_REGION_SPEED * arrival, y: sim.partyPosition.y };
+      site.discoveryState = 'unknown';
+      sim.pois[id].position.x = edge - (PLAYER_REGION_SPEED + hunterSpeed) * contact;
+      sim.partyActivity = target;
+
+      const result = stepRegion(sim, arrival);
+      expect(result.minutes).toBeLessThanOrEqual(arrival);
+      expect(result.minutes).toBeCloseTo(Math.min(arrival, contact), 10);
+      expect(result.interception?.poiIds).toEqual(offset <= 0 ? [id] : undefined);
+      expect(result.pauseReason).toEqual(offset < 0 ? null : { type: 'arrived', target });
+      expect(site.discoveryState).toBe(offset < 0 ? 'unknown' : 'revealed');
+      expect(sim.partyActivity).toEqual(offset < 0 ? target : null);
+    },
+  );
+
+  it('stops at the end of rest before a later interception in the same step', () => {
+    remember('aggressive');
+    const sim = createRegionSimulation(state());
+    // Из шести секунд шага отдых занимает три, а преследователь догонит партию через пять.
+    sim.partyActivity = { type: 'rest', until: sim.currentTime + 3000 };
+    sim.pois[id].position.x =
+      sim.partyPosition.x - REGION_POI_CONTACT_DISTANCE - hunterSpeed * (5 / 60);
+
+    expect(stepRegion(sim, 0.1)).toEqual({
+      minutes: 3 / 60,
+      pauseReason: { type: 'restCompleted' },
+      interception: null,
+    });
+    const next = stepRegion(sim, 0.1);
+    expect(next.minutes).toBeCloseTo(2 / 60, 10);
+    expect(next.interception?.poiIds).toEqual([id]);
+  });
+
   it.each(['city', 'camp'])(
     'preserves %s completion when the pursuer closes at contact',
     (kind) => {
@@ -156,9 +203,27 @@ describe('Player interception and shared entry', () => {
       });
     },
   );
-  it.each(['open', 'closed'] as const)(
-    'finishes a simultaneous scout and interception in one commit when entry becomes %s',
-    (entry) => {
+  it('lets the world recheck a closed pursuer at noon without a controller boundary', () => {
+    const noon = new Date('2069-05-10T12:00:00').getTime();
+    setFixtureRegionTime(noon - 6000);
+    remember('aggressive');
+    const sim = createRegionSimulation(state());
+    const hunter = sim.pois[id];
+    hunter.entryBlock = 'closed';
+    hunter.position.x = sim.partyPosition.x - REGION_POI_CONTACT_DISTANCE - hunterSpeed * 0.1;
+
+    const result = stepRegion(sim, 0.1);
+    expect(sim.currentTime).toBe(noon);
+    expect(result.interception).toEqual({ type: 'intercept', poiIds: [id], scoutDue: true });
+  });
+
+  it.each([
+    ['open', 'open'],
+    ['open', 'closed'],
+    ['closed', 'open'],
+  ] as const)(
+    'finishes a simultaneous scout and interception in one commit when entry goes from %s to %s',
+    (morning, entry) => {
       const noon = new Date('2069-05-10T12:00:00').getTime();
       update((draft) => {
         draft.world.currentTime = noon - 6000;
@@ -170,7 +235,7 @@ describe('Player interception and shared entry', () => {
         hunter.details.discoveryDifficulty = 0;
         hunter.schedule = {
           early_morning: 'open',
-          morning: 'open',
+          morning,
           afternoon: entry,
           evening: 'open',
           night: 'open',
@@ -214,11 +279,11 @@ describe('Player interception and shared entry', () => {
     expect(state().ui.currentScreen).toBe('regionMap');
     expect(poi().details.discoveryState).toBe('hidden');
   });
-  it.each(['closing', 'opening', 'removal'] as const)(
+  it.each(['closing', 'opening', 'expiry'] as const)(
     'rechecks entry on %s at the exact interception time',
     (change) => {
       const boundary = new Date(
-        change === 'removal' ? '2069-05-11T00:00:00' : '2069-05-10T12:00:00',
+        change === 'expiry' ? '2069-05-11T00:00:00' : '2069-05-10T12:00:00',
       ).getTime();
       update((draft) => {
         draft.world.currentTime = boundary - 6000;
@@ -229,7 +294,7 @@ describe('Player interception and shared entry', () => {
         };
         // В этом сценарии группа может раскрыться только при доступном перехвате.
         group.details.discoveryDifficulty = 100;
-        if (change === 'removal') group.details.lifetimeDaysLeft = 1;
+        if (change === 'expiry') group.details.lifetimeDaysLeft = 1;
         else
           group.schedule = {
             early_morning: 'open',
@@ -244,14 +309,14 @@ describe('Player interception and shared entry', () => {
       const instance = controller();
       instance.moveToPoint({ x: 0, y: 800 });
       instance.advance(0.3 / GAME_MINUTES_PER_REAL_SECOND);
-      if (change === 'opening') {
-        expect(state().ui.currentScreen).toBe('poiView');
-        expect(state().world.currentTime).toBe(boundary);
-      } else {
+      if (change === 'closing') {
         expect(instance.getSimulation().currentTime).toBe(boundary + 12000);
         expect(instance.hud.getState()).toMatchObject({ paused: false, target: { type: 'point' } });
-        if (change === 'removal') expect(instance.getSimulation().pois[id]).toBeUndefined();
+        return;
       }
+      expect(state().ui.currentScreen).toBe('poiView');
+      expect(state().world.currentTime).toBe(boundary);
+      if (change === 'expiry') expect(poi().group?.longTermGoal.type).toBe('route');
     },
   );
   it('keeps moving past a pursuer whose entry is disabled', () => {

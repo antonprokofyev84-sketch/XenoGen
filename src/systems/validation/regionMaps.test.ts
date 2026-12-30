@@ -156,6 +156,10 @@ describe('Region map initial data', () => {
     });
   });
 
+  it('allows a temporary patrol on a map without exits', () => {
+    assertValidInitialData(bundleWithPoi('fixturePatrol', { details: { lifetimeDaysLeft: 1 } }));
+  });
+
   it('requires the start map even without mobile actors or region placements', () => {
     const bundle = bundleWithMap();
     const poisByCell = Object.fromEntries(
