@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { QUEST_DEFINITIONS } from '@/data/initial/quests';
 import { useGameState } from '@/state/useGameState';
+import { configureGameRng } from '@/systems/rolls/rng';
+import { canEnterPoi } from '@/systems/world/poiEntry';
 import type { QuestTimerEffect, SetQuestStageEffect } from '@/types/gameEffect.types';
 import type { QuestDefinition, QuestTimeLimit } from '@/types/questContent.types';
 
@@ -43,6 +45,25 @@ afterEach(() => {
 });
 
 describe('Quest timers at the day boundary', () => {
+  it('counts a quest entry ban from the following midnight', ({ onTestFinished }) => {
+    configureGameRng({ mode: 'seeded', seed: 812 });
+    onTestFinished(() => configureGameRng({ mode: 'random' }));
+    const poiId = 'fixtureOpenSite';
+    startDelivery(
+      { deliver: { description: 'Deliver the parcel.' } },
+      oneDay({ type: 'disablePoiEntryForDays', poiId, days: 2 }, { type: 'failQuest', questId }),
+    );
+    const details = () => state().poiSlice.pois[poiId].details;
+    advanceDays(2);
+    expect(details()).toHaveProperty('entryDisabledDaysLeft', 2);
+    advanceDays(1);
+    expect(details()).toHaveProperty('entryDisabledDaysLeft', 1);
+    expect(canEnterPoi(state(), poiId)).toBe(false);
+    advanceDays(1);
+    expect(details()).not.toHaveProperty('entryDisabledDaysLeft');
+    expect(canEnterPoi(state(), poiId)).toBe(true);
+  });
+
   it('continues a timer block after its known POI target has expired', () => {
     startDelivery(
       {

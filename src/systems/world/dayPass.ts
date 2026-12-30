@@ -1,5 +1,5 @@
 /**
- * Проводит ночное пополнение, дневные события мест и уменьшает сроки их жизни.
+ * Проводит ночное пополнение и дневные события, уменьшает сроки жизни и блокировки входа.
  * В gameSlices/world.ts сначала доводят все запущенные регионы до полуночи,
  * затем через poiDraft вызывают этот расчёт. По истечении срока отряды
  * уходят к выходу. На карте без выходов их помечаем на удаление, как статичные POI.
@@ -17,7 +17,7 @@ import { decreaseRemainingDays, markPoiForRemoval } from '@/systems/world/worldT
 import type { PoiDayPassRule, PoiTemplateMap } from '@/types/poiContent.types';
 import type { RegionRuntimeMap, ResolvedRegionLevels } from '@/types/region.types';
 import type { CellNode, NonCellPoiNode, WorldNodesById } from '@/types/worldNode.types';
-import { isCellNode, isNonCellNode } from '@/types/worldNode.types';
+import { isNonCellNode } from '@/types/worldNode.types';
 import { matchesComparison } from '@/utils/matchesComparison';
 
 function passesDayRule(rule: PoiDayPassRule, levels: ResolvedRegionLevels): boolean {
@@ -78,9 +78,13 @@ function applyDailyEffects(
   for (const change of changes) applyRegionChange(change);
 }
 
+function canLeaveRegion({ group, rootCellId }: NonCellPoiNode): boolean {
+  return Boolean(group && REGION_MAP_DEFINITIONS[rootCellId]?.exits?.length);
+}
+
 /**
  * Проводит один день для мест, существовавших к полуночи. Сначала применяет
- * пополнение и дневные эффекты, затем уменьшает сроки жизни. Поэтому место
+ * пополнение и дневные эффекты, затем уменьшает сроки блокировки и жизни. Поэтому место
  * с одним оставшимся днём ещё выполнит последнее действие, а новый патруль
  * впервые пройдёт эту проверку следующей ночью.
  */
@@ -90,47 +94,24 @@ export function runPoiDayPass(
   time: number,
   regions: RegionRuntimeMap,
 ): void {
-  const initialPois = Object.values(nodesById)
-    .filter(isNonCellNode)
-    .filter((poi) => !poi.pendingRemoval);
-  applyDailyEffects(initialPois, nodesById, templates, regions, time);
+  const initialPois = Object.values(nodesById).filter(isNonCellNode);
+  const activePois = initialPois.filter((poi) => !poi.pendingRemoval);
+  applyDailyEffects(activePois, nodesById, templates, regions, time);
 
   for (const poi of initialPois) {
+    const { details } = poi;
+    if (details.entryDisabledDaysLeft === 1) delete details.entryDisabledDaysLeft;
+    else if (details.entryDisabledDaysLeft !== undefined) details.entryDisabledDaysLeft--;
+
     // К этому моменту мог истечь срок родителя, вместе с ним помечено всё поддерево.
     if (poi.pendingRemoval) continue;
-    poi.details.lifetimeDaysLeft = decreaseRemainingDays(poi.details.lifetimeDaysLeft);
+    details.lifetimeDaysLeft = decreaseRemainingDays(details.lifetimeDaysLeft);
     if (poi.population?.headcount === 0) {
       markPoiForRemoval(nodesById, poi.id, time);
       continue;
     }
-    if (poi.details.lifetimeDaysLeft !== 0) continue;
-    if (poi.group && REGION_MAP_DEFINITIONS[poi.rootCellId]?.exits?.length) leaveRegion(poi);
+    if (details.lifetimeDaysLeft !== 0) continue;
+    if (canLeaveRegion(poi)) leaveRegion(poi);
     else markPoiForRemoval(nodesById, poi.id, time);
-  }
-}
-
-/**
- * Уменьшает временную блокировку входа в POI; обнаружение не имеет срока действия.
- */
-export function decreaseWorldDayCounters(nodesById: WorldNodesById): void {
-  for (const node of Object.values(nodesById)) {
-    if (isCellNode(node)) {
-      continue;
-    }
-
-    const { entryDisabledDaysLeft } = node.details;
-
-    if (entryDisabledDaysLeft === undefined) {
-      continue;
-    }
-
-    const next = Math.max(0, entryDisabledDaysLeft - 1);
-
-    // Поле хранится только во «включённом» состоянии: на нуле блокировка снята.
-    if (next === 0) {
-      delete node.details.entryDisabledDaysLeft;
-    } else {
-      node.details.entryDisabledDaysLeft = next;
-    }
   }
 }

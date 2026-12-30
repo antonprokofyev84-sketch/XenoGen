@@ -1,3 +1,8 @@
+/**
+ * Собирает для PoiView видимые действия и переходы по текущей сцене. Список заново
+ * вычисляется из состояния мира, поэтому закрытие помещения, появление нового NPC
+ * или смена стадии квеста могут изменить меню.
+ */
 import { ACTION_DEFINITIONS } from '@/data/initial/actions';
 import type { StoreState } from '@/state/useGameState';
 import { resolveActionAvailability } from '@/systems/interaction/actionAvailability';
@@ -7,7 +12,7 @@ import { t } from '@/systems/text/i18n';
 import { resolvePoiDisplayName } from '@/systems/world/locationPresentation';
 import type { PoiEntryBlockReason } from '@/systems/world/poiEntry';
 import { resolvePoiEntryBlock } from '@/systems/world/poiEntry';
-import type { ActionCategory, ActionContext } from '@/types/action.types';
+import type { ActionCategory } from '@/types/action.types';
 import type { ActionId, PoiId } from '@/types/ids.types';
 import { isNpcContext } from '@/types/interactionRuntime.types';
 import type { NonCellPoiNode } from '@/types/worldNode.types';
@@ -17,13 +22,9 @@ import { listCurrentActionSources } from './actionSources';
 import { isAtRoot } from './interactionState';
 
 /**
- * Сборка вариантов экрана.
- *
- * Группы сохраняют порядок источников и авторских IDs. Доступность и
- * представление каждого Action разрешаются отдельно; навигация выводится из мира.
- * Результат является производным и не хранится в состоянии.
+ * Переход из текущего места. Заблокированный вход можно показать с причиной,
+ * а скрытые и удаляемые места исключаются из списка.
  */
-
 export interface UiPoiTransition {
   poiId: PoiId;
   label: string;
@@ -53,35 +54,11 @@ const emptyNavigation = (): ResolvedInteractionOptions['navigation'] => ({
   poiTransitions: [],
 });
 
-const emptyOptions = (): ResolvedInteractionOptions => ({
-  actions: { frame: [], poi: [], slot: [], personal: [], quest: [] },
-  navigation: emptyNavigation(),
-});
-
-/** Собирает видимые Actions одной группы в исходном порядке. */
-function buildGroup(
-  state: StoreState,
-  actionIds: readonly ActionId[] | undefined,
-  actionContext: ActionContext,
-  categoryOverride?: ActionCategory,
-): UiAction[] {
-  if (!actionIds || actionIds.length === 0) return [];
-
-  const options: UiAction[] = [];
-
-  for (const actionId of actionIds) {
-    const action = ACTION_DEFINITIONS[actionId];
-
-    const availability = resolveActionAvailability(state, actionId, action, actionContext);
-    if (!availability) continue;
-
-    options.push(resolveActionPresentation(actionId, action, availability, categoryOverride));
-  }
-
-  return options;
-}
-
-/** Навигацию даёт только root: выход из внутреннего Frame — авторский Action. */
+/**
+ * В начале разговора можно вернуться к месту. Из корневой сцены места можно выйти
+ * к родителю или войти в известную комнату. Из внутренней сцены выход задаёт автор
+ * через действие.
+ */
 export function resolveInteractionNavigation(
   state: StoreState,
 ): ResolvedInteractionOptions['navigation'] {
@@ -108,7 +85,7 @@ export function resolveInteractionNavigation(
   for (const childId of poi.childPoiIds) {
     const child = state.poiSlice.pois[childId] as NonCellPoiNode;
     // pendingRemoval полностью исключает новый вход, а не показывает disabled.
-    if (child.pendingRemoval || !child.details.isDiscovered) {
+    if (child.pendingRemoval || child.details.discoveryState !== 'revealed') {
       continue;
     }
 
@@ -125,21 +102,39 @@ export function resolveInteractionNavigation(
   return { canReturnToPoi: false, poiTransitions };
 }
 
+/**
+ * Использует один контекст для действий сцены, места, роли, конкретного собеседника
+ * и квестов. Деление на группы сохраняет порядок показа в интерфейсе.
+ */
 export function resolveInteractionOptions(state: StoreState): ResolvedInteractionOptions {
-  const interaction = state.interactionSlice.currentInteraction;
-  if (!interaction) return emptyOptions();
+  if (!state.interactionSlice.currentInteraction) {
+    return {
+      actions: { frame: [], poi: [], slot: [], personal: [], quest: [] },
+      navigation: emptyNavigation(),
+    };
+  }
 
-  const actionContext = buildActionContext(state);
+  const context = buildActionContext(state);
   const sources = listCurrentActionSources(state);
-  const options = emptyOptions();
 
-  options.actions.frame = buildGroup(state, sources.frame, actionContext);
-  options.actions.poi = buildGroup(state, sources.poi, actionContext);
-  options.actions.slot = buildGroup(state, sources.slot, actionContext);
-  options.actions.personal = buildGroup(state, sources.personal, actionContext);
-  options.actions.quest = buildGroup(state, sources.quest, actionContext, 'quest');
+  function visibleActions(ids: readonly ActionId[], category?: ActionCategory) {
+    const options: UiAction[] = [];
+    for (const id of ids) {
+      const action = ACTION_DEFINITIONS[id];
+      const availability = resolveActionAvailability(state, id, action, context);
+      if (availability) options.push(resolveActionPresentation(id, action, availability, category));
+    }
+    return options;
+  }
 
-  options.navigation = resolveInteractionNavigation(state);
-
-  return options;
+  return {
+    actions: {
+      frame: visibleActions(sources.frame),
+      poi: visibleActions(sources.poi),
+      slot: visibleActions(sources.slot),
+      personal: visibleActions(sources.personal),
+      quest: visibleActions(sources.quest, 'quest'),
+    },
+    navigation: resolveInteractionNavigation(state),
+  };
 }
