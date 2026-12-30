@@ -5,7 +5,7 @@
  * через ссылки на элементы. Подключение клавиатуры и кадрового цикла — в bindRegionMap.ts.
  */
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent, Ref } from 'react';
+import type { MouseEvent } from 'react';
 
 import { useStore } from 'zustand';
 
@@ -24,6 +24,7 @@ import type { CellNode } from '@/types/worldNode.types';
 import type { RegionRenderFrame } from './RegionController';
 import { RegionController } from './RegionController';
 import { RegionDebugPanel } from './RegionDebugPanel';
+import { RegionEffect } from './RegionEffect';
 import { RegionHud } from './RegionHud';
 import { BattleMarker, ExitMarker, PlayerMarker, PoiMarker } from './RegionMarkers';
 import { RegionSky } from './RegionSky';
@@ -40,27 +41,6 @@ function bindAnchor(anchors: Map<string, HTMLElement>, id: string, element: HTML
   else anchors.delete(id);
 }
 
-/**
- * Центр боя неподвижен, его дым можно разместить сразу. Для остальных источников
- * положение шлейфа будет обновляться вместе с POI через regionRenderer.ts.
- */
-function Smoke({ ref, battleCenter }: { ref?: Ref<HTMLSpanElement>; battleCenter?: RegionPoint }) {
-  return (
-    <span
-      className="regionSmoke"
-      ref={ref}
-      data-source={battleCenter ? 'battle' : 'poi'}
-      style={battleCenter && { left: battleCenter.x, top: battleCenter.y }}
-    >
-      <i />
-      <i />
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
-
 export function RegionMap() {
   const cellId = useGameState((state) => state.party.currentPartyPosition);
   // Новая карта открывается на паузе со своим контроллером и снимком.
@@ -74,7 +54,7 @@ function RegionScene({ cellId }: { cellId: string }) {
   const radiusRef = useRef<HTMLDivElement>(null);
   const destinationRef = useRef<HTMLDivElement>(null);
   const poiRefs = useRef(new Map<string, HTMLElement>());
-  const smokeRefs = useRef(new Map<string, HTMLElement>());
+  const effectRefs = useRef(new Map<string, HTMLElement>());
   const [viewport, setViewport] = useState<RegionSize>({ width: 1600, height: 900 });
   const [picked, setPicked] = useState<{ point: RegionPoint; copied?: boolean }>();
 
@@ -99,7 +79,7 @@ function RegionScene({ cellId }: { cellId: string }) {
   };
   const radiusX = live.scoutRadius * transform.scale;
   const radiusY = radiusX * transform.verticalScale;
-  const { medallions, smokeSources, target, travelMode, paused } = live;
+  const { medallions, poiEffects, target, travelMode, paused } = live;
   const inCamp = live.camp !== null;
 
   const render = useCallback((frame: RegionRenderFrame) => {
@@ -115,7 +95,7 @@ function RegionScene({ cellId }: { cellId: string }) {
         radius,
         destination,
         pois: poiRefs.current,
-        smoke: smokeRefs.current,
+        effects: effectRefs.current,
       },
       frame,
       transformRef.current,
@@ -127,7 +107,7 @@ function RegionScene({ cellId }: { cellId: string }) {
   useLayoutEffect(() => {
     transformRef.current = transform;
     render(controller.getRenderFrame());
-  }, [transform, medallions, smokeSources, target, travelMode, paused, controller, render]);
+  }, [transform, medallions, poiEffects, target, travelMode, paused, controller, render]);
 
   useLayoutEffect(() => {
     // Surface всегда присутствует в JSX до выполнения layout effect.
@@ -223,15 +203,23 @@ function RegionScene({ cellId }: { cellId: string }) {
           ))}
         </button>
         <div
-          className="regionSmokeLayer"
+          className="regionEffectLayer"
           aria-hidden="true"
           style={{ clipPath: `inset(${mapBounds.top}px ${mapBounds.left}px)` }}
         >
-          {smokeSources.map((id) => (
-            <Smoke key={id} ref={(element) => bindAnchor(smokeRefs.current, id, element)} />
+          {poiEffects.map(({ id, type }) => (
+            <RegionEffect
+              key={id}
+              type={type}
+              ref={(element) => bindAnchor(effectRefs.current, id, element)}
+            />
           ))}
-          {live.battleSmoke.map((battle) => (
-            <Smoke key={battle.id} battleCenter={worldToScreen(battle, transform)} />
+          {live.battleEffects.map((effect) => (
+            <RegionEffect
+              key={effect.id}
+              type={effect.type}
+              battleCenter={worldToScreen(effect, transform)}
+            />
           ))}
         </div>
         <div

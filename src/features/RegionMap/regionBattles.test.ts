@@ -321,14 +321,14 @@ describe('NPC battle world transactions', () => {
     instance.togglePause();
     instance.advance(0.1 / GAME_MINUTES_PER_REAL_SECOND);
     expect(hud().battles).toEqual([]);
-    const smoke = hud().battleSmoke;
-    expect(smoke).toMatchObject([{ x: 687, y: 800 }]);
+    const effects = hud().battleEffects;
+    expect(effects).toMatchObject([{ type: 'smoke', x: 687, y: 800 }]);
     instance.moveToPoi(hunter);
     instance.moveToPoi(victim);
     expect(hud().target).toBeNull();
     instance.moveToPoint({ x: 687, y: 800 });
     instance.advance(0.9 / GAME_MINUTES_PER_REAL_SECOND);
-    expect(hud().battleSmoke).toBe(smoke);
+    expect(hud().battleEffects).toBe(effects);
     expect(hud().battles).toMatchObject([
       {
         discoveryState: 'revealed',
@@ -345,7 +345,7 @@ describe('NPC battle world transactions', () => {
     state().ui.closeStrategicMap();
     const reopened = controller();
     expect(reopened.hud.getState().battles).toEqual(hud().battles);
-    expect(reopened.hud.getState().battleSmoke).toEqual(smoke);
+    expect(reopened.hud.getState().battleEffects).toEqual(effects);
     expect(reopened.getSimulation().pois[victim].discoveryState).toBe('hidden');
     reopened.moveToPoi(hunter);
     reopened.moveToPoi(victim);
@@ -369,14 +369,14 @@ describe('NPC battle world transactions', () => {
     expect(hud().battles[0].details).toBe(
       'Aggressive test group · 5 fighters · Power 20\nConcealed scouts · 6 fighters · Power 6',
     );
-    expect(hud().battleSmoke).toHaveLength(1);
+    expect(hud().battleEffects).toHaveLength(1);
     instance.navigate('characterDetails');
     state().ui.closeCharacterDetails();
     const reopened = controller();
     expect(reopened.hud.getState().battles).toEqual(hud().battles);
     reopened.togglePause();
     reopened.advance(10 / GAME_MINUTES_PER_REAL_SECOND);
-    expect(reopened.hud.getState()).toMatchObject({ battles: [], battleSmoke: [] });
+    expect(reopened.hud.getState()).toMatchObject({ battles: [], battleEffects: [] });
     expect(reopened.hud.getState().medallions.some(({ id }) => id === hunter)).toBe(true);
   });
 

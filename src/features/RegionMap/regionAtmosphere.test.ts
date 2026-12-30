@@ -32,8 +32,11 @@ it('shows smoke over the hidden cache and keeps workshop smoke visible through i
   };
   const controller = new RegionController(sim, synchronizeRegion);
   const hud = controller.hud.getState;
-  const sources = hud().smokeSources;
-  expect(sources).toEqual(['fixtureRegionCache', 'fixtureRegionWorkshop']);
+  const effects = hud().poiEffects;
+  expect(effects).toEqual([
+    { id: 'fixtureRegionCache', type: 'smoke' },
+    { id: 'fixtureRegionWorkshop', type: 'smoke' },
+  ]);
   expect(hud().medallions).toMatchObject([
     { id: 'fixtureRegionWorkshop', discoveryState: 'unknown' },
   ]);
@@ -45,7 +48,7 @@ it('shows smoke over the hidden cache and keeps workshop smoke visible through i
   expect(hud().medallions).toContainEqual(
     expect.objectContaining({ id: 'fixtureRegionWorkshop', discoveryState: 'revealed' }),
   );
-  expect(hud().smokeSources).toBe(sources);
+  expect(hud().poiEffects).toBe(effects);
   expect(state()).toBe(before);
 });
 
@@ -62,35 +65,55 @@ it('respects an explicit revealed-only smoke effect', ({ onTestFinished }) => {
   };
   sim.pois = { fixtureRegionWorkshop: workshop };
   const controller = new RegionController(sim, synchronizeRegion);
-  expect(controller.hud.getState().smokeSources).toEqual([]);
+  expect(controller.hud.getState().poiEffects).toEqual([]);
   controller.moveToPoi('fixtureRegionWorkshop');
   controller.advance(20);
-  expect(controller.hud.getState().smokeSources).toEqual(['fixtureRegionWorkshop']);
+  expect(controller.hud.getState().poiEffects).toEqual([
+    { id: 'fixtureRegionWorkshop', type: 'smoke' },
+  ]);
 });
 
 it('drops the plume on the same step as a disappearing hidden source', () => {
   const snapshot = createRegionSimulation(state());
   const controller = new RegionController(snapshot, synchronizeRegion);
-  const sources = controller.hud.getState().smokeSources;
+  const effects = controller.hud.getState().poiEffects;
   controller.togglePause();
   controller.advance(0.1);
-  expect(controller.hud.getState().smokeSources).toBe(sources);
+  expect(controller.hud.getState().poiEffects).toBe(effects);
   delete snapshot.pois.fixtureRegionCache;
   controller.advance(0.1);
-  expect(controller.hud.getState().smokeSources).toEqual(['fixtureRegionWorkshop']);
+  expect(controller.hud.getState().poiEffects).toEqual([
+    { id: 'fixtureRegionWorkshop', type: 'smoke' },
+  ]);
 });
 
 const node = () => ({ style: { setProperty: vi.fn() } }) as unknown as HTMLElement;
 
-it('uses one projection for moving smoke and its medallion, including after a resize', () => {
-  const smoke = node();
+it('positions a visible effect even when the source has no medallion', () => {
+  const effect = node();
+  renderRegionFrame(
+    {
+      party: node(),
+      radius: node(),
+      destination: node(),
+      pois: new Map(),
+      effects: new Map([['hidden', effect]]),
+    },
+    { partyPosition: { x: 0, y: 0 }, target: null, poiPositions: { hidden: { x: 400, y: 832 } } },
+    createMapTransform({ width: 1600, height: 1600 }, { width: 1600, height: 900 }),
+  );
+  expect(effect.style.transform).toContain('translate3d(400px, 468px, 0)');
+});
+
+it('uses one projection for a moving effect and its medallion, including after a resize', () => {
+  const effect = node();
   const medallion = node();
   const elements = {
     party: node(),
     radius: node(),
     destination: node(),
     pois: new Map([['source', medallion]]),
-    smoke: new Map([['source', smoke]]),
+    effects: new Map([['source', effect]]),
   };
   const region = { width: 1600, height: 1600 };
   const frame = {
@@ -99,12 +122,12 @@ it('uses one projection for moving smoke and its medallion, including after a re
     poiPositions: { source: { x: 400, y: 832 } },
   };
   renderRegionFrame(elements, frame, createMapTransform(region, { width: 1600, height: 900 }));
-  expect(smoke.style.transform).toContain('translate3d(400px, 468px, 0)');
+  expect(effect.style.transform).toContain('translate3d(400px, 468px, 0)');
   expect(medallion.style.setProperty).toHaveBeenCalledWith('--x', '400px');
   expect(medallion.style.setProperty).toHaveBeenCalledWith('--y', '468px');
   frame.poiPositions.source.x += 50;
   renderRegionFrame(elements, frame, createMapTransform(region, { width: 800, height: 600 }));
-  expect(smoke.style.transform).toContain('translate3d(225px, 309px, 0)');
+  expect(effect.style.transform).toContain('translate3d(225px, 309px, 0)');
   expect(medallion.style.setProperty).toHaveBeenCalledWith('--x', '225px');
   expect(medallion.style.setProperty).toHaveBeenCalledWith('--y', '309px');
   renderRegionFrame(

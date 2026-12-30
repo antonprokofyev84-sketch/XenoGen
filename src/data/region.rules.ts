@@ -43,6 +43,7 @@ export const GROUP_NO_ATTACK_MINUTES = 15;
 export const REGION_BATTLE_RULES = {
   tickMinutes: 5,
   discoveryDifficulty: 30,
+  mapEffect: { type: 'smoke', visibility: 'always' },
   battlefieldTemplateId: 'battlefield',
   battlefieldChancePerCasualty: 0.15,
   advantageChancePerSide: 0.25,

@@ -77,8 +77,8 @@ it('discovers and enters one of two new places before the first slot sync', ({
     templateId: workshop,
     discoveryState: 'revealed',
   });
-  expect(controller.hud.getState().smokeSources).toContain(first);
-  expect(controller.hud.getState().smokeSources).toContain(second);
+  expect(controller.hud.getState().poiEffects).toContainEqual({ id: first, type: 'smoke' });
+  expect(controller.hud.getState().poiEffects).toContainEqual({ id: second, type: 'smoke' });
   expect(controller.hud.getState().medallions.map((poi) => poi.id)).not.toContain(second);
   controller.moveToPoi(first);
   controller.advance(10);

@@ -70,7 +70,7 @@ describe('Battlefield creation, visits and lifetime', () => {
     instance.advance(1 / GAME_MINUTES_PER_REAL_SECOND);
     expect(instance.hud.getState().battles).toHaveLength(1);
     instance.advance(4 / GAME_MINUTES_PER_REAL_SECOND);
-    expect(instance.hud.getState()).toMatchObject({ battles: [], battleSmoke: [] });
+    expect(instance.hud.getState()).toMatchObject({ battles: [], battleEffects: [] });
     expect(instance.hud.getState().medallions).toContainEqual({
       id: battlefieldId,
       templateId: 'battlefield',

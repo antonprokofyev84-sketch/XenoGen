@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { GameIcon } from '@/components/GameHud/GameIcon';
 import { VALLEY_EAST_GATE, VALLEY_SOUTH_GATE } from '@/data/initial/fixtures/regions.fixture';
+import { POI_TEMPLATES } from '@/data/initial/poiTemplates';
 import { GroupArt, MotionArrows, PlaceArt } from '@/features/RegionMap/MarkerArt';
 import { ArrivalPanel, CampPanel } from '@/features/RegionMap/RegionActionPanels';
 import { RegionController } from '@/features/RegionMap/RegionController';
@@ -29,6 +30,7 @@ import {
 import { PLAYER_REGION_ACTOR_ID } from '@/types/groupReaction.types';
 import { POI_CATEGORIES } from '@/types/poiContent.types';
 import type { PoiDiscoveryState } from '@/types/region.types';
+import { REGION_MAP_EFFECT_TYPES } from '@/types/region.types';
 
 // При рендере без DOM Zustand берёт состояние до bootstrap. Здесь нужен снимок новой игры.
 vi.mock('@/state/useGameState', async (importOriginal) => {
@@ -44,6 +46,25 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   configureGameRng({ mode: 'random' });
+});
+
+it('renders each configured map effect independently of a hidden POI marker', ({
+  onTestFinished,
+}) => {
+  const sim = snapshots.createRegionSimulation(useGameState.getState());
+  const cache = sim.pois.fixtureRegionCache;
+  sim.pois = { fixtureRegionCache: cache };
+  vi.spyOn(snapshots, 'createRegionSimulation').mockReturnValue(sim);
+  const template = POI_TEMPLATES[cache.templateId];
+  onTestFinished(() => {
+    POI_TEMPLATES[cache.templateId] = template;
+  });
+  for (const type of REGION_MAP_EFFECT_TYPES) {
+    POI_TEMPLATES[cache.templateId] = { ...template, mapEffect: { type, visibility: 'always' } };
+    const map = renderToStaticMarkup(createElement(RegionMap));
+    expect(map).toContain(`data-effect="${type}" data-source="poi"`);
+    expect(regionPoiPresentation(sim).medallions).toEqual([]);
+  }
 });
 
 it('shows the cell prosperity as the automatic choice while the override is active', () => {
@@ -196,7 +217,7 @@ it.each([
       expect(html).not.toContain('The scouts step out of cover');
     }
     expect(map.match(/data-kind="battle"/g) ?? []).toHaveLength(label ? 1 : 0);
-    expect(map).toContain('class="regionSmoke" data-source="battle" style="left:600px;top:450px"');
+    expect(map).toContain('data-effect="smoke" data-source="battle" style="left:600px;top:450px"');
   },
 );
 
@@ -325,7 +346,7 @@ it('projects battle smoke and the diamond onto the same center after resizing th
   );
   vi.spyOn(projection, 'createMapTransform').mockReturnValue(transform);
   const map = renderToStaticMarkup(createElement(RegionMap));
-  expect(map).toContain('class="regionSmoke" data-source="battle" style="left:300px;top:300px"');
+  expect(map).toContain('data-effect="smoke" data-source="battle" style="left:300px;top:300px"');
   expect(map).toContain('data-kind="battle" data-discovery="revealed" style="--x:300px;--y:300px"');
 });
 

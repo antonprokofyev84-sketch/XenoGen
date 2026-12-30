@@ -247,8 +247,8 @@ describe('Escort fixture in the world', () => {
 
   it('shows the convoy and raiders alongside three landmarks on the initial pause', () => {
     const sim = createRegionSimulation(state());
-    const { medallions, smokeSources } = regionPoiPresentation(sim);
-    expect(smokeSources).toEqual([]);
+    const { medallions, poiEffects } = regionPoiPresentation(sim);
+    expect(poiEffects).toEqual([]);
     expect(medallions.map(({ id }) => id).sort()).toEqual([
       'fixtureAggressiveGroup',
       'fixtureCaravan',
@@ -355,7 +355,7 @@ describe('Escort fixture in the world', () => {
     const live = after.hud.getState();
     expect(live).toMatchObject({ paused: false, target: null, targetLost: false });
     expect(live.battles).toHaveLength(1);
-    expect(live.battleSmoke).toHaveLength(1);
+    expect(live.battleEffects).toMatchObject([{ type: 'smoke' }]);
     expect(live.medallions.map(({ id }) => id)).not.toContain('fixtureAggressiveGroup');
     expect(gameRng()).toBe(nextRoll);
   });

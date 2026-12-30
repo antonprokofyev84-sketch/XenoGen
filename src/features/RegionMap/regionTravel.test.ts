@@ -29,13 +29,14 @@ beforeEach(() => {
 afterEach(() => configureGameRng({ mode: 'random' }));
 
 describe('Regional travel state and transactions', () => {
-  it('initializes each mobile group at its derived maximum, preserving a zero-speed stationary actor', () => {
+  it('initializes each mobile group at full stamina with a positive walking speed', () => {
     const sim = createRegionSimulation(state());
     for (const poi of Object.values(sim.pois))
       if (poi.group) expect(poi.group.stamina).toBe(poi.group.maxStamina);
     // Все три мобильных POI созданы при запуске новой игры.
     const speed = (id: string) => groupWalkSpeed(sim.pois[id].group!);
-    expect(speed('fixtureStealthGroup')).toBe(0);
+    expect(sim.pois.fixtureStealthGroup.group?.longTermGoal).toEqual({ type: 'stationary' });
+    expect(speed('fixtureStealthGroup')).toBe(24);
     expect(speed('fixtureAggressiveGroup')).toBe(31);
     expect(speed('fixturePatrol')).toBe(31.5);
   });

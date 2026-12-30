@@ -1,8 +1,8 @@
 // Декоративные слои региональной карты. Облака и птицы задаются в RegionSky.tsx,
-// а источники дыма — в RegionMap.tsx. Слои пропускают указатель к объектам карты.
+// а эффекты мест и боёв — в RegionEffect.tsx. Слои пропускают указатель к объектам карты.
 
 .regionSky,
-.regionSmokeLayer {
+.regionEffectLayer {
   position: absolute;
   pointer-events: none;
   user-select: none;
@@ -107,16 +107,18 @@
   }
 }
 
-.regionSmokeLayer {
+.regionEffectLayer {
   z-index: var(--layer-terrain);
   inset: 0;
 }
 
-.regionSmoke {
+.regionEffect {
   position: absolute;
   top: 0;
   left: 0;
+}
 
+.regionEffect[data-effect='smoke'] {
   &[data-source='battle'] {
     transform-origin: 0 0;
     transform: scale(1.35);
@@ -182,7 +184,7 @@
 // Дым остаётся подсказкой о бое даже при отключённом движении.
 @media (prefers-reduced-motion: reduce) {
   .regionSky img,
-  .regionSmoke i {
+  .regionEffect[data-effect='smoke'] i {
     animation-play-state: paused;
   }
 
