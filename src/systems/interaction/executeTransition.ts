@@ -14,7 +14,10 @@ import {
   openRootFrame,
 } from './interactionState';
 
-type LocalTransition = Exclude<ActionTransition, { type: 'poi' | 'parentPoi' | 'relocateToPoi' }>;
+type LocalTransition = Exclude<
+  ActionTransition,
+  { type: 'poi' | 'parentPoi' | 'relocateToPoi' | 'enterRegion' }
+>;
 
 /** Применяет переход внутри interaction, не перемещая партию. */
 function applyLocalTransition(state: StoreState, transition: LocalTransition): void {
@@ -53,6 +56,39 @@ function applyLocalTransition(state: StoreState, transition: LocalTransition): v
   throw new Error(`Неизвестный локальный переход: ${JSON.stringify(unknownTransition)}`);
 }
 
+function returnsToParent(transition: ActionTransition, source: NonCellPoiNode) {
+  return (
+    transition.type === 'parentPoi' ||
+    ('poiId' in transition && transition.poiId === source.parentId)
+  );
+}
+
+/** За время локального перехода дневной тик может закрыть текущее место. */
+function continueInPoi(state: StoreState, source: NonCellPoiNode, transition: LocalTransition) {
+  const { time } = transition;
+  if (time !== undefined && time > 0) worldDraft.advanceTime(state, time);
+  if (!source.pendingRemoval) applyLocalTransition(state, transition);
+  finishInteractionStep(state);
+}
+
+/** Обычный путь идёт по дереву. Сюжетный перенос проверяет доступность самого места. */
+function moveToPoi(
+  state: StoreState,
+  source: NonCellPoiNode,
+  transition: Extract<ActionTransition, { type: 'parentPoi' | 'poi' | 'relocateToPoi' }>,
+) {
+  const targetPoiId = transition.type === 'parentPoi' ? source.parentId : transition.poiId;
+  if (transition.type === 'relocateToPoi') {
+    if (targetPoiId !== source.parentId && !canEnterPoi(state, targetPoiId)) {
+      throw new Error(`Cannot relocate from ${source.id} to ${targetPoiId}`);
+    }
+    return worldDraft.relocateToPoi(state, targetPoiId, transition.time);
+  }
+  const travel = TravelManager.computeTravel(state, targetPoiId);
+  if (!travel.canTravel) throw new Error(`Cannot travel from ${source.id} to ${targetPoiId}`);
+  worldDraft.travelToPoi(state, targetPoiId, travel, transition.time);
+}
+
 /** Извлекает обязательный переход до его исполнения, затем продолжает сценарий. */
 export function executePendingTransition(state: StoreState): void {
   // Continue продолжает исходный interaction; до исполнения перехода он сохраняется в state.
@@ -61,12 +97,9 @@ export function executePendingTransition(state: StoreState): void {
   const transition = state.interactionSlice.pendingTransition!;
   state.interactionSlice.pendingTransition = null;
   const sourcePoi = state.poiSlice.pois[interaction.poiId] as NonCellPoiNode;
-  const returningToParent =
-    transition.type === 'parentPoi' ||
-    ('poiId' in transition && transition.poiId === sourcePoi.parentId);
 
   // Пометка завершает контент: сохраняется только уже выбранный выход к родителю.
-  if (sourcePoi.pendingRemoval && !returningToParent) {
+  if (sourcePoi.pendingRemoval && !returnsToParent(transition, sourcePoi)) {
     finishInteractionStep(state);
     return;
   }
@@ -74,35 +107,16 @@ export function executePendingTransition(state: StoreState): void {
   // Ошибка при перемещении через Continue восстанавливает текст и pendingTransition.
   // Пока переход ожидается, игрок не может уйти или продвинуть время. Если вход
   // закрыт по расписанию или цель уже удалена, повторное Continue оставляет игрока в тупике.
-  const duration = transition.time;
   switch (transition.type) {
     case 'parentPoi':
-    case 'poi': {
-      const targetPoiId = transition.type === 'parentPoi' ? sourcePoi.parentId : transition.poiId;
-      const travel = TravelManager.computeTravel(state, targetPoiId);
-      if (!travel.canTravel) {
-        throw new Error(`Cannot travel from ${sourcePoi.id} to ${targetPoiId}`);
-      }
-      worldDraft.travelToPoi(state, targetPoiId, travel, duration);
-      return;
-    }
+    case 'poi':
     case 'relocateToPoi':
-      if (!returningToParent && !canEnterPoi(state, transition.poiId)) {
-        throw new Error(`Cannot relocate from ${sourcePoi.id} to ${transition.poiId}`);
-      }
-      worldDraft.relocateToPoi(state, transition.poiId, duration);
+      return moveToPoi(state, sourcePoi, transition);
+    case 'enterRegion':
+      if (!worldDraft.enterRegion(state, transition, transition.time))
+        throw new Error('Unknown entry for region ' + transition.cellId);
       return;
   }
 
-  if (duration !== undefined && duration > 0) {
-    worldDraft.advanceTime(state, duration);
-  }
-
-  if (sourcePoi.pendingRemoval) {
-    finishInteractionStep(state);
-    return;
-  }
-
-  applyLocalTransition(state, transition);
-  finishInteractionStep(state);
+  continueInPoi(state, sourcePoi, transition);
 }

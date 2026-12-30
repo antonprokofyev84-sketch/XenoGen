@@ -95,7 +95,14 @@ export type PoiMovementDefinition =
   | (RegionEscort & { behavior: 'escort' })
   | { behavior: 'patrol'; anchor: RegionMovementTarget | { type: 'source' }; radius: number };
 
-export type RegionMapEffect = Readonly<{ type: 'smoke'; visibility: 'always' | 'revealed' }>;
+export const REGION_MAP_EFFECT_TYPES = ['smoke'] as const;
+export const REGION_MAP_EFFECT_VISIBILITIES = ['always', 'revealed'] as const;
+
+/** Видимость эффекта не меняет степень обнаружения его источника. */
+export type RegionMapEffect = Readonly<{
+  type: (typeof REGION_MAP_EFFECT_TYPES)[number];
+  visibility: (typeof REGION_MAP_EFFECT_VISIBILITIES)[number];
+}>;
 
 export interface PoiPopulation {
   headcount: number;
