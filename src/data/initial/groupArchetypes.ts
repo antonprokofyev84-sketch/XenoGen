@@ -67,6 +67,6 @@ export const GROUP_ARCHETYPE_PROFILES: GroupArchetypeMap = {
     scouting: { min: 0, max: 0 },
     stealth: { min: 100, max: 100 },
     maxStamina: { min: 80, max: 80 },
-    baseWalkSpeed: 0,
+    baseWalkSpeed: 24,
   },
 };

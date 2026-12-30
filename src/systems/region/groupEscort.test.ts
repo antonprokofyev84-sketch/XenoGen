@@ -439,19 +439,18 @@ describe('Escort orders', () => {
     expect(d.group.longTermGoal).not.toHaveProperty('returning');
   });
 
-  it('keeps the alarm without ordering an immobile caravan to flee', () => {
+  it('lets a stationary caravan flee on its guard’s alarm', () => {
     const a = party(600);
     const b = party(675);
-    b.group.baseWalkSpeed = 0;
+    b.group.longTermGoal = { type: 'stationary' };
     const c = guard(600);
     const d = guard(625);
     pursue(a, 'c', c);
     const sim = testRegionSnapshot({ a, b, c, d }, size, 0);
     advanceClosed(sim, 0.1);
     expect(b.group.awareness.battleAlarms?.a.position).toEqual(sim.activeBattles[0].position);
-    expect(b.group.awareness.maneuver).toEqual({ type: 'ordinary' });
-    expect(d.group.longTermGoal).not.toHaveProperty('returning');
-    expect(b.position.x).toBe(675);
+    expect(b.group.awareness.maneuver.type).toBe('flee');
+    expect(b.position.x).toBeGreaterThan(675);
   });
 
   it('keeps the first encounter when a guard calls for help and the raider is seen again', () => {
@@ -578,6 +577,29 @@ describe('Escort orders', () => {
 describe('Escort travel', () => {
   const day = REGION_EXACT_CATCH_UP_MINUTES * 60_000;
 
+  it.each(['pursue', 'waitForBattle'] as const)(
+    'keeps %s when the caravan leaves and the guard inherits its finish',
+    (task) => {
+      const b = party(600);
+      const finish = { type: 'point', position: b.position } as const;
+      b.group.longTermGoal = { type: 'route', stops: [], finish };
+      const c = guard(650);
+      const target = party(750, 'raiders');
+      const sim = snapshot({ b, c, target, other: party(750) });
+      pursue(c, 'target', target);
+      if (task === 'waitForBattle') {
+        startGroupBattles(sim.pois, sim.activeBattles, [battleContact('other', 'target')], 0);
+      }
+      const { awareness } = c.group;
+      expect(awareness.maneuver.type).toBe(task);
+      const before = structuredClone(awareness);
+      planGroupStep(sim).finish(0);
+      expect(sim.departedPoiIds).toEqual(['b']);
+      expect(c.group.longTermGoal).toEqual({ type: 'route', stops: [], finish });
+      expect(awareness).toEqual(before);
+    },
+  );
+
   function caravanAtStop() {
     const b = party(600);
     b.group.longTermGoal = {
@@ -653,6 +675,7 @@ describe('Escort travel', () => {
     (offset) => {
       const { b, site } = caravanAtStop();
       const c = guard(600 + escort.followDistance + 2 * speed * NPC_PACE_SPEED.run);
+      c.group.stamina = 0;
       c.group.longTermGoal = {
         type: 'escort',
         escortTargetId: 'b',
@@ -664,7 +687,7 @@ describe('Escort travel', () => {
       catchUpGroups(sim, elapsed / 60_000, undefined, 0);
       if (offset < 0) expect(c.group.longTermGoal.returning).toBe(true);
       else expect(c.group.longTermGoal).not.toHaveProperty('returning');
-      expect(c.group.stamina).toBeCloseTo(offset > 0 ? 98.5 : 98);
+      expect(c.group.stamina).toBe(c.group.maxStamina);
     },
   );
 

@@ -34,7 +34,7 @@ describe('NPC contact and active battles', () => {
       configureGameRng({ mode: 'seeded', seed: 812 });
       const sim = snapshot({
         a: group(600, 2),
-        b: group(600 + REGION_POI_CONTACT_DISTANCE + defaultGroupSpeed * 0.1, 1, 0),
+        b: group(600 + REGION_POI_CONTACT_DISTANCE + defaultGroupSpeed * 0.1),
       });
       observe(sim.pois, 'a', 'b');
       advance(sim, pause);
@@ -50,7 +50,7 @@ describe('NPC contact and active battles', () => {
     configureGameRng({ mode: 'seeded', seed: 0 });
     const sim = snapshot({
       a: group(600, 3),
-      b: group(600 + REGION_POI_CONTACT_DISTANCE + defaultGroupSpeed * 0.1, 1, 0),
+      b: group(600 + REGION_POI_CONTACT_DISTANCE + defaultGroupSpeed * 0.1),
     });
     observe(sim.pois, 'a', 'b');
     // Участник A создан функцией group(). После победы он должен вновь искать цели.
@@ -63,7 +63,7 @@ describe('NPC contact and active battles', () => {
     advance(sim, 5);
     expect(sim.defeatedPoiIds).toEqual(['b']);
     expect(sim.pois.a).toBeDefined();
-    sim.pois.c = group(sim.pois.a.position.x, 1, 0);
+    sim.pois.c = group(sim.pois.a.position.x);
     sim.pois.c.discoveryDifficulty = 0;
     advance(sim, 4.9);
     expect(awareness.observations.c).toBeUndefined();
@@ -76,9 +76,9 @@ describe('NPC contact and active battles', () => {
       configureGameRng({ mode: 'seeded', seed: 812 });
       const sim = snapshot({
         a: group(600, 2),
-        b: group(600 + REGION_POI_CONTACT_DISTANCE + defaultGroupSpeed * 0.1, 1, 0),
+        b: group(600 + REGION_POI_CONTACT_DISTANCE + defaultGroupSpeed * 0.1),
         c: group(1100),
-        d: group(1100, 1, 0),
+        d: group(1100),
       });
       observe(sim.pois, 'c', 'd', 'neutral');
       // Свидетель C создан функцией group() и наблюдает за D.
@@ -99,7 +99,7 @@ describe('NPC contact and active battles', () => {
   });
   it('starts once at zero distance and keeps both participants until the first due tick', () => {
     configureGameRng({ mode: 'seeded', seed: 0 });
-    const sim = snapshot({ a: group(600, 3), b: group(600, 1, 0) });
+    const sim = snapshot({ a: group(600, 3), b: group(600) });
     observe(sim.pois, 'a', 'b');
     expect(stepRegion(sim, 0.1).minutes).toBe(0);
     expect(sim.activeBattles).toHaveLength(1);
@@ -227,7 +227,7 @@ describe('NPC contact and active battles', () => {
 
   it('locks only the first eligible pair when three groups meet, preserving other memories', () => {
     configureGameRng({ mode: 'seeded', seed: 1 });
-    const sim = snapshot({ c: group(720), b: group(700, 1, 0), a: group(680, 3), d: group(1100) });
+    const sim = snapshot({ c: group(720), b: group(700), a: group(680, 3), d: group(1100) });
     observe(sim.pois, 'a', 'b');
     observe(sim.pois, 'c', 'b');
     observe(sim.pois, 'c', 'd', 'neutral');
@@ -260,7 +260,7 @@ describe('NPC contact and active battles', () => {
   });
   it('freezes participants between ticks while absolute memory deadlines keep running', () => {
     configureGameRng({ mode: 'seeded', seed: 812 });
-    const sim = snapshot({ a: group(600), b: group(610), c: group(750, 1, 0) });
+    const sim = snapshot({ a: group(600), b: group(610), c: group(750) });
     observe(sim.pois, 'a', 'b');
     observe(sim.pois, 'a', 'c', 'neutral');
     // group() создаёт память атакующего и запас выносливости.
@@ -316,7 +316,7 @@ describe('NPC contact and active battles', () => {
   });
   it('resumes patrol with survivors and starts a second battle from the new strength', () => {
     configureGameRng({ mode: 'seeded', seed: 8070 });
-    const sim = snapshot({ a: group(600, 4), b: group(600, 10), c: group(655, 1, 0) });
+    const sim = snapshot({ a: group(600, 4), b: group(600, 10), c: group(655) });
     // Все участники размещены функцией group().
     const attacker = sim.pois.a.group!;
     // Вторая сторона — патруль с пятью бойцами.
@@ -356,7 +356,7 @@ describe('NPC contact and active battles', () => {
   });
   it('loses the player-selected target before offering entry at a simultaneous contact', () => {
     configureGameRng({ mode: 'seeded', seed: 42 });
-    const sim = snapshot({ a: group(600, 3), b: group(700, 1, 0) });
+    const sim = snapshot({ a: group(600, 3), b: group(700) });
     observe(sim.pois, 'a', 'b');
     sim.pois.b.discoveryState = 'revealed';
     sim.partyPosition = { ...sim.pois.a.position };
@@ -504,7 +504,7 @@ describe('Waiting for a contested target', () => {
 describe('NPC interactions during absence', () => {
   it('discovers and attacks another NPC without observing the absent player', () => {
     configureGameRng({ mode: 'seeded', seed: 42 });
-    const pois = { a: group(600, 3), b: group(680, 1, 0) };
+    const pois = { a: group(600, 3), b: group(680) };
     pois.a.group.scout = { perception: 30, scouting: 50 };
     // У торговцев и рейдеров гарантированное враждебное намерение.
     Object.assign(pois.a.group, {
@@ -547,7 +547,7 @@ describe('NPC interactions during absence', () => {
     expect(gameRng()).toBe(createSeededRng(44)());
   });
   it('holds a visited group and excludes it from both sides of NPC contacts', () => {
-    const pois = { a: group(600, 3), b: group(680, 1, 0) };
+    const pois = { a: group(600, 3), b: group(680) };
     observe(pois, 'a', 'b');
     observe(pois, 'b', 'a');
     const before = { ...pois.b.position };
@@ -588,7 +588,6 @@ describe('Pursuit of a moving NPC', () => {
     const runner = b.group!;
     hunter.scout = { perception: 120, scouting: 50 };
     b.discoveryDifficulty = 0;
-    runner.baseWalkSpeed = otherSpeed;
     runner.longTermGoal = { type: 'wander', waypoint: { x: 1599, y: 250 } };
     observe(sim.pois, 'a', 'b');
     return { sim, hunter, runner };
@@ -627,7 +626,7 @@ describe('Pursuit of a moving NPC', () => {
   it('merges arrival with both world checks and observes each known target once', () => {
     const { sim, hunter } = chase(48 / MAP_UNITS_PER_SPEED_POINT_PER_GAME_MINUTE, 24);
     const { awareness } = hunter;
-    sim.pois.c = group(236, 1, 0);
+    sim.pois.c = group(236);
     sim.pois.c.position.y = 250;
     observe(sim.pois, 'a', 'c', 'neutral');
     sim.currentTime = 9 * 60_000;
@@ -667,7 +666,7 @@ describe('Pursuit of a moving NPC', () => {
     expect(hunter.awareness.maneuver).toEqual({ type: 'ordinary' });
     sim.pois.b.position = { x: 160, y: 250 };
     // chase() создал мобильную цель. Она остаётся рядом с местом боя.
-    sim.pois.b.group!.baseWalkSpeed = 0;
+    sim.pois.b.group!.longTermGoal = { type: 'stationary' };
     advance(sim, 2);
     expect(sim.activeBattles).toHaveLength(1);
     expect(sim.defeatedPoiIds).toEqual([]);
@@ -697,7 +696,6 @@ describe('Pursuit of a moving NPC', () => {
     awareness.maneuver.waypoint = { x: 60, y: 250 };
     advance(sim, 0.9);
     sim.pois.b.position = { x: 200, y: 250 };
-    runner.baseWalkSpeed = 0;
     runner.longTermGoal = { type: 'stationary' };
     runner.awareness.maneuver = { type: 'ordinary' };
     sim.pois.b.discoveryDifficulty = 0;
