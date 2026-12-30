@@ -28,6 +28,8 @@ import {
   POI_DISCOVERY_STATES,
   REGION_LEVEL_MAX,
   REGION_LEVEL_MIN,
+  REGION_MAP_EFFECT_TYPES,
+  REGION_MAP_EFFECT_VISIBILITIES,
   REGION_PARAMETER_KEYS,
   REGION_RAW_MAX,
   REGION_RAW_MIN,
@@ -525,11 +527,12 @@ function validateMarker(template: PoiTemplateDefinition, path: string, issues: V
   const effect = template.mapEffect;
   if (
     effect !== undefined &&
-    (effect?.type !== 'smoke' || !['always', 'revealed'].includes(effect.visibility))
+    (!REGION_MAP_EFFECT_TYPES.includes(effect?.type) ||
+      !REGION_MAP_EFFECT_VISIBILITIES.includes(effect.visibility))
   ) {
     issues.push({
       path: path + '.mapEffect',
-      message: 'Эффект карты должен иметь тип smoke и видимость always или revealed',
+      message: `Допустимые типы эффекта карты — ${REGION_MAP_EFFECT_TYPES.join(', ')}, видимость — ${REGION_MAP_EFFECT_VISIBILITIES.join(', ')}`,
     });
   }
   if (
